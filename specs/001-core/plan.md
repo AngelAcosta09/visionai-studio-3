@@ -1,16 +1,22 @@
-# Plan 001 — Núcleo VisionAI Studio 3
+# Plan 001 — Núcleo VisionAI Studio 3 (R2)
 
-Spec: `spec.md`. Constitución: `memory/constitution.md`.
+Spec: `spec.md` (R2). Constitución: `memory/constitution.md` (enmienda E1).
+R2 = enmiendas del análisis de diseño del 2026-12-13 (apéndice de evidencias al final).
 
 ## Stack
 
-- Python 3.12 en venv dedicado (todo comando con prefijo `PYTHONPATH=`; constitución #7)
-- torch 2.x + cu128 (GPU del host)
-- SigLIP 2 vía `open_clip_torch` (o `transformers` si open_clip aún no lo expone — verificar en F1)
-- InsightFace `buffalo_l` + onnxruntime (pesos reutilizados del archivo v2, DD-2)
-- opencv-python, numpy, scipy, pillow, scikit-image
-- customtkinter 6.x (solo fase F7)
-- pytest + fixtures de imágenes sintéticas pequeñas
+- Python 3.12.3 del host (verificado `py -3.12`) en venv dedicado creado con
+  **uv** (instalado en el host, verificado): creación e instalación rápidas.
+  Todo comando con prefijo `PYTHONPATH=` (constitución #7).
+- torch 2.x + cu128 — verificado funcional con la GPU del host (RTX 5070 Ti 16 GB,
+  driver 617.14, `torch.cuda.is_available() == True`).
+- SigLIP 2 vía `open_clip_torch` — verificado: open_clip 4.3.0 lista las
+  variantes SigLIP2 y `create_model('ViT-B-16-SigLIP2')` instancia OK (375M
+  params). Fijar `open_clip_torch>=4.3.0` en requirements.
+- InsightFace `buffalo_l` + onnxruntime (pesos del archivo v2, DD-2).
+- opencv-python, numpy, scipy, pillow, scikit-image, imagehash (phash, DD-4).
+- customtkinter 6.x (solo fase F7).
+- pytest + fixtures de imágenes sintéticas pequeñas (incl. rutas con acentos, NFR-2).
 
 ## Árbol de módulos (regla de dependencia unidireccional)
 
@@ -25,45 +31,111 @@ gui → cli → core → engines → libs externas
 visionai_v3/
 ├── memory/constitution.md
 ├── specs/001-core/{spec.md, plan.md, tasks.md}
+├── docs/estructura.html            # diagrama (commit bb76c37)
 ├── src/visionai/
-│   ├── __init__.py / __main__.py     # entrada CLI
-│   ├── config.py                     # rutas, umbrales, caché de modelos
+│   ├── __init__.py / __main__.py   # entrada CLI
+│   ├── config.py                   # rutas, umbrales, orden de búsqueda de modelos
 │   ├── cli.py
-│   ├── gallery.py                    # galería con nombre (migra v2)
+│   ├── gallery.py                  # galería con nombre (migra v2 si existe)
 │   ├── core/
-│   │   ├── organize.py               # escanear → clasificar → rostros → decisiones → copiar
-│   │   └── report.py                 # informe + cola de revisión
+│   │   ├── organize.py             # escanear → clasificar → rostros → decidir → copiar → manifest
+│   │   └── report.py               # informe + cola de revisión
 │   ├── engines/
-│   │   ├── classify.py               # SigLIP 2: embeddings + cero-shot + confianza
-│   │   ├── faces.py                  # InsightFace: detectar, embedding, clustering
-│   │   ├── quality.py                # borrosidad, exposición, resolución, screenshot
-│   │   └── dedup.py                  # casi-duplicados (embedding + phash)
-│   └── gui/                          # solo F7, tras aprobar diseño (GUI-1)
-├── tests/                            # pytest por módulo + E2E
-├── scripts/                          # QA (capturas, benchmark v2 vs v3)
-├── models/                           # gitignored; reutiliza del archivo vía config
+│   │   ├── classify.py             # SigLIP 2: embeddings + cero-shot + confianza calibrada
+│   │   ├── faces.py                # InsightFace: detectar, embedding, clustering
+│   │   ├── quality.py              # borrosidad, exposición, resolución, screenshot
+│   │   └── dedup.py                # phash prefiltro + coseno de embeddings
+│   └── gui/                        # solo F7, tras aprobar diseño (GUI-1)
+├── tests/                          # pytest por módulo + E2E
+├── scripts/                        # QA (capturas, benchmark v2 vs v3)
+├── models/                         # gitignored; ver orden de búsqueda abajo
 ├── requirements.txt
 └── README_es.md
 ```
 
+**Orden de búsqueda de modelos (config.py):**
+1. `models/` local del proyecto;
+2. archivo v2: `C:\Users\aenri\vision_ai_v2_archived\models\models\buffalo_l`
+   (ruta verificada; ojo con el doble `models`);
+3. descarga única iniciada por el usuario con checksum (constitución #5-E1).
+
 ## Fases (cada una termina en tests verdes + commit — constitución #1/#8)
 
-- **F0 Esqueleto**: carpeta, git, venv, `requirements.txt`, `config.py`, smoke tests (import + carga/validación de config). Done: `pytest` verde + commit inicial.
-- **F1 Motor de clasificación**: wrapper SigLIP 2 + set de benchmark fijo; medir v2 (CLIP ViT-B-32, ejecutado desde el archivo) vs v3 en el mismo set. Done: A2 medido y registrado + tests verdes + commit.
-- **F2 Motor facial**: wrapper InsightFace, clustering anónimo, migración de galería con verificación de hashes. Done: tests FAC verdes + galería migrada y verificada + commit.
-- **F3 Capa de decisión**: `quality.py` + `dedup.py` + routing de confianza. Done: A3 y A4 medidos sobre sets inyectados + commit.
-- **F4 Pipeline + CLI**: `organize` completo, informe, cola de revisión, `--json`. Done: A1 y A6 verdes + commit.
-- **F5 Endurecimiento**: E2E reproducible + fixtures. Done: A5 verde + commit.
-- **F6 Exploración de diseño**: 3–4 mockups HTML de la GUI (visibles en el preview), el usuario elige; la elección se registra como DD-8. Done: aprobación explícita del usuario. **Cero código de GUI antes.**
-- **F7 GUI**: capa fina sobre la API del core. Done: A7 verde + commit.
-- **F8 Lanzador y docs**: `.bat`, `README_es.md`, acceso directo. Done: doble clic abre la app + commit.
+- **F0 Esqueleto**: carpeta, git, venv (uv), `requirements.txt`, `config.py`
+  (incl. orden de búsqueda de modelos), smoke tests (import + carga/validación
+  de config). Done: `pytest` verde + commit.
+- **F1 Motor de clasificación**: wrapper SigLIP 2 con **confianza calibrada o
+  por margen** (DD-9); descarga única de pesos con checksum (E1); set de
+  benchmark fijo ≥50 imágenes con el usuario; medir v2 (CLIP, offline desde
+  caché HF) vs v3 en el mismo set + img/s. Done: A2 medido y registrado +
+  tests verdes + commit.
+- **F2 Motor facial**: wrapper InsightFace (con orientación EXIF, NFR-2),
+  clustering anónimo, migración de galería **condicional** (v2 verificada
+  vacía; probar con galerías de relleno). Done: tests FAC verdes + commit.
+- **F3 Capa de decisión**: `quality.py` + `dedup.py` (phash → coseno, DD-4) +
+  routing de confianza calibrada. Done: A3 y A4 medidos sobre sets inyectados
+  (incl. archivo corrupto → `revision/`, no aborta) + commit.
+- **F4 Pipeline + CLI**: `organize` completo con **manifest.json** (ORG-5,
+  resume por hash), informe, cola de revisión, `--json`. Done: A1, A6 y A8
+  verdes + commit. **El contrato de eventos core→GUI se congela al final de
+  esta fase** (prerequisito de F7 sin rehacer el core).
+- **F5 Endurecimiento**: E2E reproducible + fixtures (rutas con acentos).
+  Done: A5 verde + commit.
+- **F6 Exploración de diseño**: 3–4 mockups HTML de la GUI (visibles en el
+  preview), el usuario elige; la elección se registra como DD-8. **Paralelizable
+  con F1–F5** (los mockups no dependen de los engines); el gate sigue siendo
+  previo a F7. Done: aprobación explícita del usuario. Cero código de GUI antes.
+- **F7 GUI**: capa fina sobre la API del core (contrato congelado en F4).
+  Done: A7 verde + commit.
+- **F8 Lanzador y docs**: `.bat`, `README_es.md` (incl. nota de licencia: los
+  pesos buffalo_l son de uso no-comercial/investigación — aplica a uso personal),
+  acceso directo. Done: doble clic abre la app + commit.
 
 ## Registro de decisiones de diseño
 
-- **DD-1 (F1)**: SigLIP 2 en vez de CLIP ViT-B-32. Evidencia: búsqueda dic 2026 — SigLIP 2 supera a CLIP en cero-shot y multilingüe, licencia Apache 2.0. Fallback: DINOv3 si aparecen datos etiquetados propios.
-- **DD-2 (F2)**: mantener InsightFace `buffalo_l`. Evidencia: sigue siendo la referencia en 2026 (~99.8% LFW); alternativas (AdaFace, TopoFR) sin madurar. Reutilizar los pesos del archivo (600 MB) para no re-descargar.
-- **DD-3 (F3)**: capa de decisión 100% local. Evidencia: promesa de privacidad (constitución #5); Jev y APIs externas quedan fuera. Un LLM local (Strata/Qwen) como juez opcional es candidato a spec 002.
-- **DD-4 (F3)**: duplicados por similitud coseno de embeddings (ya calculados para clasificación) + phash como respaldo barato. Evidencia: coste marginal ~cero.
-- **DD-5 (F6)**: proceso diseño-primero con mockups aprobados antes de código. Evidencia: 3 rediseños rechazados en el v2 (13 dic).
-- **DD-6 (F0)**: layout `src/`, `requirements.txt` fijado, disciplina `PYTHONPATH=`. Evidencia: contaminación del PYTHONPATH del host + v2 sin requirements.
-- **DD-7 (global)**: proyecto nuevo en `C:\Users\aenri\visionai_v3`; v2 archivado intacto en `C:\Users\aenri\vision_ai_v2_archived`. Decisión del usuario, 13 dic 2026.
+- **DD-1 (F1)**: SigLIP 2 en vez de CLIP ViT-B-32. Evidencia: open_clip 4.3.0
+  instalado ya lista y carga la arquitectura SigLIP2 (sonda 2026-12-13);
+  búsqueda dic 2026 — supera a CLIP en cero-shot y multilingüe, Apache 2.0.
+  Fallback: DINOv3 si aparecen datos etiquetados propios.
+- **DD-2 (F2)**: mantener InsightFace `buffalo_l`. Evidencia: sigue siendo la
+  referencia en 2026 (~99.8% LFW); alternativas (AdaFace, TopoFR) sin madurar.
+  Reutilizar los pesos del archivo (601 MB, ruta verificada) — no re-descargar.
+- **DD-3 (F3)**: capa de decisión 100% local. Evidencia: promesa de privacidad
+  (constitución #5); Jev y APIs externas quedan fuera. Un LLM local
+  (Strata/Qwen) como juez opcional es candidato a spec 002.
+- **DD-4 (F3)**: dedup en dos etapas: phash como prefiltro + coseno de
+  embeddings como confirmación. Evidencia: los embeddings ya se calculan para
+  clasificación (coste marginal ~cero); el phash acota candidatos y acota el
+  O(n²) (NFR-1).
+- **DD-5 (F6)**: proceso diseño-primero con mockups aprobados antes de código.
+  Evidencia: 3 rediseños rechazados en el v2 (13 dic).
+- **DD-6 (F0)**: venv con uv, `requirements.txt` fijado, disciplina
+  `PYTHONPATH=`. Evidencia: contaminación del PYTHONPATH del host + v2 sin
+  requirements.
+- **DD-7 (global)**: proyecto nuevo en `C:\Users\aenri\visionai_v3`; v2
+  archivado intacto en `C:\Users\aenri\vision_ai_v2_archived`. Decisión del
+  usuario, 13 dic 2026.
+- **DD-9 (F1, R2)**: confianza **calibrada o por margen**, nunca softmax crudo
+  con temperatura arbitraria. Evidencia: el v2 usa `softmax(100.0 * cosine)`
+  (`clip_classifier.py:91`, constante de OpenAI sin calibrar); sobre
+  probabilidades no calibradas, los umbrales DEC-1 son inoperantes.
+- **DD-10 (F4, R2)**: `manifest.json` por corrida como artefacto de primera
+  clase (auditoría, resume por hash, insumo de spec 002 "aprender de
+  correcciones"). Evidencia: sin él, una corrida interrumpida a mitad de una
+  colección grande se pierde entera y el informe ORG-4 no es verificable.
+
+## Apéndice — Evidencia de sondas (2026-12-13)
+
+| Sonda | Resultado | Implicación |
+|---|---|---|
+| open_clip 4.3.0 (venv v2) | 206 modelos; variantes SigLIP2 presentes (ViT-B-16-SigLIP2, ViT-B-32-SigLIP2-256, ViT-L-16-SigLIP2-*) | DD-1 viable sin transformers |
+| Instancia ViT-B-16-SigLIP2 | OK, 375M params; torch 2.11+cu128, CUDA True, RTX 5070 Ti 16 GB, driver 617.14 | La arquitectura carga hoy; faltan los pesos |
+| Caché HF (`~/.cache/huggingface`) | 580 MB; incluye `vit_base_patch32_clip_224.openai` | El benchmark v2 (A2) corre offline |
+| Pesos SigLIP2 en caché | No están | Descarga única en setup (constitución #5-E1) |
+| Python del host | 3.12.3 (`py -3.12`); uv instalado | F0: venv 3.12 con uv |
+| Disco C: | 149 GB libres (85% usado) | venv nuevo + pesos caben; vigilar crecimiento |
+| `gallery/` del v2 | `{"threshold": 0.4, "people": {}}` — vacía | FAC-3: migración condicional |
+| `salida/` del v2 | 118 archivos media (~45 MB) en 4 corridas organizadas | Material de prueba E2E local (no va a git) |
+| `clip_classifier.py` del v2 | `softmax(100.0 * cosine)` sin calibrar (línea 91) | DD-9 |
+| `media.py` del v2 | imread_unicode OK; sin EXIF orientation | NFR-2 |
+| Pesos buffalo_l (archivo) | 601 MB en `models/models/buffalo_l` (doble `models`) | Orden de búsqueda en config |

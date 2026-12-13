@@ -1,43 +1,45 @@
-# Tareas 001 — Núcleo (refs: A-n = spec.md, F-n = plan.md)
+# Tareas 001 — Núcleo R2 (refs: A-n = spec.md, F-n = plan.md, DD-n = plan.md)
 
 ## F0 — Esqueleto
-- [ ] T01 Crear venv Python 3.12, instalar deps base (torch cu128, numpy, opencv, pillow, pytest) y fijar `requirements.txt` (F0)
-- [ ] T02 `config.py`: rutas (salida, models con fallback al archivo v2), umbrales (confianza, similitud facial, calidad) (F0)
-- [ ] T03 Smoke tests: import del paquete + carga/validación de config (F0, contribute A5)
+- [ ] T01 Crear venv Python 3.12.3 con uv, instalar deps base (torch cu128, open_clip_torch>=4.3.0, numpy, opencv, pillow, imagehash, pytest) y fijar `requirements.txt` (F0, DD-6)
+- [ ] T02 `config.py`: rutas (salida), umbrales (confianza, similitud facial, calidad) y **orden de búsqueda de modelos** (local → archivo v2 con ruta doble `models` → descarga con checksum) (F0)
+- [ ] T03 Smoke tests: import del paquete + carga/validación de config (F0, contribuye A5)
 - [ ] T04 `.gitignore` (venv, models, salida, gallery, __pycache__) y commit (F0)
 
 ## F1 — Clasificación
-- [ ] T05 `engines/classify.py`: SigLIP 2, embeddings + cero-shot con etiquetas libres + confianza (CLS-1, CLS-3)
-- [ ] T06 Set de benchmark fijo (≥20 imágenes etiquetadas a mano con el usuario) + script de medición v2 vs v3 (el v2 se ejecuta desde el archivo) (A2)
-- [ ] T07 Tests del motor de clasificación con fixtures de imágenes sintéticas (F1)
+- [ ] T05 `engines/classify.py`: SigLIP 2, embeddings + cero-shot con etiquetas libres + **confianza calibrada o por margen** (CLS-1, CLS-3, DD-9); descarga única de pesos con checksum (E1)
+- [ ] T06 Set de benchmark fijo ≥50 imágenes con casos duros, etiquetadas a mano con el usuario + script de medición v2 (offline, caché HF) vs v3 con img/s (A2, NFR-3)
+- [ ] T07 Tests del motor de clasificación con fixtures sintéticos, **incl. rutas con acentos/ñ** (F1, NFR-2)
 
 ## F2 — Rostros
-- [ ] T08 `engines/faces.py`: detección + embedding con buffalo_l reutilizado del archivo (FAC-1)
+- [ ] T08 `engines/faces.py`: detección + embedding con buffalo_l del archivo, **con orientación EXIF** (FAC-1, NFR-2)
 - [ ] T09 Clustering anónimo de rostros de un lote (FAC-2)
-- [ ] T10 `gallery.py`: registrar/reconocer/listar/borrar + migración de galería v2 con verificación de hashes (FAC-3)
+- [ ] T10 `gallery.py`: registrar/reconocer/listar/borrar + migración v2 **condicional** (verificada vacía; probar con galerías de relleno) (FAC-3)
 - [ ] T11 Umbral configurable + documentación de tradeoffs (FAC-4)
 
 ## F3 — Capa de decisión
 - [ ] T12 `engines/quality.py`: borrosidad, exposición, resolución, screenshot (DEC-3)
-- [ ] T13 `engines/dedup.py`: casi-duplicados por embedding + phash (DEC-2, DD-4)
-- [ ] T14 Routing de confianza a `revision/` con motivo y top-3 (DEC-1, DEC-4)
-- [ ] T15 Sets de prueba inyectados (duplicados, borrosas, oscuras) + medición (A3, A4)
+- [ ] T13 `engines/dedup.py`: **phash prefiltro → coseno de embeddings** (DEC-2, DD-4, NFR-1)
+- [ ] T14 Routing de confianza calibrada a `revision/` con motivo y top-3 (DEC-1, DEC-4, CLS-3)
+- [ ] T15 Sets de prueba inyectados (duplicados, borrosas, oscuras, **corrupto**) + medición; corrupto → `revision/` sin abortar (A3, A4, ORG-6)
 
 ## F4 — Pipeline y CLI
 - [ ] T16 `core/organize.py`: escanear → clasificar → rostros → decisiones → copiar (ORG-1..3, DEC-5)
-- [ ] T17 `core/report.py`: informe final + cola de revisión (ORG-4, DEC-4)
+- [ ] T16b `manifest.json` por corrida + resume por hash (ORG-5, DD-10)
+- [ ] T17 `core/report.py`: informe final + cola de revisión, alimentado por el manifest (ORG-4, DEC-4)
 - [ ] T18 `cli.py` completo con `--json` estable y esquema documentado (CLI-1, CLI-2, A6)
-- [ ] T19 Verificación de no-modificación de originales por hashes (A1)
+- [ ] T19 Verificación de no-modificación de originales por hashes, incl. rutas con acentos (A1, NFR-2)
+- [ ] T19b Congelar contrato de eventos core→GUI (prerequisito F7) (F4)
 
 ## F5 — Endurecimiento
-- [ ] T20 Test E2E reproducible: lote → informe → revisión (A5)
+- [ ] T20 Test E2E reproducible: lote → informe → revisión → manifest (A5, A8)
 
-## F6 — Diseño (gate humano)
+## F6 — Diseño (gate humano; paralelizable con F1–F5)
 - [ ] T21 Presentar 3–4 mockups HTML de la GUI al usuario; registrar la elección como DD-8 (GUI-1, DD-5)
 
 ## F7 — GUI
-- [ ] T22 GUI fina sobre la API del core: hilos, cancelación, español (GUI-2, GUI-3)
+- [ ] T22 GUI fina sobre la API del core (contrato de F4): hilos, cancelación, español (GUI-2, GUI-3)
 - [ ] T23 E2E de GUI adaptado (A7)
 
 ## F8 — Lanzador y docs
-- [ ] T24 `VisionAI_Studio.bat` + acceso directo + `README_es.md`
+- [ ] T24 `VisionAI_Studio.bat` + acceso directo + `README_es.md` (incl. nota de licencia buffalo_l: no-comercial/investigación)

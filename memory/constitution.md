@@ -28,10 +28,15 @@ día entero. Regla: antes de escribir código de GUI se presentan varias
 propuestas de diseño (mockups) y el usuario elige explícitamente. Sin
 aprobación, no hay GUI.
 
-## 5. 100% local
+## 5. 100% local — runtime offline
 Evidencia: promesa del producto ("tus archivos nunca salen de tu PC"). Regla:
-ninguna llamada a nube ni API externa (incluidos modelos de decisión tipo Jev).
-Toda la inferencia corre en la GPU local.
+en ejecución, cero red: ninguna llamada a nube ni API externa (incluidos
+modelos de decisión tipo Jev). Toda la inferencia corre en la GPU local.
+Única excepción: la descarga de pesos de modelos en el setup es un paso único,
+iniciado por el usuario, con checksum registrado y verificado en arranques
+posteriores. (Enmienda E1, 2026-12-13: el análisis de diseño verificó que los
+pesos SigLIP2 no están en caché del host; sin esta excepción, la propia
+constitución prohibiría el upgrade DD-1.)
 
 ## 6. Modelos con evidencia
 Evidencia: el v2 usó CLIP ViT-B-32 (modelo de 2023) sin evaluar alternativas.
