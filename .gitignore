@@ -1,0 +1,19 @@
+# Entorno y artefactos
+venv/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Datos pesados o del usuario (nunca al repo)
+models/
+salida/
+gallery/
+
+# Logs y temporales
+*.log
+*.tmp
+
+# IDE
+.idea/
+.vscode/
