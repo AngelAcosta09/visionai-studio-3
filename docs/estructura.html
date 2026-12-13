@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VisionAI Studio 3 — Estructura</title>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'JetBrains Mono', monospace; background: #020617; min-height: 100vh; padding: 2rem; color: white; }
+    .container { max-width: 1200px; margin: 0 auto; }
+    .header { margin-bottom: 2rem; }
+    .header-row { display: flex; align-items: center; gap: 1rem; margin-bottom: 0.5rem; }
+    .pulse-dot { width: 12px; height: 12px; background: #22d3ee; border-radius: 50%; animation: pulse 2s infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+    h1 { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.025em; }
+    .subtitle { color: #94a3b8; font-size: 0.875rem; margin-left: 1.75rem; }
+    .diagram-container { background: rgba(15, 23, 42, 0.5); border-radius: 1rem; border: 1px solid #1e293b; padding: 1.5rem; overflow-x: auto; }
+    svg { width: 100%; min-width: 900px; display: block; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; margin-top: 2rem; }
+    .card { background: rgba(15, 23, 42, 0.5); border-radius: 0.75rem; border: 1px solid #1e293b; padding: 1.25rem; }
+    .card-header { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem; }
+    .card-dot { width: 8px; height: 8px; border-radius: 50%; }
+    .card-dot.cyan { background: #22d3ee; }
+    .card-dot.emerald { background: #34d399; }
+    .card-dot.violet { background: #a78bfa; }
+    .card-dot.amber { background: #fbbf24; }
+    .card-dot.rose { background: #fb7185; }
+    .card h3 { font-size: 0.875rem; font-weight: 600; }
+    .card ul { list-style: none; color: #94a3b8; font-size: 0.75rem; }
+    .card li { margin-bottom: 0.375rem; }
+    .footer { text-align: center; margin-top: 1.5rem; color: #475569; font-size: 0.75rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div class="header-row">
+        <div class="pulse-dot"></div>
+        <h1>VisionAI Studio 3 — Estructura del proyecto</h1>
+      </div>
+      <p class="subtitle">módulos, flujo de datos y capa de decisión · 100% local · spec 001-core</p>
+    </div>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1100 880">
+        <defs>
+          <marker id="ar-cyan" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0, 10 3.5, 0 7" fill="#22d3ee"/></marker>
+          <marker id="ar-emerald" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0, 10 3.5, 0 7" fill="#34d399"/></marker>
+          <marker id="ar-amber" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0, 10 3.5, 0 7" fill="#fbbf24"/></marker>
+          <marker id="ar-violet" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0, 10 3.5, 0 7" fill="#a78bfa"/></marker>
+          <marker id="ar-slate" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0, 10 3.5, 0 7" fill="#94a3b8"/></marker>
+          <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+            <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#1e293b" stroke-width="0.5"/>
+          </pattern>
+        </defs>
+
+        <rect width="100%" height="100%" fill="url(#grid)"/>
+
+        <!-- Borde de privacidad (constitución #5) -->
+        <rect x="40" y="110" width="1020" height="700" rx="12" fill="rgba(136, 19, 55, 0.04)" stroke="#fb7185" stroke-width="1" stroke-dasharray="8,4"/>
+        <text x="56" y="132" fill="#fb7185" font-size="10" font-weight="600">100% LOCAL — tus archivos nunca salen de tu PC (constitución #5)</text>
+
+        <!-- ============ FLECHAS (detrás de las cajas) ============ -->
+        <!-- Usuario → entradas -->
+        <line x1="505" y1="80" x2="340" y2="146" stroke="#22d3ee" stroke-width="1.5" marker-end="url(#ar-cyan)"/>
+        <line x1="595" y1="80" x2="755" y2="146" stroke="#22d3ee" stroke-width="1.5" marker-end="url(#ar-cyan)"/>
+        <!-- GUI/CLI → núcleo -->
+        <line x1="300" y1="245" x2="264" y2="306" stroke="#22d3ee" stroke-width="1.5" marker-end="url(#ar-cyan)"/>
+        <text x="238" y="282" fill="#94a3b8" font-size="8" text-anchor="middle">API del núcleo</text>
+        <path d="M 630 245 C 560 280, 430 292, 374 342" fill="none" stroke="#22d3ee" stroke-width="1.5" marker-end="url(#ar-cyan)"/>
+        <line x1="640" y1="245" x2="545" y2="306" stroke="#22d3ee" stroke-width="1.5" marker-end="url(#ar-cyan)"/>
+        <line x1="760" y1="245" x2="753" y2="306" stroke="#22d3ee" stroke-width="1.5" marker-end="url(#ar-cyan)"/>
+        <!-- Núcleo → engines (abanico) -->
+        <line x1="230" y1="420" x2="217" y2="476" stroke="#34d399" stroke-width="1.5" marker-end="url(#ar-emerald)"/>
+        <line x1="280" y1="420" x2="418" y2="476" stroke="#34d399" stroke-width="1.5" marker-end="url(#ar-emerald)"/>
+        <line x1="330" y1="420" x2="618" y2="476" stroke="#34d399" stroke-width="1.5" marker-end="url(#ar-emerald)"/>
+        <line x1="365" y1="420" x2="838" y2="476" stroke="#34d399" stroke-width="1.5" marker-end="url(#ar-emerald)"/>
+        <!-- gallery.py → faces.py -->
+        <line x1="660" y1="420" x2="543" y2="476" stroke="#34d399" stroke-width="1.5" marker-end="url(#ar-emerald)"/>
+        <!-- Datos: lectura originales → organize (rodea por la izquierda) -->
+        <path d="M 110 690 L 75 690 L 75 365 L 136 365" fill="none" stroke="#fbbf24" stroke-width="1.5" marker-end="url(#ar-amber)"/>
+        <text x="66" y="540" transform="rotate(-90 66 540)" fill="#fbbf24" font-size="8" text-anchor="middle">lee — nunca modifica</text>
+        <!-- organize → salida (copia) -->
+        <line x1="340" y1="420" x2="340" y2="644" stroke="#fbbf24" stroke-width="1.5" marker-end="url(#ar-amber)"/>
+        <text x="348" y="560" fill="#fbbf24" font-size="8">copia (ORG-2)</text>
+        <!-- gallery.py → gallery/ (persistencia) -->
+        <line x1="775" y1="420" x2="775" y2="644" stroke="#fbbf24" stroke-width="1.5" marker-end="url(#ar-amber)"/>
+        <!-- config → models (rutas) -->
+        <path d="M 990 410 L 990 630 Q 990 646 974 648" fill="none" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#ar-slate)"/>
+        <text x="1002" y="540" transform="rotate(-90 1002 540)" fill="#94a3b8" font-size="8" text-anchor="middle">rutas de pesos</text>
+        <!-- dedup ⇢ classify (reutiliza embeddings, DD-4) -->
+        <path d="M 880 580 L 880 604 Q 880 612 872 612 L 223 612 Q 215 612 215 604 L 215 584" fill="none" stroke="#a78bfa" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#ar-violet)"/>
+        <text x="547" y="606" fill="#a78bfa" font-size="8" text-anchor="middle">reutiliza embeddings (DD-4)</text>
+
+        <!-- ============ CAJAS ============ -->
+        <!-- Usuario -->
+        <rect x="470" y="25" width="160" height="55" rx="6" fill="#0f172a"/>
+        <rect x="470" y="25" width="160" height="55" rx="6" fill="rgba(30, 41, 59, 0.5)" stroke="#94a3b8" stroke-width="1.5"/>
+        <text x="550" y="48" fill="white" font-size="11" font-weight="600" text-anchor="middle">Usuario</text>
+        <text x="550" y="65" fill="#94a3b8" font-size="9" text-anchor="middle">Windows · GPU NVIDIA</text>
+
+        <!-- GUI -->
+        <rect x="200" y="150" width="260" height="95" rx="8" fill="#0f172a"/>
+        <rect x="200" y="150" width="260" height="95" rx="8" fill="rgba(8, 51, 68, 0.4)" stroke="#22d3ee" stroke-width="1.5"/>
+        <text x="330" y="174" fill="white" font-size="11" font-weight="600" text-anchor="middle">GUI — visionai/gui/</text>
+        <text x="330" y="192" fill="#94a3b8" font-size="9" text-anchor="middle">customtkinter 6.x · capa fina, sin lógica</text>
+        <text x="330" y="207" fill="#94a3b8" font-size="9" text-anchor="middle">hilos · cancelación · español</text>
+        <text x="330" y="228" fill="#22d3ee" font-size="7.5" text-anchor="middle">F7 · GUI-1..3 — solo tras mockups aprobados (DD-5)</text>
+
+        <!-- CLI -->
+        <rect x="620" y="150" width="280" height="95" rx="8" fill="#0f172a"/>
+        <rect x="620" y="150" width="280" height="95" rx="8" fill="rgba(8, 51, 68, 0.4)" stroke="#22d3ee" stroke-width="1.5"/>
+        <text x="760" y="174" fill="white" font-size="11" font-weight="600" text-anchor="middle">CLI — __main__.py → cli.py</text>
+        <text x="760" y="192" fill="#94a3b8" font-size="9" text-anchor="middle">organize · classify · classify-video · review</text>
+        <text x="760" y="207" fill="#94a3b8" font-size="9" text-anchor="middle">register-face · recognize · faces-list · report</text>
+        <text x="760" y="228" fill="#22d3ee" font-size="7.5" text-anchor="middle">F4 · CLI-1/2 — --json estable (A6)</text>
+
+        <!-- config.py -->
+        <rect x="890" y="320" width="150" height="90" rx="6" fill="#0f172a"/>
+        <rect x="890" y="320" width="150" height="90" rx="6" fill="rgba(30, 41, 59, 0.5)" stroke="#94a3b8" stroke-width="1.5"/>
+        <text x="965" y="344" fill="white" font-size="11" font-weight="600" text-anchor="middle">config.py</text>
+        <text x="965" y="361" fill="#94a3b8" font-size="8.5" text-anchor="middle">rutas · umbrales</text>
+        <text x="965" y="376" fill="#94a3b8" font-size="8.5" text-anchor="middle">caché de modelos</text>
+        <text x="965" y="396" fill="#94a3b8" font-size="7.5" text-anchor="middle">F0 · único estado compartido</text>
+
+        <!-- core/organize.py -->
+        <rect x="140" y="310" width="230" height="110" rx="6" fill="#0f172a"/>
+        <rect x="140" y="310" width="230" height="110" rx="6" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" stroke-width="1.5"/>
+        <text x="255" y="334" fill="white" font-size="11" font-weight="600" text-anchor="middle">core/organize.py</text>
+        <text x="255" y="352" fill="#94a3b8" font-size="8.5" text-anchor="middle">escanear → clasificar → rostros</text>
+        <text x="255" y="367" fill="#94a3b8" font-size="8.5" text-anchor="middle">→ decidir → copiar</text>
+        <text x="255" y="383" fill="#94a3b8" font-size="8.5" text-anchor="middle">progreso · cancelación (ORG-3)</text>
+        <text x="255" y="404" fill="#34d399" font-size="7.5" text-anchor="middle">F4 · ORG-1..3 · DEC-5</text>
+
+        <!-- core/report.py -->
+        <rect x="410" y="310" width="200" height="110" rx="6" fill="#0f172a"/>
+        <rect x="410" y="310" width="200" height="110" rx="6" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" stroke-width="1.5"/>
+        <text x="510" y="334" fill="white" font-size="11" font-weight="600" text-anchor="middle">core/report.py</text>
+        <text x="510" y="352" fill="#94a3b8" font-size="8.5" text-anchor="middle">informe final (ORG-4)</text>
+        <text x="510" y="367" fill="#94a3b8" font-size="8.5" text-anchor="middle">cola de revisión</text>
+        <text x="510" y="383" fill="#94a3b8" font-size="8.5" text-anchor="middle">cada marca trae su porqué</text>
+        <text x="510" y="404" fill="#34d399" font-size="7.5" text-anchor="middle">F4 · DEC-4 explicabilidad</text>
+
+        <!-- gallery.py -->
+        <rect x="650" y="310" width="200" height="110" rx="6" fill="#0f172a"/>
+        <rect x="650" y="310" width="200" height="110" rx="6" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" stroke-width="1.5"/>
+        <text x="750" y="334" fill="white" font-size="11" font-weight="600" text-anchor="middle">gallery.py</text>
+        <text x="750" y="352" fill="#94a3b8" font-size="8.5" text-anchor="middle">galería con nombre</text>
+        <text x="750" y="367" fill="#94a3b8" font-size="8.5" text-anchor="middle">registrar · reconocer · borrar</text>
+        <text x="750" y="383" fill="#94a3b8" font-size="8.5" text-anchor="middle">migra v2 con hashes (FAC-3)</text>
+        <text x="750" y="404" fill="#34d399" font-size="7.5" text-anchor="middle">F2 · FAC-3/4</text>
+
+        <!-- engines/classify.py -->
+        <rect x="110" y="480" width="210" height="100" rx="6" fill="#0f172a"/>
+        <rect x="110" y="480" width="210" height="100" rx="6" fill="rgba(76, 29, 149, 0.4)" stroke="#a78bfa" stroke-width="1.5"/>
+        <text x="215" y="502" fill="white" font-size="11" font-weight="600" text-anchor="middle">engines/classify.py</text>
+        <text x="215" y="520" fill="#94a3b8" font-size="8.5" text-anchor="middle">SigLIP 2 (DD-1)</text>
+        <text x="215" y="535" fill="#94a3b8" font-size="8.5" text-anchor="middle">embeddings + cero-shot</text>
+        <text x="215" y="550" fill="#94a3b8" font-size="8.5" text-anchor="middle">confianza [0,1] (CLS-3)</text>
+        <text x="215" y="568" fill="#a78bfa" font-size="7.5" text-anchor="middle">F1 · motor puro, sin E/S</text>
+
+        <!-- engines/faces.py -->
+        <rect x="350" y="480" width="200" height="100" rx="6" fill="#0f172a"/>
+        <rect x="350" y="480" width="200" height="100" rx="6" fill="rgba(76, 29, 149, 0.4)" stroke="#a78bfa" stroke-width="1.5"/>
+        <text x="450" y="502" fill="white" font-size="11" font-weight="600" text-anchor="middle">engines/faces.py</text>
+        <text x="450" y="520" fill="#94a3b8" font-size="8.5" text-anchor="middle">InsightFace buffalo_l (DD-2)</text>
+        <text x="450" y="535" fill="#94a3b8" font-size="8.5" text-anchor="middle">SCRFD + ArcFace R100</text>
+        <text x="450" y="550" fill="#94a3b8" font-size="8.5" text-anchor="middle">clustering anónimo (FAC-2)</text>
+        <text x="450" y="568" fill="#a78bfa" font-size="7.5" text-anchor="middle">F2 · pesos del archivo v2</text>
+
+        <!-- engines/quality.py -->
+        <rect x="580" y="480" width="180" height="100" rx="6" fill="#0f172a"/>
+        <rect x="580" y="480" width="180" height="100" rx="6" fill="rgba(76, 29, 149, 0.4)" stroke="#a78bfa" stroke-width="1.5"/>
+        <text x="670" y="502" fill="white" font-size="11" font-weight="600" text-anchor="middle">engines/quality.py</text>
+        <text x="670" y="521" fill="#94a3b8" font-size="8.5" text-anchor="middle">borroso · exposición</text>
+        <text x="670" y="537" fill="#94a3b8" font-size="8.5" text-anchor="middle">resolución · screenshot</text>
+        <text x="670" y="562" fill="#a78bfa" font-size="7.5" text-anchor="middle">F3 · DEC-3</text>
+
+        <!-- engines/dedup.py -->
+        <rect x="790" y="480" width="180" height="100" rx="6" fill="#0f172a"/>
+        <rect x="790" y="480" width="180" height="100" rx="6" fill="rgba(76, 29, 149, 0.4)" stroke="#a78bfa" stroke-width="1.5"/>
+        <text x="880" y="502" fill="white" font-size="11" font-weight="600" text-anchor="middle">engines/dedup.py</text>
+        <text x="880" y="521" fill="#94a3b8" font-size="8.5" text-anchor="middle">casi-duplicados (DD-4)</text>
+        <text x="880" y="537" fill="#94a3b8" font-size="8.5" text-anchor="middle">coseno + phash</text>
+        <text x="880" y="562" fill="#a78bfa" font-size="7.5" text-anchor="middle">F3 · DEC-2</text>
+
+        <!-- Datos: originales -->
+        <rect x="110" y="650" width="200" height="110" rx="6" fill="#0f172a"/>
+        <rect x="110" y="650" width="200" height="110" rx="6" fill="rgba(120, 53, 15, 0.3)" stroke="#fbbf24" stroke-width="1.5"/>
+        <text x="210" y="675" fill="white" font-size="11" font-weight="600" text-anchor="middle">Originales</text>
+        <text x="210" y="695" fill="#94a3b8" font-size="8.5" text-anchor="middle">solo lectura</text>
+        <text x="210" y="710" fill="#94a3b8" font-size="8.5" text-anchor="middle">jamás se mueven ni borran</text>
+        <text x="210" y="735" fill="#fb7185" font-size="7.5" text-anchor="middle">A1 · hashes idénticos antes/después</text>
+
+        <!-- Datos: salida -->
+        <rect x="350" y="650" width="250" height="110" rx="6" fill="#0f172a"/>
+        <rect x="350" y="650" width="250" height="110" rx="6" fill="rgba(120, 53, 15, 0.3)" stroke="#fbbf24" stroke-width="1.5"/>
+        <text x="475" y="672" fill="white" font-size="11" font-weight="600" text-anchor="middle">salida/organizado_&lt;ts&gt;/</text>
+        <text x="365" y="691" fill="#94a3b8" font-size="8.5">• categorias/&lt;categoría&gt;/</text>
+        <text x="365" y="706" fill="#94a3b8" font-size="8.5">• personas/persona_NN/</text>
+        <text x="365" y="721" fill="#94a3b8" font-size="8.5">• revision/ — ambiguos (DEC-1)</text>
+        <text x="365" y="736" fill="#94a3b8" font-size="8.5">• descartados/ — reversibles (DEC-5)</text>
+
+        <!-- Datos: gallery -->
+        <rect x="640" y="650" width="170" height="110" rx="6" fill="#0f172a"/>
+        <rect x="640" y="650" width="170" height="110" rx="6" fill="rgba(120, 53, 15, 0.3)" stroke="#fbbf24" stroke-width="1.5"/>
+        <text x="725" y="675" fill="white" font-size="11" font-weight="600" text-anchor="middle">gallery/</text>
+        <text x="654" y="695" fill="#94a3b8" font-size="8.5">• people.json</text>
+        <text x="654" y="710" fill="#94a3b8" font-size="8.5">• embeddings .npy</text>
+        <text x="725" y="735" fill="#fb7185" font-size="7.5" text-anchor="middle">datos del usuario: sagrados (#3)</text>
+
+        <!-- Datos: models -->
+        <rect x="850" y="650" width="170" height="110" rx="6" fill="#0f172a"/>
+        <rect x="850" y="650" width="170" height="110" rx="6" fill="rgba(120, 53, 15, 0.3)" stroke="#fbbf24" stroke-width="1.5"/>
+        <text x="935" y="675" fill="white" font-size="11" font-weight="600" text-anchor="middle">models/</text>
+        <text x="864" y="695" fill="#94a3b8" font-size="8.5">• SigLIP 2 → classify</text>
+        <text x="864" y="710" fill="#94a3b8" font-size="8.5">• buffalo_l → faces</text>
+        <text x="935" y="735" fill="#fbbf24" font-size="7.5" text-anchor="middle">reutiliza del v2 archivado</text>
+
+        <!-- ============ LEYENDA (fuera del borde) ============ -->
+        <rect x="40" y="832" width="16" height="10" rx="2" fill="rgba(8, 51, 68, 0.4)" stroke="#22d3ee" stroke-width="1"/>
+        <text x="62" y="841" fill="#94a3b8" font-size="8">Entrada (GUI/CLI)</text>
+        <rect x="190" y="832" width="16" height="10" rx="2" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" stroke-width="1"/>
+        <text x="212" y="841" fill="#94a3b8" font-size="8">Núcleo (core)</text>
+        <rect x="330" y="832" width="16" height="10" rx="2" fill="rgba(76, 29, 149, 0.4)" stroke="#a78bfa" stroke-width="1"/>
+        <text x="352" y="841" fill="#94a3b8" font-size="8">Engines ML</text>
+        <rect x="460" y="832" width="16" height="10" rx="2" fill="rgba(120, 53, 15, 0.3)" stroke="#fbbf24" stroke-width="1"/>
+        <text x="482" y="841" fill="#94a3b8" font-size="8">Datos / artefactos</text>
+        <rect x="610" y="832" width="16" height="10" rx="2" fill="rgba(30, 41, 59, 0.5)" stroke="#94a3b8" stroke-width="1"/>
+        <text x="632" y="841" fill="#94a3b8" font-size="8">Config / externo</text>
+        <rect x="740" y="832" width="16" height="10" rx="2" fill="transparent" stroke="#fb7185" stroke-width="1" stroke-dasharray="3,3"/>
+        <text x="762" y="841" fill="#94a3b8" font-size="8">Privacidad (borde)</text>
+        <line x1="890" y1="837" x2="910" y2="837" stroke="#a78bfa" stroke-width="1.5" stroke-dasharray="4,3"/>
+        <text x="918" y="841" fill="#94a3b8" font-size="8">Inferencia (DD-4)</text>
+      </svg>
+    </div>
+
+    <div class="cards">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-dot emerald"></div>
+          <h3>Regla de dependencia (unidireccional)</h3>
+        </div>
+        <ul>
+          <li>• gui → cli → core → engines → libs externas</li>
+          <li>• engines nunca importa core/gui; core nunca importa gui</li>
+          <li>• engines son puros (sin E/S); el pipeline hace todo E/S</li>
+          <li>• estado compartido solo vía config.py</li>
+          <li>• ningún archivo &gt; 400 líneas (constitución #2)</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-dot amber"></div>
+          <h3>Pipeline organize (F4)</h3>
+        </div>
+        <ul>
+          <li>• escanear → clasificar (SigLIP 2) → rostros (InsightFace) → decidir → copiar</li>
+          <li>• ambiguos (confianza &lt; umbral) → revision/ con motivo + top-3</li>
+          <li>• casi-duplicados → agrupados; se propone conservar el mejor</li>
+          <li>• excluidos → descartados/ (reversible, nunca se borra)</li>
+          <li>• originales: solo lectura, verificados por hash (A1)</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-dot violet"></div>
+          <h3>Fases 001 y reutilización del v2</h3>
+        </div>
+        <ul>
+          <li>• F0 esqueleto → F1 clasificación → F2 rostros → F3 decisión</li>
+          <li>• F4 pipeline+CLI → F5 E2E → F6 diseño (gate de mockups)</li>
+          <li>• F7 GUI → F8 lanzador y docs</li>
+          <li>• de vision_ai_v2_archived se reutiliza: models/ (600 MB) y gallery/ (caras registradas)</li>
+          <li>• cada fase cierra con tests verdes + commit (#1/#8)</li>
+        </ul>
+      </div>
+    </div>
+
+    <p class="footer">VisionAI Studio 3 · C:\Users\aenri\visionai_v3 · specs/001-core/plan.md · commit e24b954 · dic 2026</p>
+  </div>
+</body>
+</html>
