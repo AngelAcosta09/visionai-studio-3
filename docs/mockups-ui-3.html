@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Mockups UI 3 · Deluxe — Tematizaciones I–VII · Galería VisionAI 3</title>
+<title>Mockups UI 3 · Pro — Tematizaciones I–VII · Galería VisionAI 3</title>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
   /* ============ BASE ============ */
@@ -33,7 +33,7 @@
   .mock-note{margin-top:20px;font-size:12px;color:var(--muted);line-height:1.6}
 
   /* ============ SHELL ============ */
-  .window{height:660px;border-radius:var(--win-r);overflow:hidden;display:flex;flex-direction:column;position:relative;background:var(--panel);border:1px solid var(--hair);box-shadow:0 18px 50px var(--shadow);transition:background .25s}
+  .window{height:680px;border-radius:var(--win-r);overflow:hidden;display:flex;flex-direction:column;position:relative;background:var(--panel);border:1px solid var(--hair);box-shadow:0 18px 50px var(--shadow);transition:background .25s}
   .titlebar{height:44px;flex:none;display:flex;align-items:center;gap:10px;padding:0 4px 0 14px;background:var(--side);border-bottom:1px solid var(--hair);backdrop-filter:blur(30px);position:relative}
   .appglyph{width:22px;height:22px;border-radius:6px;background:linear-gradient(135deg,var(--accent),#7048e8);display:grid;place-items:center;color:#fff;font-size:11px;flex:none}
   .apptitle{font-size:12.5px;font-weight:600;white-space:nowrap}
@@ -70,39 +70,33 @@
   .searchbar{display:flex;align-items:center;gap:9px;background:var(--field);border:1px solid var(--hair);border-radius:10px;padding:8px 13px;font-size:12.5px;color:var(--muted);margin-bottom:12px}
   .searchbar .ph{color:var(--accent);font-weight:800}
   .searchbar .kdb{margin-left:auto;font-size:10px;border:1px solid var(--hair);border-radius:4px;padding:1px 6px;background:var(--panel)}
-  .hero{height:118px;border-radius:14px;position:relative;overflow:hidden;margin-bottom:14px;border:1px solid var(--hair);background:var(--panel)}
+  .hero{height:104px;border-radius:14px;position:relative;overflow:hidden;margin-bottom:14px;border:1px solid var(--hair);background:var(--panel)}
   .chips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 12px}
   .chip{font-size:11px;font-weight:600;color:var(--muted);background:var(--chip);border:1px solid transparent;border-radius:99px;padding:3px 10px;cursor:pointer}
   .chip.on{background:var(--accent);color:var(--accent-fg)}
   .month{font-size:12px;font-weight:700;color:var(--muted);margin:14px 0 8px}
   .memrow{display:flex;gap:12px;overflow-x:auto;padding:2px 2px 10px;margin-bottom:4px}
-  .mem{width:118px;flex:none;cursor:pointer}
-  .mem .mcover{height:150px;border-radius:12px;position:relative;overflow:hidden;display:grid;place-items:center;box-shadow:0 4px 12px var(--shadow)}
-  .mem .mcover .em{font-size:34px}
+  .mem{width:120px;flex:none;cursor:pointer}
+  .mem .mcover{height:150px;border-radius:12px;position:relative;overflow:hidden;box-shadow:0 4px 12px var(--shadow);background:var(--field)}
+  .mem .mcover img{width:100%;height:100%;object-fit:cover;display:block}
   .mem .mcap{font-size:11.5px;font-weight:700;margin-top:6px}
   .mem .msub{font-size:10px;color:var(--muted)}
-  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(116px,1fr));gap:8px}
-  .tile{aspect-ratio:1/1;border-radius:10px;position:relative;overflow:hidden;cursor:pointer;transition:transform .12s,box-shadow .12s;outline:2px solid transparent}
-  .tile:hover{transform:scale(1.035);outline-color:var(--accent);z-index:3}
-  .tile .ov{position:absolute;inset:auto 0 0 0;padding:14px 7px 5px;font-size:9.5px;font-weight:600;color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.6));opacity:0;transition:opacity .12s;z-index:1}
+
+  /* ===== masonry de fotos reales ===== */
+  .masonry{columns:170px;column-gap:8px}
+  .tile{break-inside:avoid;display:block;position:relative;overflow:hidden;border-radius:10px;cursor:pointer;margin-bottom:8px;outline:2px solid transparent;transition:transform .12s,box-shadow .12s;outline-offset:-2px}
+  .tile img{width:100%;height:auto;display:block}
+  .tile:hover{transform:scale(1.02);outline-color:var(--accent);z-index:3}
+  .tile .ov{position:absolute;inset:auto 0 0 0;padding:16px 7px 5px;font-size:9.5px;font-weight:600;color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.65));opacity:0;transition:opacity .12s;z-index:1}
   .tile:hover .ov{opacity:1}
   .b-vid,.b-fav,.b-dup,.b-per{position:absolute;font-size:8.5px;font-weight:800;padding:1.5px 5px;border-radius:5px;z-index:2;backdrop-filter:blur(2px)}
-  .b-vid{top:5px;right:6px;background:rgba(0,0,0,.6);color:#fff}
-  .b-fav{top:5px;left:6px;background:rgba(255,255,255,.88);color:#e0447c}
-  .b-dup{bottom:5px;right:6px;background:rgba(140,20,26,.88);color:#ffe3e3}
-  .b-per{bottom:5px;left:6px;background:rgba(0,0,0,.55);color:#fff}
+  .b-fav{top:5px;right:6px;background:rgba(255,255,255,.88);color:#e0447c}
+  .b-per{top:5px;left:6px;background:rgba(0,0,0,.55);color:#fff}
+  .b-vid{bottom:5px;right:6px;background:rgba(0,0,0,.6);color:#fff}
+  .b-dup{bottom:5px;left:6px;background:rgba(140,20,26,.88);color:#ffe3e3}
   .tile .chk{position:absolute;top:5px;left:6px;width:16px;height:16px;border-radius:50%;border:2px solid rgba(255,255,255,.9);background:rgba(0,0,0,.25);display:none;place-items:center;color:#fff;font-size:9px;z-index:4}
   .tile.sel .chk{display:grid;background:var(--accent);border-color:var(--accent)}
   .tile.sel{outline-color:var(--accent)}
-  .g{background:linear-gradient(135deg,var(--g1),var(--g2))}
-  .tg1{--g1:#f6d365;--g2:#fda085}.tg2{--g1:#a1c4fd;--g2:#c2e9fb}.tg3{--g1:#fbc2eb;--g2:#a6c1ee}
-  .tg4{--g1:#84fab0;--g2:#8fd3f4}.tg5{--g1:#fccb90;--g2:#d57eeb}.tg6{--g1:#e0c3fc;--g2:#8ec5fc}
-  .tg7{--g1:#f093fb;--g2:#f5576c}.tg8{--g1:#4facfe;--g2:#00f2fe}.tg9{--g1:#43e97b;--g2:#38f9d7}
-  .tg10{--g1:#fa709a;--g2:#fee140}.tg11{--g1:#30cfd0;--g2:#330867}.tg12{--g1:#a8edea;--g2:#fed6e3}
-  .tg13{--g1:#ff9a9e;--g2:#fecfef}.tg14{--g1:#667eea;--g2:#764ba2}.tg15{--g1:#f77062;--g2:#fe5196}
-  .tg16{--g1:#c79081;--g2:#dfa579}.tg17{--g1:#48c6ef;--g2:#6f86d6}.tg18{--g1:#feada6;--g2:#f5efef}
-  .tg19{--g1:#00c6fb;--g2:#005bea}.tg20{--g1:#f83600;--g2:#f9d423}.tg21{--g1:#5ee7df;--g2:#b490ca}
-  .tile .em{position:absolute;inset:0;display:grid;place-items:center;font-size:26px;opacity:.92}
   .banner{display:flex;align-items:center;gap:10px;background:var(--banner);border:1px solid var(--hair);border-radius:10px;padding:9px 14px;font-size:12.5px;margin-bottom:14px;line-height:1.4}
   .banner .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none}
   .grp{border:1px solid var(--hair);border-radius:12px;margin-bottom:12px;overflow:hidden;position:relative}
@@ -111,8 +105,8 @@
   .sim{display:inline-flex;align-items:center;gap:6px;margin-left:auto;font-size:10px}
   .sim .bar{width:64px;height:5px;border-radius:3px;background:var(--field);overflow:hidden;border:1px solid var(--hair)}
   .sim .bar i{display:block;height:100%;background:var(--accent)}
-  .grp .row{display:flex;gap:8px;padding:10px 12px}
-  .grp .row .tile{width:96px;flex:none}
+  .grp .row{display:flex;gap:8px;padding:10px 12px;align-items:flex-start}
+  .grp .row .tile{width:100px;flex:none;margin-bottom:0}
   .grp .row .best{position:absolute;top:5px;left:6px;background:var(--accent);color:var(--accent-fg);font-size:9px;font-weight:800;border-radius:4px;padding:1px 6px;z-index:5}
   .grp .notes{flex:1;display:flex;flex-direction:column;gap:5px;justify-content:center;font-size:11px;color:var(--muted);min-width:150px}
   .grp .notes .act{color:var(--accent);font-weight:700;cursor:pointer}
@@ -124,15 +118,14 @@
   .sect{font-size:13px;font-weight:700;margin:16px 0 10px}
   .albs{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:16px;margin-bottom:18px}
   .alb{position:relative;cursor:pointer}
-  .alb .cover{aspect-ratio:1/1.15;border-radius:12px;position:relative;overflow:visible;display:grid;place-items:center;box-shadow:0 6px 16px var(--shadow);border:2px solid var(--rar,transparent)}
-  .alb .cover .inner{position:absolute;inset:0;border-radius:10px;overflow:hidden;display:grid;place-items:center}
-  .alb .cover .em{font-size:34px}
+  .alb .cover{aspect-ratio:1/1.15;border-radius:12px;position:relative;overflow:visible;box-shadow:0 6px 16px var(--shadow);border:2px solid var(--rar,transparent)}
+  .alb .cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:10px;display:block}
   .rar-gold{--rar:#c9a227}.rar-arc{--rar:#9775fa}.rar-blue{--rar:#4dabf7}.rar-none{--rar:transparent}
   .rar-gold .cover{box-shadow:0 6px 16px var(--shadow),0 0 14px rgba(201,162,39,.35)}
   .rar-arc .cover{box-shadow:0 6px 16px var(--shadow),0 0 14px rgba(151,117,250,.3)}
-  .alb::before,.alb::after{content:"";position:absolute;inset:0;border-radius:12px;background:linear-gradient(135deg,var(--g1),var(--g2));z-index:-1;opacity:.5}
+  .alb::before,.alb::after{content:"";position:absolute;inset:0;border-radius:12px;background:linear-gradient(135deg,#8899aa,#55667a);z-index:-1;opacity:.4}
   .alb::before{transform:rotate(3deg) translate(4px,3px)}
-  .alb::after{transform:rotate(-2.5deg) translate(-3px,5px);opacity:.3}
+  .alb::after{transform:rotate(-2.5deg) translate(-3px,5px);opacity:.25}
   .alb .nm{margin-top:8px;font-size:12.5px;font-weight:700}
   .alb .ct{font-size:10.5px;color:var(--muted)}
   .seal{position:absolute;bottom:-8px;right:-6px;width:30px;height:30px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#c0392b,#7a1414 72%);box-shadow:0 2px 6px rgba(0,0,0,.45),inset 0 0 0 2px rgba(240,229,198,.35);display:grid;place-items:center;color:#f0e5c6;font-size:13px;z-index:4}
@@ -141,10 +134,27 @@
   .tagcloud .t:hover{border-color:var(--accent);color:var(--accent)}
   .tagcloud .new{border-style:dashed;color:var(--muted)}
   .cp-strip{height:5px;flex:none;background:repeating-linear-gradient(45deg,#fee715 0 10px,#141414 10px 20px);opacity:.9}
-  .hanko{position:absolute;right:16px;bottom:16px;width:36px;height:36px;background:var(--accent);color:#fff;display:grid;place-items:center;font-size:17px;font-weight:700;border-radius:5px;opacity:.88;z-index:9;font-family:"Yu Mincho",Georgia,serif;pointer-events:none;box-shadow:0 2px 8px rgba(0,0,0,.35)}
-  .spark{position:absolute;font-size:14px;animation:sparkle 3.4s ease-in-out infinite;pointer-events:none;z-index:9}
+  .knight-art{font-family:"Cascadia Code",Consolas,monospace;white-space:pre;font-size:7.5px;line-height:1.2;color:var(--muted);padding:6px 8px 2px}
+  .scene-wide{font-family:"Cascadia Code",Consolas,monospace;white-space:pre;font-size:7px;line-height:1.18;margin:0;position:absolute;left:10px;top:8px}
+
+  /* ===== efectos por tema ===== */
+  @keyframes blink{50%{opacity:0}}
+  @keyframes sparkle{0%,100%{opacity:.25;transform:translateY(0) scale(.9)}50%{opacity:1;transform:translateY(-9px) scale(1.15)}}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  @keyframes floaty{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+  @keyframes flicker{0%,100%{opacity:1;filter:drop-shadow(0 0 7px rgba(255,180,80,.85))}42%{opacity:.78;filter:drop-shadow(0 0 3px rgba(255,180,80,.45))}58%{opacity:.95;filter:drop-shadow(0 0 9px rgba(255,180,80,.9))}}
+  @keyframes fall{0%{transform:translateY(-24px) rotate(0deg);opacity:0}8%{opacity:.85}100%{transform:translateY(720px) rotate(340deg);opacity:.2}}
+  @keyframes sweep{from{transform:translateY(-130px)}to{transform:translateY(720px)}}
+  @keyframes glitch{0%,91%,100%{transform:none;text-shadow:none}92%{transform:skewX(2.5deg);text-shadow:2px 0 #ff00a0,-2px 0 #00f0ff}94%{transform:skewX(-1.5deg);text-shadow:-2px 0 #ff00a0,2px 0 #00f0ff}96%{transform:none;text-shadow:none}}
+  @keyframes glowpulse{0%,100%{opacity:.55}50%{opacity:1}}
   .petal{position:absolute;top:-24px;border-radius:60% 40% 55% 45%/55% 45% 60% 40%;background:radial-gradient(circle at 30% 30%,#ffd7e4,#ff9ecd);animation:fall linear infinite;z-index:6;pointer-events:none;opacity:.8}
-  .fx{position:absolute;inset:0;pointer-events:none;z-index:6;border-radius:var(--win-r)}
+  .fx-vigK{position:absolute;inset:0;pointer-events:none;background:radial-gradient(125% 105% at 50% 42%,transparent 58%,rgba(0,0,0,.32));z-index:6}
+  body[data-theme="light"] .fx-vigK{background:radial-gradient(125% 105% at 50% 42%,transparent 62%,rgba(120,90,50,.18))}
+  .fx-sweep{position:absolute;left:0;right:0;height:110px;background:linear-gradient(180deg,transparent,rgba(0,240,255,.07),transparent);animation:sweep 6.5s linear infinite;pointer-events:none;z-index:6}
+  .fx-scan-ii{position:absolute;inset:0;background:repeating-linear-gradient(0deg,transparent 0 2px,rgba(0,240,255,.028) 2px 4px);pointer-events:none;z-index:6}
+  .fx-noise{position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(255,255,255,.022) 0 1px,transparent 1px 3px);pointer-events:none;z-index:6}
+  .fx-torch{position:absolute;inset:0;pointer-events:none;background:radial-gradient(240px 190px at 0% 0%,rgba(255,160,40,.16),transparent),radial-gradient(240px 190px at 100% 100%,rgba(255,160,40,.12),transparent);animation:glowpulse 3.2s ease-in-out infinite;z-index:6}
+  .fx-vig{position:absolute;inset:0;background:radial-gradient(120% 100% at 50% 45%,transparent 62%,rgba(255,143,190,.16));pointer-events:none;z-index:6}
   .win95{width:250px;margin:4px 0 14px;background:#d7c7ee;border:2px solid;border-color:#fff #5b3a8e #5b3a8e #fff;box-shadow:3px 3px 0 rgba(0,0,0,.25);font-family:"Consolas",monospace}
   .win95 .w95bar{background:linear-gradient(90deg,#5b3a8e,#b48ad6);color:#fff;font-size:11px;font-weight:700;padding:3px 8px;display:flex}
   .win95 .w95bar span{margin-left:auto;cursor:pointer}
@@ -152,19 +162,56 @@
   .win95 .w95btns{display:flex;gap:8px;justify-content:flex-end;padding:0 12px 12px}
   .win95 .w95b{border:2px solid;border-color:#fff #5b3a8e #5b3a8e #fff;background:#d7c7ee;color:#33204e;font-size:11px;font-weight:700;padding:3px 14px;cursor:pointer}
   .win95 .w95b.ok{outline:1px solid #33204e}
-  .knight-art{font-family:"Cascadia Code",Consolas,monospace;white-space:pre;font-size:7.5px;line-height:1.2;color:var(--muted);padding:6px 8px 2px}
-  .scene-wide{font-family:"Cascadia Code",Consolas,monospace;white-space:pre;font-size:7px;line-height:1.18;margin:0;position:absolute;left:10px;top:8px}
-
-  /* animaciones */
-  @keyframes blink{50%{opacity:0}}
-  @keyframes sparkle{0%,100%{opacity:.25;transform:translateY(0) scale(.9)}50%{opacity:1;transform:translateY(-9px) scale(1.15)}}
-  @keyframes spin{to{transform:rotate(360deg)}}
-  @keyframes floaty{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
-  @keyframes flicker{0%,100%{opacity:1;filter:drop-shadow(0 0 7px rgba(255,180,80,.85))}42%{opacity:.78;filter:drop-shadow(0 0 3px rgba(255,180,80,.45))}58%{opacity:.95;filter:drop-shadow(0 0 9px rgba(255,180,80,.9))}}
-  @keyframes fall{0%{transform:translateY(-24px) rotate(0deg);opacity:0}8%{opacity:.85}100%{transform:translateY(700px) rotate(340deg);opacity:.2}}
-  @keyframes sweep{from{transform:translateY(-130px)}to{transform:translateY(680px)}}
-  @keyframes glitch{0%,91%,100%{transform:none;text-shadow:none}92%{transform:skewX(2.5deg);text-shadow:2px 0 #ff00a0,-2px 0 #00f0ff}94%{transform:skewX(-1.5deg);text-shadow:-2px 0 #ff00a0,2px 0 #00f0ff}96%{transform:none;text-shadow:none}}
-  @keyframes glowpulse{0%,100%{opacity:.55}50%{opacity:1}}
+  .reticle{width:78px;height:78px;border-radius:50%;border:1px solid rgba(0,240,255,.65);position:relative;flex:none;background:conic-gradient(from 0deg,rgba(0,240,255,.4),transparent 55%);animation:spin 3.4s linear infinite}
+  .reticle::before{content:"";position:absolute;inset:12px;border-radius:50%;border:1px dashed rgba(0,240,255,.4)}
+  .reticle::after{content:"";position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2.5px;border-radius:50%;background:#ff00a0;box-shadow:0 0 8px #ff00a0}
+  .hud-data{font-family:"Consolas",monospace;font-size:10.5px;color:#9beef7;line-height:1.75;letter-spacing:.05em}
+  body[data-th="ii"][data-theme="light"] .hud-data{color:#0d5f75}
+  .hud-data b{color:#fee715}
+  body[data-th="ii"][data-theme="light"] .hud-data b{color:#d0006f}
+  .hud-data .blinkc{animation:blink 1s steps(1) infinite}
+  .hud-title{font-size:16px;font-weight:800;letter-spacing:.12em;color:#e0f7ff;animation:glitch 7s infinite;margin-bottom:2px}
+  body[data-th="ii"][data-theme="light"] .hud-title{color:#0d1b2a}
+  .hud-brk{position:absolute;width:14px;height:14px;pointer-events:none}
+  .hud-brk.tl{top:6px;left:6px;border-left:2px solid #00f0ff;border-top:2px solid #00f0ff}
+  .hud-brk.br{bottom:6px;right:6px;border-right:2px solid #ff00a0;border-bottom:2px solid #ff00a0}
+  .vsun{position:absolute;left:50%;top:34%;transform:translateX(-50%);width:92px;height:92px;border-radius:50%;background:linear-gradient(180deg,#ffe29a,#ff9ecd 55%,#ff5db1);box-shadow:0 0 40px rgba(255,157,205,.7)}
+  .vsun::after{content:"";position:absolute;inset:0;border-radius:50%;background:repeating-linear-gradient(0deg,transparent 0 7px,rgba(26,5,51,.85) 7px 10px);-webkit-mask:linear-gradient(180deg,transparent 42%,#000 58%);mask:linear-gradient(180deg,transparent 42%,#000 58%)}
+  .vgrid{position:absolute;bottom:0;left:-30%;right:-30%;height:42%;background:linear-gradient(rgba(1,205,254,.55) 1px,transparent 1px),linear-gradient(90deg,rgba(255,113,206,.55) 1px,transparent 1px);background-size:26px 16px;transform:perspective(130px) rotateX(54deg);transform-origin:bottom}
+  .vprops{position:absolute;font-size:24px;animation:floaty 4.5s ease-in-out infinite;filter:drop-shadow(0 4px 8px rgba(0,0,0,.3))}
+  .vtitle{position:absolute;top:9px;left:14px;font-weight:800;font-size:15px;letter-spacing:.28em;background:linear-gradient(180deg,#fff,#ff71ce 55%,#01cdfe);-webkit-background-clip:text;background-clip:text;color:transparent;text-transform:uppercase}
+  .vhs{position:absolute;top:10px;right:14px;font-family:"Consolas",monospace;color:#fff;font-size:10px;letter-spacing:.08em;text-shadow:0 0 6px rgba(0,0,0,.6)}
+  .vhs .recdot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#ff3b3b;margin-right:4px;animation:blink 1.4s steps(1) infinite;box-shadow:0 0 6px #ff3b3b}
+  .rose{width:88px;height:88px;border-radius:50%;position:relative;flex:none;background:conic-gradient(#8b1a1a 0 45deg,#2d1b4e 45deg 90deg,#c9a227 90deg 135deg,#1a3a4a 135deg 180deg,#8b1a1a 180deg 225deg,#2d1b4e 225deg 270deg,#c9a227 270deg 315deg,#1a3a4a 315deg 360deg);box-shadow:0 0 26px rgba(201,162,39,.3),inset 0 0 0 3px #0b0b0b}
+  .rose::after{content:"";position:absolute;inset:0;border-radius:50%;background:repeating-conic-gradient(rgba(11,11,11,.9) 0 2.5deg,transparent 2.5deg 45deg),radial-gradient(circle,#0b0b0b 0 16%,transparent 17%)}
+  body[data-th="iv"][data-theme="light"] .rose{box-shadow:0 0 20px rgba(201,162,39,.4),inset 0 0 0 3px #efe9dc}
+  body[data-th="iv"][data-theme="light"] .rose::after{background:repeating-conic-gradient(rgba(120,100,70,.55) 0 2.5deg,transparent 2.5deg 45deg),radial-gradient(circle,#efe9dc 0 16%,transparent 17%)}
+  .hero-iv .htitle{font-variant:small-caps;letter-spacing:.14em;font-size:21px;font-weight:700}
+  .hero-iv .hsub{font-size:11px;color:var(--muted);letter-spacing:.05em;margin-top:3px}
+  .candle{font-size:28px;margin-left:auto;animation:flicker 2.4s infinite}
+  .vmascot{font-size:44px;animation:floaty 3.6s ease-in-out infinite;filter:drop-shadow(0 6px 10px rgba(255,107,157,.35))}
+  .vcard-title{font-size:20px;font-weight:800;letter-spacing:.02em;color:#ff6b9d;text-shadow:0 2px 0 #fff,0 0 18px rgba(255,183,197,.8)}
+  body[data-th="v"][data-theme="dark"] .vcard-title{color:#ffd7e8;text-shadow:0 0 18px rgba(255,158,205,.7)}
+  .vcard-sub{font-size:11.5px;color:var(--muted);margin-top:3px}
+  .vspark{margin-left:auto;font-size:20px;color:#ff6b9d;animation:sparkle 2.6s ease-in-out infinite}
+  .torii{position:absolute;left:26px;bottom:16px;width:104px;height:70px}
+  .torii i{position:absolute;background:var(--accent);border-radius:2px}
+  .torii .kasagi{top:0;left:-9px;right:-9px;height:9px;border-radius:5px 5px 1px 1px}
+  .torii .shimaki{top:13px;left:0;right:0;height:6px}
+  .torii .nuki{top:31px;left:5px;right:5px;height:5px}
+  .torii .p1{top:9px;left:15px;width:8px;bottom:0}
+  .torii .p2{top:9px;right:15px;width:8px;bottom:0}
+  body[data-th="vi"][data-theme="dark"] .torii i{box-shadow:0 0 14px rgba(226,81,79,.45)}
+  .vkanji{position:absolute;right:18px;top:12px;writing-mode:vertical-rl;font-size:14px;letter-spacing:.42em;color:var(--muted);opacity:.85}
+  .hero-vi .hmain{position:absolute;left:150px;top:50%;transform:translateY(-50%)}
+  .hero-vi .hmain .t1{font-size:18px;letter-spacing:.2em;font-weight:700}
+  .hero-vi .hmain .t2{font-size:11px;color:var(--muted);margin-top:4px;letter-spacing:.08em}
+  .brushline{position:absolute;left:150px;right:90px;bottom:22px;height:3px;background:linear-gradient(90deg,var(--accent),transparent 85%);border-radius:2px;opacity:.7}
+  .ribbon{background:linear-gradient(180deg,#8a1f1f,#641414);color:#f0e5c6;padding:9px 30px;font-variant:small-caps;letter-spacing:.1em;font-size:14px;position:relative;clip-path:polygon(0 0,100% 0,calc(100% - 15px) 50%,100% 100%,0 100%,15px 50%);box-shadow:0 4px 12px rgba(0,0,0,.35);font-weight:700}
+  .hero-vii .waxseal{position:absolute;right:26px;bottom:16px}
+  .hero-vii .runes{position:absolute;bottom:9px;left:20px;letter-spacing:.55em;color:var(--muted);font-size:12px}
+  .hero-vii .mapdot{position:absolute;top:14px;left:22px;font-size:15px}
+  .hero-cap{position:absolute;bottom:7px;right:12px;font-size:9px;color:#8b8578;font-family:"Cascadia Code",monospace}
 
   /* ============ TEMA I · CABALLERO ASCII ============ */
   body[data-th="i"]{
@@ -182,7 +229,8 @@
   body[data-th="i"][data-theme="dark"] .window{background-image:repeating-linear-gradient(0deg,transparent 0 3px,rgba(224,48,48,.045) 3px 4px)}
   body[data-th="i"][data-theme="dark"] .content,body[data-th="i"][data-theme="dark"] .hero-i{background-color:#000}
   body[data-th="i"] .chip,body[data-th="i"] .seg button,body[data-th="i"] .tile,body[data-th="i"] .seg,body[data-th="i"] .searchbar,body[data-th="i"] .meter{border-radius:2px}
-  body[data-th="i"] .tile{filter:saturate(.7) contrast(1.07)}
+  body[data-th="i"] .tile img{filter:grayscale(1) contrast(1.18) brightness(.94) sepia(.12)}
+  body[data-th="i"][data-theme="dark"] .tile img{filter:grayscale(1) contrast(1.25) brightness(.8)}
   body[data-th="i"][data-theme="dark"] .tile:hover{box-shadow:0 0 16px rgba(224,48,48,.35)}
   body[data-th="i"] .sb-item::before{content:"> ";color:var(--accent);font-weight:700}
   body[data-th="i"] .sb-item.active::before{content:"> ";position:static;width:auto;height:auto;background:none;border-radius:0}
@@ -203,7 +251,6 @@
   body[data-th="i"] .meter i{background:repeating-linear-gradient(90deg,var(--accent) 0 7px,transparent 7px 10px)}
   body[data-th="i"] .hero-i{background:#000}
   body[data-th="i"] .scene-wide{color:#c9c4b8}
-  body[data-th="i"] .hero-cap{position:absolute;bottom:7px;right:12px;font-size:9px;color:#8b8578;font-family:"Cascadia Code",monospace}
   body[data-th="i"] .hero-i::after{content:"";position:absolute;inset:0;background:radial-gradient(110% 90% at 50% 40%,transparent 55%,rgba(0,0,0,.55));pointer-events:none}
   body[data-th="i"][data-theme="light"] .hero-i{background:#efe8d6}
   body[data-th="i"][data-theme="light"] .scene-wide{color:#3a342a}
@@ -211,7 +258,6 @@
   body[data-th="i"][data-theme="light"] .hero-i::after{background:radial-gradient(110% 90% at 50% 40%,transparent 60%,rgba(120,90,50,.25))}
   body[data-th="i"] .searchbar .ph{animation:blink 1.2s steps(1) infinite}
   body[data-th="i"][data-theme="dark"] .chead h2,body[data-th="i"][data-theme="dark"] .apptitle{text-shadow:0 0 8px rgba(224,48,48,.35)}
-  body[data-th="i"] .grp{border-radius:2px}
   body[data-th="i"] .b-dup{background:rgba(122,12,12,.9)}
 
   /* ============ TEMA II · CYBERPUNK ============ */
@@ -231,6 +277,7 @@
   body[data-th="ii"] .sb-item,body[data-th="ii"] .chip,body[data-th="ii"] .seg button,body[data-th="ii"] .chead h2,body[data-th="ii"] .sb-sec,body[data-th="ii"] .searchbar{text-transform:uppercase;letter-spacing:.07em}
   body[data-th="ii"] .chip{clip-path:polygon(6px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 6px);border-radius:0}
   body[data-th="ii"] .tile{border-radius:2px;clip-path:polygon(0 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%)}
+  body[data-th="ii"] .tile img{filter:saturate(1.3) contrast(1.08)}
   body[data-th="ii"] .sb-item:hover,body[data-th="ii"] .tile:hover{box-shadow:0 0 14px rgba(0,240,255,.5)}
   body[data-th="ii"][data-theme="light"] .sb-item:hover,body[data-th="ii"][data-theme="light"] .tile:hover{box-shadow:0 0 14px rgba(208,0,111,.4)}
   body[data-th="ii"] .sb-item.active{box-shadow:inset 3px 0 0 var(--accent)}
@@ -240,24 +287,9 @@
   body[data-th="ii"] .titlebar::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:linear-gradient(90deg,transparent,var(--accent),transparent);opacity:.75}
   body[data-th="ii"] .selbar .btn{clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);border-radius:0}
   body[data-th="ii"][data-theme="dark"] .selbar .btn{background:#fee715;color:#141414}
-  body[data-th="ii"] .grp{border-radius:2px}
   body[data-th="ii"] .hero-ii{background:linear-gradient(135deg,#160b33,#1f0f42 60%,#2a1055);display:flex;align-items:center;gap:16px;padding:12px 18px;border-color:rgba(0,240,255,.35)}
   body[data-th="ii"][data-theme="light"] .hero-ii{background:linear-gradient(135deg,#f4f8fb,#e8f4f8 60%,#fdeef5);border-color:rgba(208,0,111,.35)}
-  .reticle{width:78px;height:78px;border-radius:50%;border:1px solid rgba(0,240,255,.65);position:relative;flex:none;background:conic-gradient(from 0deg,rgba(0,240,255,.4),transparent 55%);animation:spin 3.4s linear infinite}
-  .reticle::before{content:"";position:absolute;inset:12px;border-radius:50%;border:1px dashed rgba(0,240,255,.4)}
-  .reticle::after{content:"";position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2.5px;border-radius:50%;background:#ff00a0;box-shadow:0 0 8px #ff00a0}
-  .hud-data{font-family:"Consolas",monospace;font-size:10.5px;color:#9beef7;line-height:1.75;letter-spacing:.05em}
-  body[data-th="ii"][data-theme="light"] .hud-data{color:#0d5f75}
-  .hud-data b{color:#fee715}
-  body[data-th="ii"][data-theme="light"] .hud-data b{color:#d0006f}
-  .hud-data .blinkc{animation:blink 1s steps(1) infinite}
-  .hud-title{font-size:16px;font-weight:800;letter-spacing:.12em;color:#e0f7ff;animation:glitch 7s infinite;margin-bottom:2px}
   body[data-th="ii"][data-theme="light"] .hud-title{color:#0d1b2a}
-  .hud-brk{position:absolute;width:14px;height:14px;pointer-events:none}
-  .hud-brk.tl{top:6px;left:6px;border-left:2px solid #00f0ff;border-top:2px solid #00f0ff}
-  .hud-brk.br{bottom:6px;right:6px;border-right:2px solid #ff00a0;border-bottom:2px solid #ff00a0}
-  .fx-sweep{position:absolute;left:0;right:0;height:110px;background:linear-gradient(180deg,transparent,rgba(0,240,255,.07),transparent);animation:sweep 6.5s linear infinite;pointer-events:none}
-  .fx-scan-ii{position:absolute;inset:0;background:repeating-linear-gradient(0deg,transparent 0 2px,rgba(0,240,255,.028) 2px 4px);pointer-events:none}
 
   /* ============ TEMA III · VAPORWAVE ============ */
   body[data-th="iii"]{
@@ -275,21 +307,14 @@
   body[data-th="iii"] .content{background-image:linear-gradient(rgba(255,113,206,.09) 1px,transparent 1px),linear-gradient(90deg,rgba(1,205,254,.09) 1px,transparent 1px);background-size:26px 26px}
   body[data-th="iii"] .titlebar{background:linear-gradient(90deg,rgba(255,113,206,.3),rgba(180,120,255,.22),rgba(1,205,254,.3))}
   body[data-th="iii"] .window{background-image:linear-gradient(180deg,rgba(255,113,206,.07),transparent 24%)}
-  body[data-th="iii"] .tile{border-radius:6px;filter:saturate(1.18)}
+  body[data-th="iii"] .tile{border-radius:6px}
+  body[data-th="iii"] .tile img{filter:saturate(1.35) contrast(.97) brightness(1.04)}
   body[data-th="iii"] .month::before{content:"▓▒░ "}
   body[data-th="iii"] .month{text-transform:uppercase;letter-spacing:.14em}
   body[data-th="iii"] .appglyph{background:linear-gradient(135deg,#ff71ce,#01cdfe);border-radius:8px}
   body[data-th="iii"] .chead h2{text-transform:uppercase;letter-spacing:.1em}
   body[data-th="iii"] .hero-iii{background:linear-gradient(180deg,#1a0533 0%,#5b1a7a 38%,#c2429c 58%,#ff9ecd 70%,#ffc9a3 76%);border-color:rgba(255,113,206,.5)}
   body[data-th="iii"][data-theme="light"] .hero-iii{background:linear-gradient(180deg,#b48ad6 0%,#e8a7d8 38%,#ffc2e0 58%,#ffe3ef 70%,#fff2e0 76%)}
-  .vsun{position:absolute;left:50%;top:34%;transform:translateX(-50%);width:92px;height:92px;border-radius:50%;background:linear-gradient(180deg,#ffe29a,#ff9ecd 55%,#ff5db1);box-shadow:0 0 40px rgba(255,157,205,.7)}
-  .vsun::after{content:"";position:absolute;inset:0;border-radius:50%;background:repeating-linear-gradient(0deg,transparent 0 7px,rgba(26,5,51,.85) 7px 10px);-webkit-mask:linear-gradient(180deg,transparent 42%,#000 58%);mask:linear-gradient(180deg,transparent 42%,#000 58%)}
-  .vgrid{position:absolute;bottom:0;left:-30%;right:-30%;height:42%;background:linear-gradient(rgba(1,205,254,.55) 1px,transparent 1px),linear-gradient(90deg,rgba(255,113,206,.55) 1px,transparent 1px);background-size:26px 16px;transform:perspective(130px) rotateX(54deg);transform-origin:bottom}
-  .vprops{position:absolute;font-size:24px;animation:floaty 4.5s ease-in-out infinite;filter:drop-shadow(0 4px 8px rgba(0,0,0,.3))}
-  .vtitle{position:absolute;top:9px;left:14px;font-weight:800;font-size:15px;letter-spacing:.28em;background:linear-gradient(180deg,#fff,#ff71ce 55%,#01cdfe);-webkit-background-clip:text;background-clip:text;color:transparent;text-transform:uppercase}
-  .vhs{position:absolute;top:10px;right:14px;font-family:"Consolas",monospace;color:#fff;font-size:10px;letter-spacing:.08em;text-shadow:0 0 6px rgba(0,0,0,.6)}
-  .vhs .recdot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#ff3b3b;margin-right:4px;animation:blink 1.4s steps(1) infinite;box-shadow:0 0 6px #ff3b3b}
-  .fx-noise{position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(255,255,255,.022) 0 1px,transparent 1px 3px);pointer-events:none}
   body[data-th="iii"][data-theme="dark"] .chead h2{text-shadow:1.5px 0 rgba(255,113,206,.55),-1.5px 0 rgba(1,205,254,.55)}
 
   /* ============ TEMA IV · GÓTICA ============ */
@@ -309,6 +334,8 @@
   body[data-th="iv"] .window{outline:1px solid var(--hair);outline-offset:4px}
   body[data-th="iv"][data-theme="dark"] .window{box-shadow:0 18px 50px var(--shadow),inset 0 0 70px rgba(122,12,30,.09)}
   body[data-th="iv"] .tile{border-radius:48% 48% 6px 6px / 32% 32% 6px 6px}
+  body[data-th="iv"] .tile img{filter:saturate(.55) contrast(1.15) brightness(.88)}
+  body[data-th="iv"][data-theme="light"] .tile img{filter:saturate(.7) contrast(1.02) brightness(1.02) sepia(.12)}
   body[data-th="iv"] .sb-sec::after{content:" ❦"}
   body[data-th="iv"] .chead h2{font-variant:small-caps;letter-spacing:.06em}
   body[data-th="iv"] .grp{border:3px double var(--hair)}
@@ -317,16 +344,8 @@
   body[data-th="iv"][data-theme="dark"] .sb-item.active{box-shadow:0 0 18px rgba(192,51,77,.4)}
   body[data-th="iv"] .hero-iv{background:radial-gradient(130% 150% at 50% -30%,#2a1440,#0b0b0b 72%);display:flex;align-items:center;gap:18px;padding:0 20px}
   body[data-th="iv"][data-theme="light"] .hero-iv{background:radial-gradient(130% 150% at 50% -30%,#fdf9ee,#e9e0cc 75%)}
-  .rose{width:88px;height:88px;border-radius:50%;position:relative;flex:none;background:conic-gradient(#8b1a1a 0 45deg,#2d1b4e 45deg 90deg,#c9a227 90deg 135deg,#1a3a4a 135deg 180deg,#8b1a1a 180deg 225deg,#2d1b4e 225deg 270deg,#c9a227 270deg 315deg,#1a3a4a 315deg 360deg);box-shadow:0 0 26px rgba(201,162,39,.3),inset 0 0 0 3px #0b0b0b}
-  .rose::after{content:"";position:absolute;inset:0;border-radius:50%;background:repeating-conic-gradient(rgba(11,11,11,.9) 0 2.5deg,transparent 2.5deg 45deg),radial-gradient(circle,#0b0b0b 0 16%,transparent 17%)}
-  body[data-th="iv"][data-theme="light"] .rose{box-shadow:0 0 20px rgba(201,162,39,.4),inset 0 0 0 3px #efe9dc}
-  body[data-th="iv"][data-theme="light"] .rose::after{background:repeating-conic-gradient(rgba(120,100,70,.55) 0 2.5deg,transparent 2.5deg 45deg),radial-gradient(circle,#efe9dc 0 16%,transparent 17%)}
-  .hero-iv .htitle{font-variant:small-caps;letter-spacing:.14em;font-size:21px;font-weight:700}
-  .hero-iv .hsub{font-size:11px;color:var(--muted);letter-spacing:.05em;margin-top:3px}
-  .candle{font-size:28px;margin-left:auto;animation:flicker 2.4s infinite}
   .hero-iv::after{content:"";position:absolute;bottom:0;left:0;right:0;height:3px;background:linear-gradient(90deg,#8b1a1a,#2d1b4e,#c9a227,#1a3a4a,#8b1a1a)}
   body[data-th="iv"] .searchbar{box-shadow:inset 0 2px 6px rgba(0,0,0,.12);font-variant:small-caps;letter-spacing:.05em}
-  body[data-th="iv"] .meter{border-radius:1px}
   body[data-th="iv"] .tile:hover{box-shadow:0 8px 22px rgba(0,0,0,.35)}
 
   /* ============ TEMA V · ANIME ============ */
@@ -342,7 +361,8 @@
     --chip:rgba(255,158,205,.09); --chip-on:#2c2158; --banner:rgba(201,184,255,.16); --shadow:rgba(0,0,0,.6);
     background-image:radial-gradient(1px 1px at 12% 18%,#fff,transparent),radial-gradient(1px 1px at 34% 8%,#fff,transparent),radial-gradient(1.5px 1.5px at 58% 22%,#ffd7e8,transparent),radial-gradient(1px 1px at 76% 10%,#fff,transparent),radial-gradient(1px 1px at 90% 26%,#c9b8ff,transparent),radial-gradient(50% 40% at 80% 0%,rgba(255,158,205,.14),transparent);
   }
-  body[data-th="v"] .tile{border-radius:16px}
+  body[data-th="v"] .tile{border-radius:16px;border:2px solid rgba(255,255,255,.7)}
+  body[data-th="v"] .tile img{filter:saturate(1.18) brightness(1.06)}
   body[data-th="v"] .window{border:2.5px solid transparent;background-image:linear-gradient(var(--panel),var(--panel)),linear-gradient(120deg,#ffb7c5,#c9b8ff,#8ed8f8,#ffd7e8);background-origin:border-box;background-clip:padding-box,border-box}
   body[data-th="v"] .sb-item{border-radius:14px}
   body[data-th="v"] .sb-item.active{box-shadow:0 0 14px rgba(255,158,205,.4)}
@@ -351,19 +371,14 @@
   body[data-th="v"] .chip{border-radius:99px;border:1.5px solid var(--hair)}
   body[data-th="v"] .chip.on{border-color:var(--accent)}
   body[data-th="v"] .searchbar{border-radius:99px;border:2px solid var(--hair);box-shadow:0 3px 0 rgba(255,107,157,.25)}
-  body[data-th="v"] .selbar .btn,body[data-th="v"] .mem .mcover{border-radius:16px}
-  body[data-th="v"] .mem .mcover{border:2px solid #fff}
+  body[data-th="v"] .selbar .btn{border-radius:16px}
+  body[data-th="v"] .mem .mcover{border-radius:16px;border:2px solid #fff}
   body[data-th="v"] .mem:hover .mcover{transform:translateY(-3px) rotate(-1deg);transition:transform .15s}
   body[data-th="v"] .hero-v{background:linear-gradient(120deg,#ffd7e8,#e8d9ff,#d7f0ff);display:flex;align-items:center;gap:16px;padding:0 20px}
   body[data-th="v"][data-theme="dark"] .hero-v{background:linear-gradient(120deg,#3a1a5e,#1a1040 55%,#5e1a4e)}
-  .vmascot{font-size:44px;animation:floaty 3.6s ease-in-out infinite;filter:drop-shadow(0 6px 10px rgba(255,107,157,.35))}
-  .vcard-title{font-size:20px;font-weight:800;letter-spacing:.02em;color:#ff6b9d;text-shadow:0 2px 0 #fff,0 0 18px rgba(255,183,197,.8)}
   body[data-th="v"][data-theme="dark"] .vcard-title{color:#ffd7e8;text-shadow:0 0 18px rgba(255,158,205,.7)}
-  .vcard-sub{font-size:11.5px;color:var(--muted);margin-top:3px}
-  .vspark{margin-left:auto;font-size:20px;color:#ff6b9d;animation:sparkle 2.6s ease-in-out infinite}
   body[data-th="v"] .tile:hover{box-shadow:0 8px 20px rgba(255,107,157,.35)}
   body[data-th="v"] .b-fav{background:#fff;color:#ff6b9d;border-radius:99px}
-  .fx-vig{position:absolute;inset:0;background:radial-gradient(120% 100% at 50% 45%,transparent 62%,rgba(255,143,190,.16));pointer-events:none}
 
   /* ============ TEMA VI · JAPONESA ============ */
   body[data-th="vi"]{
@@ -381,7 +396,8 @@
   body[data-th="vi"] .sidebar{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='30'%3E%3Cg fill='none' stroke='%23c1272d' stroke-width='1.3' opacity='0.16'%3E%3Ccircle cx='30' cy='32' r='26'/%3E%3Ccircle cx='30' cy='32' r='19'/%3E%3Ccircle cx='30' cy='32' r='12'/%3E%3Ccircle cx='30' cy='32' r='6'/%3E%3Ccircle cx='0' cy='32' r='26'/%3E%3Ccircle cx='0' cy='32' r='19'/%3E%3Ccircle cx='60' cy='32' r='26'/%3E%3Ccircle cx='60' cy='32' r='19'/%3E%3C/g%3E%3C/svg%3E"),url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='30'%3E%3Cg fill='none' stroke='%23c1272d' stroke-width='1.3' opacity='0.1'%3E%3Ccircle cx='30' cy='32' r='26'/%3E%3Ccircle cx='30' cy='32' r='19'/%3E%3Ccircle cx='30' cy='32' r='12'/%3E%3Ccircle cx='0' cy='32' r='26'/%3E%3Ccircle cx='60' cy='32' r='26'/%3E%3C/g%3E%3C/svg%3E");background-position:0 0,30px 15px}
   body[data-th="vi"] .chead h2{letter-spacing:.16em}
   body[data-th="vi"] .month{border-left:3px solid var(--accent);padding-left:8px}
-  body[data-th="vi"] .tile{border-radius:4px}
+  body[data-th="vi"] .tile{border-radius:4px;border:1px solid var(--hair)}
+  body[data-th="vi"] .tile img{filter:saturate(.85) contrast(1.02) sepia(.08)}
   body[data-th="vi"] .chip{border-radius:3px}
   body[data-th="vi"] .appglyph{border-radius:3px;background:linear-gradient(135deg,var(--accent),#7a1216)}
   body[data-th="vi"][data-theme="dark"] .appglyph{background:linear-gradient(135deg,#e2514f,#d4af37)}
@@ -389,19 +405,6 @@
   body[data-th="vi"] .searchbar{border:0;border-bottom:2px solid var(--accent);border-radius:0;background:transparent;padding-left:4px}
   body[data-th="vi"] .hero-vi{background:var(--panel);overflow:hidden}
   body[data-th="vi"][data-theme="dark"] .hero-vi{background:linear-gradient(180deg,#1c1c3d,#141430)}
-  .torii{position:absolute;left:26px;bottom:16px;width:104px;height:70px}
-  .torii i{position:absolute;background:var(--accent);border-radius:2px}
-  .torii .kasagi{top:0;left:-9px;right:-9px;height:9px;border-radius:5px 5px 1px 1px}
-  .torii .shimaki{top:13px;left:0;right:0;height:6px}
-  .torii .nuki{top:31px;left:5px;right:5px;height:5px}
-  .torii .p1{top:9px;left:15px;width:8px;bottom:0}
-  .torii .p2{top:9px;right:15px;width:8px;bottom:0}
-  body[data-th="vi"][data-theme="dark"] .torii i{box-shadow:0 0 14px rgba(226,81,79,.45)}
-  .vkanji{position:absolute;right:18px;top:12px;writing-mode:vertical-rl;font-size:14px;letter-spacing:.42em;color:var(--muted);opacity:.85}
-  .hero-vi .hmain{position:absolute;left:150px;top:50%;transform:translateY(-50%)}
-  .hero-vi .hmain .t1{font-size:18px;letter-spacing:.2em;font-weight:700}
-  .hero-vi .hmain .t2{font-size:11px;color:var(--muted);margin-top:4px;letter-spacing:.08em}
-  .brushline{position:absolute;left:150px;right:90px;bottom:22px;height:3px;background:linear-gradient(90deg,var(--accent),transparent 85%);border-radius:2px;opacity:.7}
   body[data-th="vi"] .albs .alb .cover{border-radius:4px}
 
   /* ============ TEMA VII · FANTASÍA ============ */
@@ -421,7 +424,9 @@
   body[data-th="vii"] .window{background-image:radial-gradient(120% 80% at 18% 0%,rgba(154,107,0,.08),transparent 52%),radial-gradient(100% 70% at 92% 100%,rgba(120,70,20,.09),transparent 55%);border:2px solid var(--hair);box-shadow:0 18px 50px var(--shadow),inset 0 0 0 1px rgba(212,160,23,.3)}
   body[data-th="vii"] .grp{border:3px double var(--hair)}
   body[data-th="vii"] .chead h2::before{content:"⚜ "}
-  body[data-th="vii"] .tile{border-radius:6px}
+  body[data-th="vii"] .tile{border-radius:6px;border:1px solid rgba(154,107,0,.4)}
+  body[data-th="vii"] .tile img{filter:sepia(.22) saturate(1.08) contrast(1.04)}
+  body[data-th="vii"][data-theme="dark"] .tile img{filter:sepia(.3) saturate(.95) brightness(.92)}
   body[data-th="vii"] .chip{border-radius:4px}
   body[data-th="vii"] .appglyph{border-radius:3px;background:linear-gradient(135deg,#d4a017,#7a4a00)}
   body[data-th="vii"] .sb-sec::after{content:" ᚱ"}
@@ -430,26 +435,19 @@
   body[data-th="vii"] .searchbar{border:2px solid var(--hair);box-shadow:inset 0 0 0 1px rgba(212,160,23,.25);border-radius:4px}
   body[data-th="vii"] .hero-vii{background:linear-gradient(180deg,#efe2bd,#e6d7b2 60%,#dcc998);display:grid;place-items:center;border-color:rgba(154,107,0,.5)}
   body[data-th="vii"][data-theme="dark"] .hero-vii{background:linear-gradient(180deg,#2a1e0c,#1d1408 65%,#241705)}
-  .ribbon{background:linear-gradient(180deg,#8a1f1f,#641414);color:#f0e5c6;padding:9px 30px;font-variant:small-caps;letter-spacing:.1em;font-size:14px;position:relative;clip-path:polygon(0 0,100% 0,calc(100% - 15px) 50%,100% 100%,0 100%,15px 50%);box-shadow:0 4px 12px rgba(0,0,0,.35);font-weight:700}
-  .hero-vii .waxseal{position:absolute;right:26px;bottom:16px}
-  .hero-vii .runes{position:absolute;bottom:9px;left:20px;letter-spacing:.55em;color:var(--muted);font-size:12px}
-  .hero-vii .mapdot{position:absolute;top:14px;left:22px;font-size:15px}
   body[data-th="vii"] .alb .cover{border-width:2.5px}
-  .fx-torch{position:absolute;inset:0;pointer-events:none;background:radial-gradient(240px 190px at 0% 0%,rgba(255,160,40,.16),transparent),radial-gradient(240px 190px at 100% 100%,rgba(255,160,40,.12),transparent);animation:glowpulse 3.2s ease-in-out infinite}
-  .fx-vigK{position:absolute;inset:0;pointer-events:none;background:radial-gradient(125% 105% at 50% 42%,transparent 58%,rgba(0,0,0,.32))}
-  body[data-theme="light"] .fx-vigK{background:radial-gradient(125% 105% at 50% 42%,transparent 62%,rgba(120,90,50,.18))}
 </style>
 </head>
 <body data-theme="dark" data-th="i">
 
 <header class="page">
-  <h1 id="pageTitle">⚔ Mockups UI 3 · Deluxe — Tematizaciones I–VII</h1>
+  <h1 id="pageTitle">⚔ Mockups UI 3 · Pro — Tematizaciones I–VII</h1>
   <div class="theme-toggle" id="themeToggle">
     <button data-t="light">☀️ Claro</button>
     <button data-t="dark" class="on">🌙 Oscuro</button>
   </div>
 </header>
-<div style="font-size:13px;color:var(--muted);margin-bottom:4px">7 tematizaciones <b>Deluxe</b>, cada una con versión clara y obscura (toggle arriba a la derecha) y <b>referencias reales integradas</b> (fichas abajo de cada pestaña). Mismo esqueleto funcional: sidebar con medidor de disco + Biblioteca / Duplicados / Álbumes, hero temático, fila de recuerdos, buscador, badges en miniaturas (♥ favorita, ×N duplicados, 👤 persona, ▶ vídeo) y medidores de similitud.</div>
+<div style="font-size:13px;color:var(--muted);margin-bottom:4px">Reconstrucción con <b>fotos reales</b> (del archivo v2 + paisajes procedurales) en <b>masonry sin recorte</b>, cada temática con su propia etalonaje de fotos (filtros CSS). Toggle ☀️/🌙 en las 7. Mismo esqueleto funcional de la spec R4.</div>
 
 <div class="opt-tabs" id="optTabs">
   <button data-o="i" class="on">I · Caballero ASCII</button>
@@ -461,19 +459,19 @@
   <button data-o="vii">VII · Fantasía</button>
 </div>
 
-<div class="desc on" data-d="i"><b>I · Caballero ASCII</b> — la temática de tu captura, llevada al máximo: escena ASCII ancha del caballero en el campo de amapolas con viñeta CRT, scanlines + bloom, monoespaciada 100%, rojo sangre como único acento, <b>números de línea en la sidebar como gutter de editor</b>, ítem activo resaltado como breakpoint (#3a0d0d), cursor ▌ parpadeando, medidor de disco segmentado tipo ▮▮▮▯ y docstring «la herida…». <b>Claro</b>: zine impreso en papel envejecido con tinta roja.<br><span class="mv">🥀 Jerarquía por color/brillo, no por tamaño — «every pixel is a character cell».</span><span class="refs">📚 Referencias: tu captura · ANSI Art BBS 1992 (designbycurio: box-drawing, rampas █▓▒░, glow de fósforo) · pyterm (stack CRT: scanlines, viñeta, bloom, phosphor) · Terminal CLI Aesthetic (chrislemke: #0C0C0C + #CCC, animación con propósito).</span></div>
+<div class="desc on" data-d="i"><b>I · Caballero ASCII</b> — fotos en <b>blanco y negro con sepia y grano</b> (como impresiones de fósforo), monoespaciada 100%, rojo sangre único acento, <b>gutter de números de línea</b> en la sidebar, activo = breakpoint #3a0d0d, cursor ▌ parpadeando, medidor segmentado ▮▮▮▯, escena ASCII ancha del caballero con viñeta CRT, docstring «la herida…» en el pie. <b>Claro</b>: zine de papel envejecido, fotos sepia.<br><span class="mv">🥀 «Every pixel is a character cell» — jerarquía por color/brillo, no por tamaño.</span><span class="refs">📚 Tu captura · ANSI Art BBS 1992 (designbycurio) · pyterm (stack CRT) · Terminal CLI Aesthetic (chrislemke) · simple-photo-gallery «Modern-TUI»: hard edges, sombras sólidas, adorno ░▒▓.</span></div>
 
-<div class="desc" data-d="ii"><b>II · Cyberpunk</b> — HUD de Night City: <b>reticle giratorio</b> con sweep cónico, readouts monoespaciados con contadores parpadeando (GAL-INDEX 87% ▮▮▮▮▯), título con <b>glitch RGB-split</b> (rápido y raro — no constante), scanline sweep cruzando la ventana, brackets HUD ⌐¬ en esquinas, esquinas a 45° cortadas con clip-path, franja de peligro amarillo/negro, MAYÚSCULAS con letter-spacing, glow neón en hover. <b>Claro</b> = «daycore» cromo con magenta eléctrico. Katana decorativa real: ギャラリー (gallery), no texto sin sentido.<br><span class="mv">⚡ Amarillo hazard = acción primaria, cian = datos, rojo = peligro. Sin esquinas redondeadas.</span><span class="refs">📚 Referencias: Cyberpunk 2077/CDPR (paneles angulares, warnings) · Blade Runner 2049 (neón sobre lluvia) · Deus Ex (HUD ámbar/negro como IA de información) · Anti-Boring design system (glitch <200ms, brackets ⌐¬, hex grid) · Stylogeny (RGB split, glitch con ritmo).</span></div>
+<div class="desc" data-d="ii"><b>II · Cyberpunk</b> — fotos con <b>saturación alta y contraste</b> (señal de neón), reticle giratorio, readouts con contadores parpadeando (GAL-INDEX 87% ▮▮▮▮▯ — barra segmentada como la del juego), título con glitch RGB-split raro, scanline sweep, <b>esquinas en L como brackets de reticle</b> (Kiroshi optic), clip-path a 45°, franja hazard, MAYÚSCULAS con tracking. <b>Claro</b> = daycore cromo/magenta.<br><span class="mv">⚡ Amarillo hazard = acción primaria · cian = datos · rojo = peligro. Cero esquinas redondeadas.</span><span class="refs">📚 Cyberpunk 2077 UI (designbycurio: L-brackets, CRT scanlines, rejillas de datos apretadas, uppercase tracking) · Anti-Boring (clip-path 45°, glitch &lt;200ms) · interfaceingame (crítica HUD CP2077) · Blade Runner 2049.</span></div>
 
-<div class="desc" data-d="iii"><b>III · Vaporwave</b> — el kit completo: <b>sol a rayas</b> (mask de franjas) sobre degradado violeta→magenta→melocotón, <b>rejilla en perspectiva</b> hacia el punto de fuga, busto griego 🗿 + palmeras + delfín flotando (animación floaty), texto full-width ＢＩＢＬＩＯＴＥＣＡ con cromo degradado, katakana real ギャラリー junto al latino, <b>dialog Win95 como props</b> en Duplicados («¿Mover 9 archivos a la papelera?» con botones pixel), timestamp VHS «REC ● 12:04:26» parpadeando, rejilla y ruido de cinta en el contenido. <b>Claro</b> = atardecer pastel de mall muerto.<br><span class="mv">🌴 Espacio negativo de atrio abandonado — el texto de lectura sigue siendo sans-serif limpio (accesibilidad).</span><span class="refs">📚 Referencias: vocab.design/vaporwave (parts list: sol a rayas, grid, estatua, Win95 chrome, full-width) · UI Design Library zhanmingchen (VHS haze, atmósfera sobre estructura) · designmd vaporwave (decadencia digital como herramienta compositiva) · mahsan.app (delfines, palmeras, malls vacíos).</span></div>
+<div class="desc" data-d="iii"><b>III · Vaporwave</b> — «<b>loud hero, quiet product</b>»: el hero carga la estética (sol a rayas con mask, rejilla en perspectiva, 🗿🌴🐬 flotando, título full-width cromo, VHS REC ●) y la rejilla de fotos se mantiene legible con saturación pastel. Dialog <b>Win95 como prop</b> en Duplicados. Katakana real ギャラリー. <b>Claro</b> = atardecer pastel.<br><span class="mv">🌴 El brillo de neón reservado a 1–2 acentos, no rociado sobre cada control (vocab.design).</span><span class="refs">📚 vocab.design/vaporwave · fxroom.ai (paleta #FF71CE/#01CDFE/#B967FF/#1A0533) · Omoro (tipografía: VT323/Press Start 2P, sin rejilla formal, ventanas flotantes) · Stylogeny (MS Sans Serif, collage Mallsoft) · digitalheroesco.</span></div>
 
-<div class="desc" data-d="iv"><b>IV · Gótica</b> — catedral en UI: <b>rosetón de vidriera</b> (conic-gradient con tracería radial y hub), arcos apuntados en las fotos, ornamento <b>estructural</b> (marcos dobles grabados, ❦ en secciones, franja de vidrio teñido bajo el hero), vela con <b>flicker</b> real, small-caps y serif de alto contraste para títulos (blackletter solo en títulos cortos — ilegible en cuerpo), verticalidad que impone, viñeta de cripta. Paleta: violeta profundo #2d1b4e, rojo sangre #8b1a1a, oro #c9a227 como línea ornamental. <b>Claro</b> = manuscrito iluminado sobre marfil.<br><span class="mv">🕯 El ornamento refuerza la rejilla y la contención — nunca flota libre.</span><span class="refs">📚 Referencias: designmd Gothic (obsidiana #0B0B0B + oro tarnished #8B7355, Cinzel/Georgia) · StyleKit gothic (rosetones, tracery, trefoils, violeta/sangre/oro) · daisyUI gothic-neo-gothic (oxblood + joyas de vidriera, composición axial) · designmd horror-gothic (tipografía «tallada, no escrita»).</span></div>
+<div class="desc" data-d="iv"><b>IV · Gótica</b> — fotos <b>desaturadas con viñeta</b> (luz de cripta), arcos apuntados en las miniaturas, rosetón de vidriera en el hero, vela con flicker, ornamento estructural (marcos dobles grabados, ❦), small-caps, franja de vidrio teñido. Paleta: violeta #2d1b4e, sangre #8b1a1a, oro #c9a227. <b>Claro</b> = manuscrito iluminado sobre marfil, fotos cálidas.<br><span class="mv">🕯 «Ornament is structural, not decorative» — refuerza rejilla y contención.</span><span class="refs">📚 designmd Gothic (obsidiana + oro tarnished, Cinzel) · StyleKit gothic (rosetones, tracery, trefoils) · daisyUI gothic-neo-gothic (oxblood, joyas de vidriera) · designmd horror-gothic («tallada, no escrita»).</span></div>
 
-<div class="desc" data-d="v"><b>V · Anime</b> — paleta real del género: sakura #FFB7C5, lavanda #C9B8FF, blanco suave #FFF9FD, rosa profundo #FF6B9D, <b>ink navy #1A1040</b> como base oscura (con starfield de puntitos). <b>Pétalos de sakura cayendo</b> (12, deriva + rotación) + viñeta rosa — como el skin sakura-afternoon. Tarjeta-título estilo opening de visual novel con mascota flotante, borde arcoíris degradado en la ventana, chips pastilla con borde, <b>hard offset shadows</b> kawaii, corazones ♥ en favoritas, divisores ✦. <b>Claro</b> = screencap de tarde de slice-of-life.<br><span class="mv">🌸 Todo redondo y cálido — «interfaces que se alegran de que llegues».</span><span class="refs">📚 Referencias: Artifx Anime UI (tokens #FFB7C5/#C9B8FF/#FFF9FD/#FF6B9D/#1A1040, sparkles como divisores) · zampie/sakura-afternoon-skin (18 pétalos + viñeta, paletas light/dark) · skillsui kawaii (hard shadow shift en hover, todo redondo) · Gallero (masonry oscuro premium).</span></div>
+<div class="desc" data-d="v"><b>V · Anime</b> — paleta del género (#FFB7C5 sakura, #C9B8FF lavanda, #FFF9FD blanco, #1A1040 ink navy oscuro con starfield), <b>12 pétalos cayendo</b> + viñeta rosa, fotos con borde blanco y esquinas 16px, tarjeta-título de opening con mascota, hard offset shadows kawaii, corazones ♥, divisores ✦. <b>Claro</b> = screencap pastel de slice-of-life.<br><span class="mv">🌸 «Everything is round — la redondez señala seguridad antes de leer una palabra».</span><span class="refs">📚 Artifx Anime UI (tokens de color) · zampie/sakura-afternoon-skin (pétalos + paletas light/dark) · skillsui kawaii (hard shadow shift, bordes+shadow en cards) · Lumina Gallery (masonry oscuro con acento dorado).</span></div>
 
-<div class="desc" data-d="vi"><b>VI · Japonesa</b> — patrones tradicionales de verdad: <b>seigaiha 青海波</b> (olas escaladas en SVG, dos capas desfasadas) en la sidebar, <b>torii gate en CSS</b> (kasagi, shimaki, nuki y pilares) en el hero con glow bermellón en oscuro, kanji verticales (writing-mode) 写真・月・静 como ornamento con significado real, meses con filete bermellón, selo <b>hanko 蔵</b>, tipografía con letter-spacing amplio y <b>ma</b> (espacio negativo) generoso; en oscuro, bordes con línea <b>kintsugi</b> dorada. <b>Claro</b> = washi crudo con fibras de papel y tinta sumi.<br><span class="mv">⛩ Indigo + bermellón; el patrón como estructura, no como Pegamento.</span><span class="refs">📚 Referencias: JPN Web Design/mintlify (seigaiha 150px@.04, asanoha 200px@.03, kumo, hishi) · StyleKit Cyber Wafuu (torii como marco de navegación, shoji, kintsugi) · MiriCanvas (índigo+bermellón, ma, wabi-sabi).</span></div>
+<div class="desc" data-d="vi"><b>VI · Japonesa</b> — fotos con <b>sepia sutil y saturación baja</b> (tinta sobre washi), seigaiha 青海波 en SVG (dos capas desfasadas) en la sidebar, torii en CSS con glow bermellón, kanji verticales 写真・月・静, meses con filete bermellón, selo hanko, <b>ma</b> generoso, kintsugi dorado en oscuro. <b>Claro</b> = papel crudo con fibras.<br><span class="mv">⛩ El patrón tradicional como estructura; el espacio negativo es contenido.</span><span class="refs">📚 mintlify/JPN patterns (seigaiha 150px@.04, asanoha, kumo, hishi) · StyleKit Cyber Wafuu (torii como marco de nav, shoji, kintsugi) · MiriCanvas (índigo+bermellón, wabi-sabi).</span></div>
 
-<div class="desc" data-d="vii"><b>VII · Fantasía</b> — RPG de mesa en UI: <b>ribbon banner</b> con puntas de flecha (clip-path) «⚜ La Bóveda — crónica de 1.284 tesoros», <b>sello de cera</b> rojo con relieve, runas ᚠᚢᚦᚨᚱᚲ como divisor y en secciones, pergamino manchado (radial-gradients) con fibers, medidor de disco como <b>barra HP con marco dorado</b>, álbumes con <b>marcos de rareza</b> (oro/arcano/azul + glow) como item slots, ventana con banda de título estilo RPG, antorchas con flicker en las esquinas (oscuro). <b>Claro</b> = manuscrito iluminado con capitular dorada.<br><span class="mv">🐉 Madera pulida, oro, acero y gemas — paneles nine-slice con banda de título.</span><span class="refs">📚 Referencias: Fantasy RPG UI Kit/Humble Studios (wax seals, ribbons, rank emblems, 9-slice wood/gold/steel) · Avalon Lost/White Dragon (pergamino + oro, realismo grimdark) · Pixel UI Fantasy (tema parchment: ranuras de rareza, barras enmarcadas, divider ornamental) · itch.io medieval GUI packs.</span></div>
+<div class="desc" data-d="vii"><b>VII · Fantasía</b> — fotos con <b>sepia cálido de pergamino</b> y marco dorado sutil, ribbon banner con puntas de flecha, sello de cera, runas ᚠᚢᚦᚨᚱᚲ, pergamino manchado, medidor como barra HP con marco dorado, álbumes con marcos de rareza (oro/arcano/azul + glow), antorchas con flicker. <b>Claro</b> = manuscrito iluminado.<br><span class="mv">🐉 Madera pulida, oro, acero y gemas — paneles nine-slice con banda de título.</span><span class="refs">📚 Fantasy RPG UI Kit/Humble Studios (wax seals, ribbons, rank emblems) · Avalon Lost (pergamino+oro grimdark) · Pixel UI Fantasy (ranuras de rareza, divider ornamental) · Cosmos teardown/floow (gallery matting: cada frame como copia enmarcada).</span></div>
 
 <div class="slot on" data-s="i"><div class="window"></div></div>
 <div class="slot" data-s="ii"><div class="window"></div></div>
@@ -484,32 +482,50 @@
 <div class="slot" data-s="vii"><div class="window"></div></div>
 
 <div class="mock-note">
-  <b>Notas de construcción:</b> estas tematizaciones Deluxe son <b>skins</b> sobre el mismo esqueleto funcional (spec R4: catálogo SQLite GAL-1, etiquetas ETQ, álbumes ALB, papelera DEC-5/E2, toggle persistido D-3), combinables con los layouts de los lotes 1–2 (p. ej. <b>Cyberpunk + Masonry</b>, <b>Caballero + Cinema</b>, <b>Vaporwave + Río temporal</b>). De las referencias de galería (brainy.ink / elrise / PicPeak) se integró: las fotos son la pantalla (grid denso, chrome mínimo), fila de recuerdos deslizables, medidor de disco discreto, y favoritas con criterio (no todo lleva corazón). Las miniaturas son placeholders; en la app real serán tus fotos. Lotes: <code>mockups-ui.html</code> (A–C) · <code>mockups-ui-2.html</code> (D–H) · este archivo (I–VII Deluxe).
+  <b>Notas de construcción:</b> las miniaturas son <b>imágenes reales</b> generadas para este mockup: recortes etalonados de tu archivo v2 (costa/dunas, perro, pizza, rostros detectados) + 14 paisajes procedurales (PIL), en <code>docs/mockups-assets/</code> (36 archivos, ~1.3 MB). En la app real serán tus fotos con el mismo pipeline (thumbnailer + filtro por temática). Los skins son combinables con los layouts de los lotes 1–2. Esqueleto funcional de la spec R4: catálogo SQLite (GAL-1), etiquetas (ETQ), álbumes (ALB), papelera 30 días (DEC-5/E2), toggle persistido (D-3). Lotes: <code>mockups-ui.html</code> (A–C) · <code>mockups-ui-2.html</code> (D–H) · este archivo (I–VII Pro).
 </div>
 
 <script>
-// NOTA SEGURIDAD: innerHTML se usa solo con plantillas estáticas codificadas a mano
-// (datos placeholder fijos, sin entrada de usuario ni red) — mismo patrón que lotes 1-2.
-const T=(o)=>o;
+// NOTA SEGURIDAD: innerHTML/insertAdjacentHTML solo con plantillas estáticas codificadas a mano
+// (datos placeholder fijos, rutas de imágenes locales del repo, sin entrada de usuario ni red).
+const A='mockups-assets/';
 const DEC=[
- T({g:'tg1',e:'🏖️',fav:1,per:'Ana'}),T({g:'tg2',e:'⛰️'}),T({g:'tg13',e:'🐕',per:'Luna'}),
- T({g:'tg3',e:'🍕',vid:'0:24',dup:3}),T({g:'tg8',e:'🌊',fav:1}),T({g:'tg14',e:'🌆'}),
- T({g:'tg4',e:'👨‍👩‍👧',per:'Ana'}),T({g:'tg20',e:'🎆',vid:'1:02'}),T({g:'tg9',e:'🌴'}),
- T({g:'tg6',e:'📸',dup:2}),T({g:'tg15',e:'💃',vid:'0:47'}),T({g:'tg19',e:'🏔️',per:'Leo'})];
+ {f:'t01.jpg',fav:1,per:'Ana',cap:'IMG_4821 · 12 dic'},
+ {f:'t23.jpg',cap:'IMG_4802 · 11 dic'},
+ {f:'t07.jpg',per:'Luna',cap:'IMG_4790 · 10 dic'},
+ {f:'t10.jpg',vid:'0:24',dup:3,cap:'clip_mia · 9 dic'},
+ {f:'t28.jpg',fav:1,cap:'IMG_4771 · 8 dic'},
+ {f:'t35.jpg',cap:'IMG_4760 · 7 dic'},
+ {f:'t17.jpg',per:'Ana',cap:'grupo · 6 dic'},
+ {f:'t36.jpg',vid:'1:02',cap:'nochebuena · 5 dic'},
+ {f:'t29.jpg',cap:'IMG_4744 · 4 dic'},
+ {f:'t02.jpg',dup:2,cap:'IMG_4730 · 3 dic'},
+ {f:'t30.jpg',vid:'0:47',cap:'baile · 2 dic'},
+ {f:'t15.jpg',per:'Leo',cap:'retrato · 1 dic'}];
 const NOV=[
- T({g:'tg5',e:'🎂',fav:1}),T({g:'tg17',e:'🏖️'}),T({g:'tg10',e:'🌅',per:'Ana'}),T({g:'tg12',e:'🐈',per:'Luna'}),
- T({g:'tg16',e:'☕'}),T({g:'tg21',e:'🎈',vid:'0:31'}),T({g:'tg7',e:'💐'}),T({g:'tg11',e:'🌌',dup:2}),
- T({g:'tg18',e:'🥐'})];
+ {f:'t04.jpg',fav:1,cap:'IMG_4610 · 28 nov'},
+ {f:'t31.jpg',cap:'IMG_4602 · 26 nov'},
+ {f:'t32.jpg',per:'Ana',cap:'IMG_4590 · 24 nov'},
+ {f:'t09.jpg',per:'Luna',cap:'IMG_4577 · 22 nov'},
+ {f:'t33.jpg',cap:'bosque · 20 nov'},
+ {f:'t03.jpg',vid:'0:31',cap:'mar · 18 nov'},
+ {f:'t25.jpg',cap:'IMG_4551 · 16 nov'},
+ {f:'t24.jpg',dup:2,cap:'IMG_4540 · 14 nov'},
+ {f:'t06.jpg',cap:'IMG_4522 · 12 nov'}];
 const OCT=[
- T({g:'tg2',e:'🍂'}),T({g:'tg9',e:'⛺',per:'Leo'}),T({g:'tg14',e:'🌒'}),T({g:'tg1',e:'🎃',vid:'2:10'}),
- T({g:'tg13',e:'🦮',per:'Luna'}),T({g:'tg6',e:'🍁',fav:1})];
-const MEMS=[['Verano 2026','48 fotos','tg1','🏖️'],['Ana & Luna','132 fotos','tg4','👨‍👩‍👧'],['Italia 2025','87 fotos','tg7','✈️'],['Mascotas','96 fotos','tg13','🐕'],['Noches de stars','29 fotos','tg11','🌌']];
-const ALBS=[['Playa 2026',48,'tg1','🏖️','rar-gold'],['Familia',212,'tg4','👨‍👩‍👧','rar-arc'],['Mascotas',96,'tg13','🐕','rar-blue'],['Comida',57,'tg3','🍕','rar-gold'],['Viajes',143,'tg7','✈️','rar-arc'],['Capturas',31,'tg6','📸','rar-none']];
-const TAGS=[['#playa',48],['#verano',35],['#familia',212],['#mascotas',96],['#comida',57],['#atardecer',29],['#viaje',143],['#fiesta',18],['#naturaleza',61]];
+ {f:'t12.jpg',cap:'IMG_4410 · 30 oct'},
+ {f:'t34.jpg',per:'Leo',cap:'IMG_4402 · 27 oct'},
+ {f:'t26.jpg',cap:'ciudad · 24 oct'},
+ {f:'t11.jpg',vid:'2:10',cap:'cocinar · 21 oct'},
+ {f:'t08.jpg',per:'Luna',cap:'IMG_4377 · 18 oct'},
+ {f:'t19.jpg',fav:1,cap:'rostros · 15 oct'}];
+const MEMS=[['Verano 2026','48 fotos','t01'],['Ana & Luna','132 fotos','t17'],['Italia 2025','87 fotos','t23'],['Mascotas','96 fotos','t07'],['Noches','29 fotos','t24']];
 const GRPS=[
- ['3 casi-idénticos','ahorro 41 MB','IMG_4821 · 12 dic',[T({g:'tg1',e:'🏖️'}),T({g:'tg1',e:'🏖️'}),T({g:'tg2',e:'🏖️'})],'best',98],
- ['2 casi-idénticos','ahorro 18 MB','Captura · 3 dic',[T({g:'tg6',e:'📸'}),T({g:'tg6',e:'📸'})],'best',100],
- ['2 casi-idénticos','IMG_2210 · 28 nov',[T({g:'tg4',e:'👨‍👩‍👧'}),T({g:'tg10',e:'👩‍👧'})],'warn',91]];
+ {title:'3 casi-idénticos',meta:'ahorro 41 MB',sub:'IMG_4821 · 12 dic',fs:['t01.jpg','t05.jpg','t02.jpg'],flag:'best',sim:98},
+ {title:'2 casi-idénticos',meta:'ahorro 18 MB',sub:'Captura · 3 dic',fs:['t26.jpg','t35.jpg'],flag:'best',sim:100},
+ {title:'2 casi-idénticos',meta:'',sub:'IMG_2210 · 28 nov',fs:['t14.jpg','t16.jpg'],flag:'warn',sim:91}];
+const ALBS=[['Playa 2026',48,'t01','rar-gold'],['Familia',212,'t17','rar-arc'],['Mascotas',96,'t07','rar-blue'],['Comida',57,'t10','rar-gold'],['Viajes',143,'t23','rar-arc'],['Capturas',31,'t26','rar-none']];
+const TAGS=[['#playa',48],['#verano',35],['#familia',212],['#mascotas',96],['#comida',57],['#atardecer',29],['#viaje',143],['#fiesta',18],['#naturaleza',61]];
 const SIDEBAR=[['Biblioteca','🖼','1.284','lib'],['Favoritas','♥','23','lib'],['Personas','👤','12','lib'],['Categorías','🏷','18','lib'],['Etiquetas','#','42','alb'],['Álbumes','📚','6','alb'],['Vídeos','🎬','172','lib'],
 ['— Herramientas','','',''],['Duplicados','🧹','8','dup'],['Revisión','🔍','23','lib'],['Papelera','🗑','—','dup']];
 const TITLES={i:'~/galería.exe',ii:'GALERÍA // 2077',iii:'ｇａｌｌｅｒｙ',iv:'Relicario',v:'がれるりー☆',vi:'書院 · Zōsho',vii:'La Bóveda'};
@@ -538,14 +554,13 @@ const SCENE=String.raw`       .--.                         🥀 · 🌱        �
 
 const tileHTML=(t)=>{
   let b='';
-  if(t.vid)b+=`<div class="b-vid">▶ ${t.vid}</div>`;
-  if(t.fav)b+=`<div class="b-fav">♥</div>`;
-  if(t.dup)b+=`<div class="b-dup">×${t.dup}</div>`;
   if(t.per)b+=`<div class="b-per">👤 ${t.per}</div>`;
-  return `<div class="tile g ${t.g}"><div class="em">${t.e}</div>${b}<div class="chk">✓</div><div class="ov">IMG_4821.jpg</div></div>`;
+  if(t.fav)b+=`<div class="b-fav">♥</div>`;
+  if(t.vid)b+=`<div class="b-vid">▶ ${t.vid}</div>`;
+  if(t.dup)b+=`<div class="b-dup">×${t.dup}</div>`;
+  return `<div class="tile"><img src="${A}${t.f}" alt="" loading="lazy">${b}<div class="chk">✓</div><div class="ov">${t.cap||'IMG_4821.jpg'}</div></div>`;
 };
 
-// ================= heroes =================
 function heroHTML(th){
   if(th==='i')return `<div class="hero hero-i"><pre class="scene-wide">${SCENE}</pre><div class="hero-cap">render 30 fps · amapolas: 47 · 🔒 local</div></div>`;
   if(th==='ii')return `<div class="hero hero-ii"><div class="reticle"></div><div class="hud-brk tl"></div><div class="hud-brk br"></div>
@@ -563,10 +578,9 @@ function heroHTML(th){
   return '';
 }
 
-// ================= pantallas =================
 function libHTML(th){
   const tiles=arr=>arr.map(t=>tileHTML(t)).join('');
-  const mems=MEMS.map(([n,c,g,e])=>`<div class="mem"><div class="mcover g ${g}"><div class="em">${e}</div></div><div class="mcap">${n}</div><div class="msub">${c}</div></div>`).join('');
+  const mems=MEMS.map(([n,c,f])=>`<div class="mem"><div class="mcover"><img src="${A}${f}" alt="" loading="lazy"></div><div class="mcap">${n}</div><div class="msub">${c}</div></div>`).join('');
   const ph={i:'❯',ii:'⌐',iii:'🔍',iv:'✝',v:'🌸',vi:'🔎',vii:'⚜'}[th];
   return `<div class="content"><div class="screen on" data-sc="lib">
     ${heroHTML(th)}
@@ -575,16 +589,17 @@ function libHTML(th){
     <div class="sect" style="margin-top:4px">✦ Recuerdos</div>
     <div class="memrow">${mems}</div>
     <div class="chips"><span class="chip on">Todo</span><span class="chip">Fotos</span><span class="chip">Vídeos</span><span class="chip">♥ Favoritas</span><span class="chip">Recientes</span><span class="chip">🏷 Etiquetas…</span><span class="chip">📚 Álbumes…</span></div>
-    <div class="month">Diciembre 2026</div><div class="grid">${tiles(DEC)}</div>
-    <div class="month">Noviembre 2026</div><div class="grid">${tiles(NOV)}</div>
-    <div class="month">Octubre 2026</div><div class="grid">${tiles(OCT)}</div>
+    <div class="month">Diciembre 2026</div><div class="masonry">${tiles(DEC)}</div>
+    <div class="month">Noviembre 2026</div><div class="masonry">${tiles(NOV)}</div>
+    <div class="month">Octubre 2026</div><div class="masonry">${tiles(OCT)}</div>
   </div>${dupHTML(th)}${albHTML()}</div>`;
 }
 function dupHTML(th){
-  const grps=GRPS.map(([title,meta,sub,ts,flag,sim])=>{
-    const row=ts.map((t,i)=>tileHTML(t)+(flag==='best'&&i===0?'<div class="best">★ Mejor</div>':'')).join('');
-    const warn=flag==='warn'?'<div class="gh warnline">⚠ 2 personas distintas — revisa antes de borrar</div>':'';
-    return `<div class="grp"><div class="gh"><b>${title}</b> · ${meta} · ${sub}<span class="sim"><span class="bar"><i style="width:${sim}%"></i></span>${sim}% sim · phash✓ · coseno✓</span></div>
+  const grps=GRPS.map(g=>{
+    const row=g.fs.map((f,i)=>tileHTML({f,cap:'IMG_'+(4800+i)})+(g.flag==='best'&&i===0?'<div class="best">★ Mejor</div>':'')).join('');
+    const warn=g.flag==='warn'?'<div class="gh warnline">⚠ 2 personas distintas — revisa antes de borrar</div>':'';
+    const meta=g.meta?' · '+g.meta:'';
+    return `<div class="grp"><div class="gh"><b>${g.title}</b>${meta} · ${g.sub}<span class="sim"><span class="bar"><i style="width:${g.sim}%"></i></span>${g.sim}% sim · phash✓ · coseno✓</span></div>
     <div class="row">${row}<div class="notes"><span>✓ Mejor copia: mayor resolución + nitidez (DEC-3)</span><span>Borrar grupo → papelera 30 días · deshacer disponible</span><span class="act">Conservar solo la mejor →</span></div></div>${warn}</div>`;
   }).join('');
   const w95=th==='iii'?`<div class="win95"><div class="w95bar">galería.exe — confirmar <span>✕</span></div><div class="w95body">¿Mover <b>9 archivos</b> a la papelera?<br><small>Recuperable 30 días (DEC-5)</small></div><div class="w95btns"><span class="w95b ok">Aceptar</span><span class="w95b">Cancelar</span></div></div>`:'';
@@ -597,18 +612,17 @@ function dupHTML(th){
 }
 function albHTML(){
   const RARN={'rar-gold':'oro','rar-arc':'arcano','rar-blue':'raro'};
-  const albs=ALBS.map(([n,c,g,e,r],ix)=>`<div class="alb ${g} ${r}"><div class="cover g ${g}"><div class="inner"><div class="em">${e}</div></div>${ix===0?'<div class="seal">⚜</div>':''}</div><div class="nm">${n}</div><div class="ct">${c} elementos${r!=='rar-none'?' · '+RARN[r]:''}</div></div>`).join('');
+  const albs=ALBS.map(([n,c,f,r],ix)=>`<div class="alb ${r}"><div class="cover"><img src="${A}${f}" alt="" loading="lazy">${ix===0?'<div class="seal">⚜</div>':''}</div><div class="nm">${n}</div><div class="ct">${c} elementos${r!=='rar-none'?' · '+RARN[r]:''}</div></div>`).join('');
   const tags=TAGS.map(([t,c])=>`<span class="t">${t} <b style="opacity:.55">${c}</b></span>`).join('')+'<span class="t new">＋ Nueva etiqueta…</span>';
   return `<div class="screen" data-sc="alb"><div class="content">
     <div class="chead"><h2>Álbumes y etiquetas</h2><span class="sub">6 álbumes · 42 etiquetas · borrar álbum nunca borra fotos</span></div>
     <div class="sect">📚 Álbumes personalizados <span style="font-weight:400;color:var(--muted);font-size:11px">— marco = rareza (decorativo)</span></div><div class="albs">${albs}
-      <div class="alb"><div class="cover" style="background:var(--chip);border:2px dashed var(--hair)"><div class="inner" style="border-radius:10px"><div class="em" style="opacity:.5">＋</div></div></div><div class="nm" style="color:var(--muted)">Nuevo álbum</div><div class="ct">ALB-1</div></div></div>
+      <div class="alb"><div class="cover" style="background:var(--chip);border:2px dashed var(--hair)"><div style="position:absolute;inset:0;display:grid;place-items:center;font-size:30px;opacity:.5">＋</div></div><div class="nm" style="color:var(--muted)">Nuevo álbum</div><div class="ct">ALB-1</div></div></div>
     <div class="sect">🏷 Etiquetas (automáticas + manuales)</div><div class="tagcloud">${tags}</div>
     <div class="banner" style="margin-top:16px"><span class="dot"></span>Las etiquetas automáticas llegan con confianza calibrada (ETQ-1); las manuales nunca se sobrescriben (ETQ-2).</div>
   </div></div>`;
 }
 
-// ================= footers y fx =================
 function footHTML(th){
   if(th==='i')return `<div class="knight-art">${KNIGHT}</div><div class="sb-foot"><span class="doc">// la herida… y la sangre que baja por su espalda</span><br><span class="statusline">galería.exe · 1.284 elems · 30 fps · 🔒 local</span></div>`;
   if(th==='ii')return `<div class="sb-foot">SYS.LINK ESTABLE · 🔒 RED AISLADA<br>INDEX 87% · GPU 62% · 夜之 galería</div>`;
@@ -630,11 +644,9 @@ function injectFX(w,th){
       p.style.animationDuration=(7+(k%5)*1.8)+'s';p.style.animationDelay=(-k*1.35)+'s';w.appendChild(p);}
     w.insertAdjacentHTML('beforeend','<div class="fx-vig"></div>');
   }
-  if(th==='vi'){/* seigaiha via CSS en sidebar */}
   if(th==='vii'){w.insertAdjacentHTML('beforeend','<div class="fx-torch"></div>');}
 }
 
-// ================= shell =================
 function shell(th){
   const strip=th==='ii'?'<div class="cp-strip"></div>':'';
   return `<div class="titlebar"><div class="appglyph">${GLYPHS[th]}</div><div class="apptitle">${TITLES[th]}</div>
@@ -661,7 +673,6 @@ document.querySelectorAll('.window').forEach(w=>{
   w.querySelectorAll('.screen[data-sc="dup"] .tile').forEach(t=>t.addEventListener('click',()=>t.classList.toggle('sel')));
 });
 
-// ================= tabs de tema =================
 document.querySelectorAll('#optTabs button').forEach(b=>b.addEventListener('click',()=>{
   document.querySelectorAll('#optTabs button').forEach(x=>x.classList.toggle('on',x===b));
   document.body.dataset.th=b.dataset.o;
@@ -669,7 +680,6 @@ document.querySelectorAll('#optTabs button').forEach(b=>b.addEventListener('clic
   document.querySelectorAll('.desc').forEach(d=>d.classList.toggle('on',d.dataset.d===b.dataset.o));
   document.getElementById('pageTitle').classList.toggle('chrome-text',b.dataset.o==='iii');
 }));
-// ================= toggle tema (D-3) =================
 document.querySelectorAll('#themeToggle button').forEach(b=>b.addEventListener('click',()=>{
   document.body.dataset.theme=b.dataset.t;
   document.querySelectorAll('#themeToggle button').forEach(x=>x.classList.toggle('on',x===b));
