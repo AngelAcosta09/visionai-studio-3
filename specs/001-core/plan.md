@@ -83,8 +83,11 @@ visionai_v3/
 - **F5 Endurecimiento**: E2E reproducible + fixtures (rutas con acentos).
   Done: A5 verde + commit.
 - **F6 Exploración de diseño**: mockups HTML de la GUI (lote 1: A–C en
-  `docs/mockups-ui.html`; lote 2: D–H con toggle claro/oscuro en
-  `docs/mockups-ui-2.html`), el usuario elige; la elección se registra como DD-8. **Paralelizable
+  `docs/mockups-ui.html`; lote 2: D–H layouts con toggle en
+  `docs/mockups-ui-2.html`; lote 3: I–VII tematizaciones —caballero ASCII,
+  cyberpunk, vaporwave, gótica, anime, japonesa, fantasía— con versión clara y
+  obscura en `docs/mockups-ui-3.html`), el usuario elige; la elección se registra
+  como DD-8. **Paralelizable
   con F1–F5** (los mockups no dependen de los engines); el gate sigue siendo
   previo a F7. Done: aprobación explícita del usuario. Cero código de GUI antes.
 - **F7 GUI**: capa fina sobre la API del core (contrato congelado en F4).

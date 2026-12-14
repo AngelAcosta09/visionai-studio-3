@@ -118,4 +118,4 @@ en varias carpetas.
 - **D-1 ✅ Virtual + física.** Aceptada la propuesta: organización **virtual** por defecto (catálogo; archivos en su sitio) + **exportación física opcional** a `salida/` (ORG-2).
 - **D-2 ✅ Papelera de la app.** "Lo de la papelera está bien": retención **30 días** + vaciado con confirmación explícita. Enmienda **E2** aplicada a la constitución #3.
 - **D-3 ✅ Tema claro Y oscuro con toggle** persistido (requerimiento explícito del usuario en todos los diseños).
-- **Pendiente (DD-8):** elección del diseño de GUI entre mockups — lote 1 (A Claro Luminoso, B Oscuro Premium, C Vidro Espacial) y lote 2 (D Fluent Windows, E Masonry, F Cinema, G Muro 3D, H Río temporal), todos con toggle.
+- **Pendiente (DD-8):** elección del diseño de GUI entre mockups — lote 1 (A Claro Luminoso, B Oscuro Premium, C Vidro Espacial), lote 2 (D Fluent Windows, E Masonry, F Cinema, G Muro 3D, H Río temporal) y lote 3 (I Caballero ASCII, II Cyberpunk, III Vaporwave, IV Gótica, V Anime, VI Japonesa, VII Fantasía — tematizaciones con versión clara y obscura), todos con toggle. Layout y tematización pueden elegirse por separado.
