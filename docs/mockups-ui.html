@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VisionAI Studio 3 — Ideas de interfaz (mockups F6)</title>
+<style>
+:root{--accent:#007aff}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;background:#e8e8ed;color:#1d1d1f;padding:28px 20px 60px}
+.page-head{max-width:1120px;margin:0 auto 16px}
+.page-head h1{font-size:24px;font-weight:700;letter-spacing:-.02em}
+.page-head p{color:#6e6e73;font-size:13.5px;margin-top:4px}
+.opt-tabs{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.opt-tab{border:1px solid rgba(0,0,0,.14);background:#fff;color:#1d1d1f;font:inherit;font-size:13px;font-weight:600;padding:8px 16px;border-radius:999px;cursor:pointer;transition:.15s}
+.opt-tab:hover{border-color:var(--accent);color:var(--accent)}
+.opt-tab.active{background:var(--accent);border-color:var(--accent);color:#fff}
+.opt-desc{max-width:1120px;margin:14px auto 0;background:#fff;border:1px solid rgba(0,0,0,.08);border-radius:14px;padding:16px 18px;font-size:13.5px;line-height:1.55;color:#3a3a3c;display:none}
+.opt-desc.active{display:block}
+.opt-desc b{color:#1d1d1f}
+.opt-desc ul{margin:6px 0 0 18px}
+.app-slot{max-width:1120px;margin:16px auto 0;display:none}
+.app-slot.active{display:block}
+.app-slot[data-opt="c"]{background:linear-gradient(135deg,#a18cd1 0%,#fbc2eb 45%,#8fd3f4 100%);border-radius:22px;padding:26px}
+.mock-note{max-width:1120px;margin:12px auto 0;font-size:11.5px;color:#86868b}
+
+/* ---- window chrome ---- */
+.window{border-radius:14px;overflow:hidden;box-shadow:0 24px 70px rgba(0,0,0,.30);display:flex;flex-direction:column;height:660px;border:1px solid var(--hair);background:var(--bg);color:var(--text)}
+.titlebar{display:flex;align-items:center;gap:14px;padding:10px 14px;background:var(--side);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);border-bottom:1px solid var(--hair);flex:none}
+.lights{display:flex;gap:7px}
+.lights i{width:11px;height:11px;border-radius:50%}
+.lights i:nth-child(1){background:#ff5f57}.lights i:nth-child(2){background:#febc2e}.lights i:nth-child(3){background:#28c840}
+.tb-search{flex:0 0 230px;background:var(--field);border-radius:8px;padding:5px 10px;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden}
+.tb-seg{margin-left:auto;display:flex;background:var(--field);border-radius:9px;padding:2px}
+.seg-btn{border:0;background:transparent;font:inherit;font-size:12px;font-weight:500;color:var(--text);padding:5px 12px;border-radius:7px;cursor:pointer;white-space:nowrap}
+.seg-btn.active{background:var(--panel);box-shadow:0 1px 3px rgba(0,0,0,.18);font-weight:600}
+.pill{display:inline-block;background:var(--accent);color:#fff;font-size:10px;font-weight:700;border-radius:999px;padding:1px 6px;margin-left:4px}
+.win-body{flex:1;display:flex;min-height:0}
+
+/* ---- sidebar ---- */
+.sidebar{width:218px;flex:none;background:var(--side);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);border-right:1px solid var(--hair);padding:10px 8px;display:flex;flex-direction:column;gap:1px;overflow:auto}
+.sb-sec{font-size:10px;font-weight:700;color:var(--muted);letter-spacing:.07em;padding:12px 10px 4px}
+.sb-item{display:flex;align-items:center;gap:8px;font-size:13px;padding:6px 10px;border-radius:7px;cursor:pointer;color:var(--text)}
+.sb-item:hover{background:var(--field)}
+.sb-item.active{background:var(--accent);color:#fff}
+.sb-item.active .cnt{color:rgba(255,255,255,.85)}
+.sb-item.active .pill{background:rgba(255,255,255,.28)}
+.sb-item svg{width:15px;height:15px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.cnt{margin-left:auto;font-size:11px;color:var(--muted)}
+.sb-item .pill{margin-left:auto}
+.sb-foot{margin-top:auto;padding:12px 10px 6px;font-size:10.5px;color:var(--muted);line-height:1.45}
+
+/* ---- content ---- */
+.content{flex:1;overflow:auto;padding:18px 20px;position:relative;background:var(--bg)}
+.screen{display:none}
+.screen.active{display:block}
+.scr-head{display:flex;align-items:flex-start;gap:16px;margin-bottom:12px;flex-wrap:wrap}
+.scr-head h2{font-size:21px;font-weight:700;letter-spacing:-.01em}
+.sub{font-size:12px;color:var(--muted);margin-top:3px;line-height:1.45}
+.chips{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+.chip{font-size:11.5px;padding:5px 11px;border-radius:999px;background:var(--field);color:var(--text);cursor:pointer}
+.chip.on{background:var(--accent);color:#fff}
+.day h3{font-size:13px;font-weight:600;color:var(--muted);margin:16px 2px 8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(126px,1fr));gap:5px}
+.grid.small{grid-template-columns:repeat(auto-fill,minmax(92px,1fr))}
+
+/* ---- tiles ---- */
+.tile{position:relative;aspect-ratio:1;border-radius:7px;overflow:hidden;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:30px;transition:transform .12s,box-shadow .12s;user-select:none}
+.tile:hover{transform:scale(1.035);box-shadow:0 6px 18px rgba(0,0,0,.28);z-index:2}
+.tile .ov{position:absolute;inset:0;background:linear-gradient(transparent 55%,rgba(0,0,0,.5));opacity:0;transition:.12s;display:flex;align-items:flex-end;justify-content:flex-end;gap:8px;padding:7px;color:#fff;font-size:13px}
+.tile:hover .ov{opacity:1}
+.tile .vid{position:absolute;right:5px;bottom:5px;background:rgba(0,0,0,.62);color:#fff;font-size:9.5px;font-weight:600;padding:2px 6px;border-radius:999px}
+.tile .badge{position:absolute;left:5px;top:5px;background:var(--accent);color:#fff;font-size:9.5px;font-weight:700;padding:2px 7px;border-radius:999px;z-index:1}
+.tile .chk{position:absolute;right:5px;top:5px;width:17px;height:17px;border-radius:50%;background:rgba(0,0,0,.35);border:1.5px solid rgba(255,255,255,.92);color:#fff;font-size:11px;display:flex;align-items:center;justify-content:center;font-weight:700;z-index:1}
+.tile .chk.on{background:var(--accent);border-color:var(--accent)}
+.tile.sel,.tile.best{outline:2.5px solid var(--accent);outline-offset:-2.5px}
+.tile.dim{opacity:.85}
+.tg1{background:linear-gradient(135deg,#89f7fe,#66a6ff)}.tg2{background:linear-gradient(135deg,#fddb92,#d1fdff)}
+.tg3{background:linear-gradient(135deg,#a1c4fd,#c2e9fb)}.tg4{background:linear-gradient(135deg,#fbc2eb,#a6c1ee)}
+.tg5{background:linear-gradient(135deg,#84fab0,#8fd3f4)}.tg6{background:linear-gradient(135deg,#cfd9df,#e2ebf0)}
+.tg7{background:linear-gradient(135deg,#fccb90,#d57eeb)}.tg8{background:linear-gradient(135deg,#f6d365,#fda085)}
+.tg9{background:linear-gradient(135deg,#e0c3fc,#8ec5fc)}.tg10{background:linear-gradient(135deg,#ff9a9e,#fecfef)}
+.tg11{background:linear-gradient(135deg,#667eea,#764ba2)}.tg12{background:linear-gradient(135deg,#2b5876,#4e4376)}
+.tg13{background:linear-gradient(135deg,#00c6ff,#0072ff)}.tg14{background:linear-gradient(135deg,#f83600,#f9d423)}
+.tg15{background:linear-gradient(135deg,#11998e,#38ef7d)}.tg16{background:linear-gradient(135deg,#fc466b,#3f5efb)}
+.tg17{background:linear-gradient(135deg,#00b09b,#96c93d)}.tg18{background:linear-gradient(135deg,#1a2980,#26d0ce)}
+.tg19{background:linear-gradient(135deg,#ff416c,#ff4b2b)}.tg20{background:linear-gradient(135deg,#7f00ff,#e100ff)}
+.tg21{background:linear-gradient(135deg,#56ccf2,#2f80ed)}
+
+/* ---- duplicates ---- */
+.actions{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.cb-all{font-size:12px;display:flex;gap:6px;align-items:center;cursor:pointer;color:var(--text)}
+.banner{background:var(--banner);border:1px solid var(--banner-bd);font-size:12.5px;padding:9px 13px;border-radius:10px;margin-bottom:14px;line-height:1.5}
+.group{display:flex;gap:16px;background:var(--panel);border:1px solid var(--hair);border-radius:12px;padding:12px;margin-bottom:10px;align-items:center}
+.g-thumbs{display:flex;gap:5px;flex:none}
+.g-thumbs .tile{width:74px;font-size:22px;border-radius:6px}
+.g-info{flex:1;min-width:0}
+.g-info b{font-size:13.5px}
+.g-info p{font-size:12px;color:var(--muted);margin-top:3px;line-height:1.45}
+.g-btns{display:flex;gap:8px;margin-top:9px;flex-wrap:wrap}
+.btn{font:inherit;font-size:12px;font-weight:600;padding:6px 13px;border-radius:8px;border:1px solid transparent;cursor:pointer}
+.btn.danger{background:#ff3b30;color:#fff}
+.btn.primary{background:var(--accent);color:#fff}
+.btn.ghost{background:var(--field);color:var(--text)}
+.warn-chip{display:inline-block;background:rgba(255,149,0,.16);color:#b25000;border:1px solid rgba(255,149,0,.45);font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;margin-left:8px;vertical-align:1px}
+.theme-b .warn-chip{color:#ffb340}
+.selbar{position:sticky;bottom:-18px;margin:16px -20px -18px;padding:12px 20px;background:var(--panel);border-top:1px solid var(--hair);display:flex;align-items:center;gap:12px;font-size:13px;font-weight:600;flex-wrap:wrap}
+
+/* ---- people ---- */
+.people{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:20px}
+.person{display:flex;flex-direction:column;align-items:center;gap:5px;cursor:pointer;width:88px;text-align:center}
+.person b{font-size:12px}
+.person span{font-size:11px;color:var(--muted)}
+.av{width:74px;height:74px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:34px;flex:none}
+.person.sel .av{outline:3px solid var(--accent);outline-offset:2px}
+.av1{background:linear-gradient(135deg,#667eea,#764ba2)}.av2{background:linear-gradient(135deg,#f6d365,#fda085)}
+.av3{background:linear-gradient(135deg,#84fab0,#8fd3f4)}.av4{background:linear-gradient(135deg,#fccb90,#d57eeb)}
+.av5{background:linear-gradient(135deg,#e0c3fc,#8ec5fc)}.av6{background:linear-gradient(135deg,#00c6ff,#0072ff)}
+.av7{background:linear-gradient(135deg,#ff9a9e,#fecfef)}.av8{background:linear-gradient(135deg,#11998e,#38ef7d)}
+.person-detail{background:var(--panel);border:1px solid var(--hair);border-radius:12px;padding:14px}
+.pd-head{display:flex;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap}
+.av.big{width:52px;height:52px;font-size:24px}
+.pd-head .g-btns{margin:0 0 0 auto}
+
+/* ---- themes ---- */
+.theme-a{--bg:#f5f5f7;--panel:#ffffff;--side:rgba(241,241,246,.88);--text:#1d1d1f;--muted:#86868b;--hair:rgba(0,0,0,.09);--field:rgba(118,118,128,.12);--banner:rgba(0,122,255,.08);--banner-bd:rgba(0,122,255,.28)}
+.theme-b{--bg:#000000;--panel:#1c1c1e;--side:rgba(28,28,32,.88);--text:#f5f5f7;--muted:#98989d;--hair:rgba(255,255,255,.13);--field:rgba(120,120,128,.24);--accent:#0a84ff;--banner:rgba(10,132,255,.12);--banner-bd:rgba(10,132,255,.35)}
+.theme-c{--bg:rgba(255,255,255,.55);--panel:rgba(255,255,255,.75);--side:rgba(255,255,255,.45);--text:#1d1d1f;--muted:#5a5a60;--hair:rgba(255,255,255,.65);--field:rgba(255,255,255,.7);--accent:#5856d6;--banner:rgba(88,86,214,.08);--banner-bd:rgba(88,86,214,.3)}
+.theme-c .window{border-radius:20px;backdrop-filter:blur(34px) saturate(1.7);-webkit-backdrop-filter:blur(34px) saturate(1.7);box-shadow:0 30px 80px rgba(0,0,0,.35)}
+.theme-c .tile,.theme-c .group,.theme-c .person-detail,.theme-c .btn{border-radius:10px}
+.theme-c .btn{border-radius:999px}
+</style>
+</head>
+<body>
+
+<header class="page-head">
+  <h1>VisionAI Studio 3 · Ideas de interfaz</h1>
+  <p>Mockups de la fase F6 — tres direcciones visuales, misma estructura de app. Elige una (o mezcla estructura + tema). Nada de esto es código de la app todavía.</p>
+  <nav class="opt-tabs">
+    <button class="opt-tab active" data-opt="a">A · Claro Luminoso</button>
+    <button class="opt-tab" data-opt="b">B · Oscuro Premium</button>
+    <button class="opt-tab" data-opt="c">C · Vidro Espacial</button>
+  </nav>
+</header>
+
+<section class="opt-desc active" data-opt="a">
+  <b>A · Claro Luminoso</b> — el Apple Photos / macOS demanual: blanco sereno, gris claro, acento azul #007AFF, cuadrícula densa y ordenada.
+  <ul>
+    <li><b>A favor:</b> es <i>el</i> look Apple que pides; máxima legibilidad con miles de miniaturas; las fotos resaltan por contraste con el fondo claro.</li>
+    <li><b>En contra:</b> menos dramático que el oscuro; el vidrio translúcido se nota poco.</li>
+  </ul>
+</section>
+<section class="opt-desc" data-opt="b">
+  <b>B · Oscuro Premium</b> — Fotos en modo oscuro + la elegancia de CleanMyMac que te gustó en v2: negro profundo, acento azul vibrante.
+  <ul>
+    <li><b>A favor:</b> las miniaturas mandan (como en una pantalla de cine); look premium inmediato; descansa la vista.</li>
+    <li><b>En contra:</b> en entornos muy iluminados el negro puro puede cansar; el azul necesita más saturación para destacar.</li>
+  </ul>
+</section>
+<section class="opt-desc" data-opt="c">
+  <b>C · Vidro Espacial</b> — estilo macOS Sequoia / Apple Vision: paneles de vidrio translúcido sobre fondo con degradado, bordes muy redondeados, acento violeta.
+  <ul>
+    <li><b>A favor:</b> efecto "wow", se siente newest-Apple; cada ventana flota sobre el fondo.</li>
+    <li><b>En contra:</b> menos densidad y contraste; con 10.000+ fotos puede sentirse menos funcional que A o B.</li>
+  </ul>
+</section>
+
+<div class="app-slot active" data-opt="a"><div class="window theme-a" id="win-a"></div></div>
+<div class="app-slot" data-opt="b"><div class="window theme-b" id="win-b"></div></div>
+<div class="app-slot" data-opt="c"><div class="window theme-c" id="win-c"></div></div>
+
+<p class="mock-note">Mockup estático — datos de ejemplo. Navegable: usa los segmentos de la barra superior o la barra lateral. La pantalla <b>Duplicados</b> muestra el flujo de borrado individual/masivo con papelera de 30 días (decisión D-2).</p>
+
+<template id="app-tpl">
+  <div class="titlebar">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="tb-search">🔍&nbsp; Buscar en tu biblioteca…</div>
+    <div class="tb-seg">
+      <button class="seg-btn active" data-screen="lib">Biblioteca</button>
+      <button class="seg-btn" data-screen="dup">Duplicados <span class="pill">8</span></button>
+      <button class="seg-btn" data-screen="per">Personas <span class="pill">12</span></button>
+    </div>
+  </div>
+  <div class="win-body">
+    <aside class="sidebar">
+      <div class="sb-sec">BIBLIOTECA</div>
+      <div class="sb-item active" data-goto="lib"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M3 16.5l5-5 4 4 3-3 6 6"/></svg>Biblioteca<span class="cnt">1.284</span></div>
+      <div class="sb-item"><svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.7-9.5-9C1 8.5 3 5 6.5 5c2 0 3.5 1 4.5 2.5C12 6 13.5 5 15.5 5 19 5 21 8.5 20.5 12c-1 4.3-8.5 9-8.5 9z"/></svg>Favoritas<span class="cnt">96</span></div>
+      <div class="sb-sec">COLECCIONES</div>
+      <div class="sb-item" data-goto="per"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.5-6.5 8-6.5s8 2.5 8 6.5"/></svg>Personas<span class="cnt">12</span></div>
+      <div class="sb-item"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Categorías<span class="cnt">18</span></div>
+      <div class="sb-item"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="13" height="12" rx="2"/><path d="M15 10l6-3v10l-6-3z"/></svg>Vídeos<span class="cnt">172</span></div>
+      <div class="sb-sec">HERRAMIENTAS</div>
+      <div class="sb-item" data-goto="dup"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>Duplicados<span class="pill">8</span></div>
+      <div class="sb-item"><svg viewBox="0 0 24 24"><path d="M12 3l10 17H2z"/><path d="M12 10v4"/><circle cx="12" cy="17.2" r=".4" fill="currentColor"/></svg>Revisión<span class="pill">23</span></div>
+      <div class="sb-item"><svg viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"/></svg>Papelera</div>
+      <div class="sb-foot">🔒 100% local — tus archivos nunca salen de tu PC. La IA corre en tu GPU.</div>
+    </aside>
+    <main class="content">
+
+      <section class="screen active" data-screen="lib">
+        <div class="scr-head">
+          <div><h2>Biblioteca</h2><p class="sub">1.284 elementos · 1.112 fotos · 172 vídeos · 12 personas · 18 categorías</p></div>
+          <div class="chips"><span class="chip on">Todos</span><span class="chip">Fotos</span><span class="chip">Vídeos</span><span class="chip">Favoritas</span><span class="chip">Sin revisar</span></div>
+        </div>
+        <div class="day"><h3>Diciembre 2026</h3><div class="grid" data-fill="dec"></div></div>
+        <div class="day"><h3>Noviembre 2026</h3><div class="grid" data-fill="nov"></div></div>
+      </section>
+
+      <section class="screen" data-screen="dup">
+        <div class="scr-head">
+          <div><h2>Duplicados</h2><p class="sub">8 grupos · 23 archivos · 1,2 GB recuperables</p></div>
+          <div class="actions">
+            <label class="cb-all"><input type="checkbox" checked> Seleccionar todo</label>
+            <button class="btn danger">🗑 Borrar seleccionados (9)</button>
+          </div>
+        </div>
+        <div class="banner">ℹ️ Lo que borres irá a la <b>Papelera</b> y se conserva <b>30 días</b>. El vaciado definitivo pide confirmación extra. Aquí se marca ★ la mejor copia de cada grupo (más nítida y mejor expuesta) para conservarla.</div>
+        <div data-fill="groups"></div>
+        <div class="selbar">9 seleccionados <button class="btn danger">Mover a Papelera</button><button class="btn ghost">Cancelar</button></div>
+      </section>
+
+      <section class="screen" data-screen="per">
+        <div class="scr-head">
+          <div><h2>Personas</h2><p class="sub">12 personas detectadas localmente · anónimas hasta que tú las nombres</p></div>
+        </div>
+        <div class="people" data-fill="people"></div>
+        <div class="person-detail">
+          <div class="pd-head">
+            <div class="av av1 big">👩</div>
+            <div><h3>Persona 01</h3><p class="sub">45 fotos · 6 vídeos · 2 grupos de duplicados</p></div>
+            <div class="g-btns"><button class="btn ghost">Renombrar…</button><button class="btn ghost">Unir con otra persona…</button></div>
+          </div>
+          <div class="grid small" data-fill="pdetail"></div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+</template>
+
+<script>
+const DEC=[['tg1','🏖️'],['tg13','🐕'],['tg3','🍕','0:32'],['tg4','🌆'],['tg5','👶'],['tg6','🏔️'],['tg7','🚗'],['tg8','🌸'],['tg9','📄'],['tg10','🎂'],['tg11','🐈'],['tg12','🌅','1:05']];
+const NOV=[['tg14','⚽'],['tg15','🎸'],['tg16','🏠'],['tg17','🌲'],['tg18','🍝'],['tg19','✈️'],['tg20','👨‍👩‍👧'],['tg21','🎉'],['tg2','📷']];
+const FACES=[['tg11','👩'],['tg7','🧔'],['tg5','👶'],['tg4','👱‍♀️'],['tg6','🧓'],['tg13','👨‍🦱'],['tg10','👴'],['tg15','👧']];
+const PEOPLE=[['av1','👩','Persona 01','45 fotos',true],['av2','🧔','Persona 02','38 fotos'],['av3','👶','Persona 03','31 fotos'],['av4','👱‍♀️','Persona 04','27 fotos'],['av5','🧓','Persona 05','22 fotos'],['av6','👨‍🦱','Persona 06','19 fotos'],['av7','👴','Persona 07','14 fotos'],['av8','👧','Persona 08','9 fotos']];
+const GROUPS=[
+ {n:4,g:'tg13',e:'🐕',note:'La ★ (4032×3024, nítida, mejor exposición) es la copia a conservar; las otras 3 son recortes y recompresiones de mensajería.',warn:''},
+ {n:3,g:'tg1',e:'🏖️',note:'Mismo instante en ráfaga: se conserva la mejor expuesta; las otras dos son casi idénticas.',warn:''},
+ {n:5,g:'tg10',e:'🎂',note:'Capturas de pantalla vs. la foto original: la original gana en resolución y nitidez.',warn:''},
+ {n:2,g:'tg5',e:'👶',note:'Ojo: los rostros no coinciden del todo. La capa de decisión frena el borrado masivo en este grupo.',warn:'⚠ 2 personas distintas — revisa antes de borrar'}
+];
+function tileHTML(t,cls=''){const[g,e,v]=t;return '<div class="tile '+g+' '+cls+'">'+e+(v?'<span class="vid">▶ '+v+'</span>':'')+'<span class="ov">♡&nbsp;&nbsp;⋯</span></div>'}
+function groupHTML(gr){
+ let thumbs='<div class="tile '+gr.g+' best">'+gr.e+'<span class="badge">★ Mejor</span><span class="chk on">✓</span><span class="ov">♡&nbsp;&nbsp;⋯</span></div>';
+ for(let i=0;i<gr.n-1;i++){const on=gr.warn?'':(i<gr.n-2?'<span class="chk on">✓</span>':'<span class="chk">+</span>');thumbs+='<div class="tile '+gr.g+' dim">'+gr.e+on+'<span class="ov">♡&nbsp;&nbsp;⋯</span></div>'}
+ const btns=gr.warn?'<button class="btn ghost">Comparar lado a lado</button><button class="btn ghost">Marcar como personas distintas</button>':'<button class="btn ghost">Conservar solo la mejor</button><button class="btn danger">Borrar '+(gr.n-1)+'</button>';
+ return '<div class="group"><div class="g-thumbs">'+thumbs+'</div><div class="g-info"><b>Grupo · '+gr.n+' archivos'+(gr.warn?'<span class="warn-chip">'+gr.warn+'</span>':'')+'</b><p>'+gr.note+'</p><div class="g-btns">'+btns+'</div></div></div>'
+}
+function personHTML(p){return '<div class="person'+(p[4]?' sel':'')+'"><div class="av '+p[0]+'">'+p[1]+'</div><b>'+p[2]+'</b><span>'+p[3]+'</span></div>'}
+document.querySelectorAll('.app-slot').forEach(slot=>{
+ const host=slot.querySelector('.window');
+ host.innerHTML=document.getElementById('app-tpl').innerHTML;
+ host.querySelector('[data-fill="dec"]').innerHTML=DEC.map(t=>tileHTML(t)).join('');
+ host.querySelector('[data-fill="nov"]').innerHTML=NOV.map(t=>tileHTML(t)).join('');
+ host.querySelector('[data-fill="groups"]').innerHTML=GROUPS.map(groupHTML).join('');
+ host.querySelector('[data-fill="people"]').innerHTML=PEOPLE.map(personHTML).join('');
+ host.querySelector('[data-fill="pdetail"]').innerHTML=FACES.map(t=>tileHTML(t)).join('');
+ const show=name=>{
+   host.querySelectorAll('.screen').forEach(s=>s.classList.toggle('active',s.dataset.screen===name));
+   host.querySelectorAll('.seg-btn').forEach(b=>b.classList.toggle('active',b.dataset.screen===name));
+ };
+ host.querySelectorAll('.seg-btn').forEach(b=>b.addEventListener('click',()=>show(b.dataset.screen)));
+ host.querySelectorAll('.sb-item[data-goto]').forEach(it=>it.addEventListener('click',()=>{
+   host.querySelectorAll('.sb-item').forEach(x=>x.classList.toggle('active',x===it));
+   show(it.dataset.goto);
+ }));
+});
+document.querySelectorAll('.opt-tab').forEach(t=>t.addEventListener('click',()=>{
+ document.querySelectorAll('.opt-tab').forEach(x=>x.classList.toggle('active',x===t));
+ document.querySelectorAll('.opt-desc').forEach(d=>d.classList.toggle('active',d.dataset.opt===t.dataset.opt));
+ document.querySelectorAll('.app-slot').forEach(s=>s.classList.toggle('active',s.dataset.opt===t.dataset.opt));
+}));
+</script>
+</body>
+</html>

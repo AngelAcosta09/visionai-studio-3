@@ -1,16 +1,21 @@
 # Spec 001 — Núcleo VisionAI Studio 3
 
-Estado: **borrador R2 para revisión del usuario** (gate humano antes de construir).
-Fecha: 2026-12-13. Revisión **R2**: enmiendas del análisis de diseño (evidencia
-de sondas en `plan.md`, apéndice). Se rige por `memory/constitution.md`
-(enmienda E1 vigente).
+Estado: **borrador R3 para revisión del usuario** (gate humano antes de construir).
+Fecha: 2026-12-13. Revisión **R3**: pivote de producto — app de **galería** para
+ver toda la biblioteca, organizar por categorías **y** personas, **gestión de
+duplicados con borrado** (individual y masivo) y UI moderna estilo Apple.
+Revisión **R2**: análisis de diseño con evidencia de sondas (`plan.md`, apéndice).
+Se rige por `memory/constitution.md` (enmienda E1 vigente; **E2 propuesta,
+pendiente de decisión D-2**).
 
 ## Producto
 
-Sistema local (Windows, GPU NVIDIA) que organiza colecciones de fotos y vídeos:
-los clasifica por categorías, agrupa por personas anónimas y aplica una
-**capa de decisión** (calidad, duplicados, ambigüedad) para que el usuario solo
-revise lo que merece la pena. Los originales nunca se tocan.
+App de **galería local** (Windows, GPU NVIDIA) para ver y gobernar toda la
+biblioteca de fotos y vídeos del usuario: indexa sus carpetas en un catálogo,
+organiza por **categorías y personas** (clasificación con IA), detecta
+**duplicados casi-idénticos** y permite borrarlos —individual o masivamente—
+siempre de forma **reversible** (papelera). UI moderna estilo Apple. Los
+originales nunca se tocan sin acción explícita del usuario (ver D-2).
 
 ## Actor
 
@@ -21,11 +26,18 @@ en varias carpetas.
 
 ### ORG — Organización de carpetas
 - ORG-1. El sistema acepta N carpetas de entrada con imágenes y vídeos.
-- ORG-2. Copia (nunca mueve ni borra) el material a `salida/organizado_<ts>/` con subcarpetas `categorias/<categoría>/` y `personas/persona_NN/`.
+- ORG-2 (R3, ver D-1). Organización **virtual** por defecto (etiquetas en el catálogo; los archivos permanecen en su sitio) + acción opcional de **exportación física**: copiar el material a `salida/organizado_<ts>/` con subcarpetas `categorias/<categoría>/` y `personas/persona_NN/`.
 - ORG-3. Progreso archivo a archivo, registro en vivo y cancelación en cualquier momento.
 - ORG-4. Al terminar genera un informe: recuentos por categoría/persona, cola de revisión y decisiones tomadas.
 - ORG-5 (R2). Cada corrida escribe `manifest.json` en la carpeta de salida: por archivo — hash, categoría asignada (o motivo de revisión), confianza, grupo de duplicados, flags de calidad, destino y timestamps. El manifest hace la corrida **auditable** y **reanudable** (re-correr la misma entrada salta por hash lo ya procesado).
 - ORG-6 (R2). Tolerancia a fallos: un archivo ilegible, corrupto o en formato no soportado va a `revision/` con su motivo; nunca aborta la corrida. Toda la E/S es unicode-safe (rutas con acentos/ñ en Windows) y respeta la orientación EXIF.
+
+### GAL — Galería (R3)
+- GAL-1. Catálogo local (índice SQLite) de fotos/vídeos de N carpetas del usuario: escaneo inicial y rescan bajo demanda. Los archivos permanecen en su sitio; la organización es por etiquetas (ver D-1).
+- GAL-2. Navegación en cuadrícula agrupada por fecha, con filtros por categoría, persona, duplicados y favoritos, y búsqueda.
+- GAL-3. Miniaturas generadas y cacheadas (rápidas con ≥10.000 archivos, NFR-1); vídeos con badge de duración y reproductor en la vista de detalle.
+- GAL-4. Vista de detalle: metadatos (fecha, tamaño, ruta), sugerencias de la IA (categorías con confianza calibrada, caras), fotos similares y acciones (favorita, papelera).
+- GAL-5. Vista de duplicados: grupos de casi-idénticos con el mejor marcado por calidad, selección individual o del grupo, y borrado → papelera (DEC-5, D-2); acción por grupo "conservar solo la mejor".
 
 ### CLS — Clasificación
 - CLS-1. Clasificación cero-shot de imágenes con etiquetas personalizadas en lenguaje natural (modelo SigLIP 2, ver DD-1 del plan).
@@ -43,7 +55,7 @@ en varias carpetas.
 - DEC-2 (R2, modificado). Detección de casi-duplicados en dos etapas: **prefiltro phash** (barato, acota candidatos) → **confirmación por coseno de embeddings** (cota el coste O(n²) en colecciones grandes). Agrupa y propone conservar el de mayor calidad.
 - DEC-3. Calidad: marca borroso (varianza laplaciana), sub/sobreexpuesto (histograma), resolución mínima y captura-de-pantalla (heurística); genera reporte y opción de excluir.
 - DEC-4. Explicabilidad: todo archivo enviado a revisión o marcado trae su porqué (scores, grupo de duplicado, flags de calidad) — persistido en el manifest (ORG-5).
-- DEC-5. Las exclusiones son reversibles: los archivos se aíslan en `descartados/` o se omiten de la copia; nunca se borran.
+- DEC-5 (R3, ver D-2). Las exclusiones y los borrados de duplicados son **siempre reversibles**: los archivos van a la **papelera de la app** (carpeta aislada con retención configurable, default 30 días) o a la papelera de Windows; el vaciado definitivo exige una confirmación explícita adicional. Nunca se borra sin acción del usuario.
 
 ### CLI
 - CLI-1. Toda funcionalidad accesible por CLI: `organize`, `classify`, `classify-video`, `review`, `register-face`, `recognize`, `faces-list`, `report`.
@@ -53,6 +65,8 @@ en varias carpetas.
 - GUI-1. Ninguna GUI se implementa sin aprobación previa de diseño: varias propuestas (mockups) → elección explícita del usuario (constitución #4).
 - GUI-2. La interfaz nunca se congela (trabajo en hilos/procesos) y es cancelable.
 - GUI-3. UI 100% en español.
+- GUI-4 (R3). Lenguaje de diseño **estilo Apple**: tipografía del sistema, esquinas continuas, hairlines sutiles, barra lateral translúcida (vibrancy), acento azul (#007AFF), cuadrícula densa con hover y movimiento sutil. Tema claro por defecto; oscuro opcional (D-3).
+- GUI-5 (R3). Todo borrado muestra su alcance antes de ejecutarse ("N archivos → papelera, recuperable 30 días") y es deshacible desde la papelera.
 
 ## Requisitos no funcionales (R2)
 
@@ -80,3 +94,11 @@ en varias carpetas.
 - A6. `--json` parseable con esquema documentado en todos los comandos CLI.
 - A7. (Fase GUI) E2E de GUI equivalente al `test_gui_organizar` del v2, adaptado a la API nueva, verde.
 - A8 (R2, nuevo). El `manifest.json` de una corrida existe, parsea como JSON válido y cubre el 100% de los archivos procesados; re-correr la misma entrada sin cambios no reprocesa archivos (skip por hash).
+- A9 (R3). El catálogo indexa ≥1.000 archivos de prueba en <60 s; los filtros por categoría/persona/duplicado devuelven conteos correctos y verificables sobre el set de prueba.
+- A10 (R3). Borrado de duplicados individual y masivo: los archivos salen del catálogo y quedan en la papelera; los originales fuera de la papelera quedan intactos (hashes); "restaurar" los devuelve al catálogo.
+
+## Decisiones abiertas (R3) — bloquean F0 y el plan de UI
+
+- **D-1. Organización virtual vs física.** ¿Etiquetas en el catálogo con los archivos en su sitio (estilo Apple Photos), movimiento/copia a carpetas por categoría y persona (estilo v2), o ambas? *Propuesta: ambas — virtual por defecto + exportación física opcional (ORG-2).*
+- **D-2. Semántica de borrado.** *Propuesta: papelera de la app con retención de 30 días + vaciado con confirmación explícita (requiere enmienda E2 a la constitución #3, con esta misma justificación).* Alternativa: papelera de Windows (estándar, menos control de retención).
+- **D-3. Tema.** ¿Claro (Apple Photos), oscuro (más premium), o ambos con toggle?
