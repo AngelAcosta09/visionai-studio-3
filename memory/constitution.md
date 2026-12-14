@@ -18,9 +18,16 @@ GUI es una capa fina que invoca la API del núcleo. Ningún archivo > 400 línea
 
 ## 3. Los datos del usuario son sagrados
 Evidencia: `gallery/` (caras registradas) y las fotos originales son datos
-irrecuperables. Regla: la app jamás mueve ni borra originales — solo copia a
-`salida/`. La galería registrada se migra y verifica con hashes; nunca se
-destruye. Lo descartado se aísla (`descartados/`), no se elimina.
+irrecuperables. Regla: la app jamás mueve, renombra ni borra archivos del
+usuario sin su acción explícita. La organización por defecto es **virtual**
+(catálogo SQLite; los archivos permanecen en su sitio); la exportación física
+(`salida/`) es opcional y solo copia. El borrado (duplicados, revisión) mueve a
+la **papelera de la app** con retención de 30 días; el vaciado definitivo exige
+confirmación explícita adicional. La galería registrada se migra y verifica con
+hashes; nunca se destruye. (Enmienda E2, 2026-12-13: el usuario aprobó la
+semántica de papelera D-2; sustituye al "solo copia a salida/" estricto,
+conservando el espíritu: nada se pierde sin acción explícita y todo es
+recuperable.)
 
 ## 4. Diseño aprobado antes de código
 Evidencia: 3 iteraciones de rediseño de UI rechazadas el 13 dic consumieron el

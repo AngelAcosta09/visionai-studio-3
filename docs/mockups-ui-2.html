@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mockups UI 2 — Galería VisionAI 3 (lote D–H)</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  /* ============ SISTEMA DE TEMAS (D-3: toggle en TODOS) ============ */
+  body{
+    --bg:#eef0f4; --panel:#ffffff; --side:rgba(248,249,252,.75);
+    --text:#1b1b1f; --muted:#6b6b76; --hair:rgba(0,0,0,.10); --field:rgba(0,0,0,.05);
+    --accent:#0067c0; --accent-fg:#fff; --chip:rgba(0,0,0,.045); --chip-on:#fff;
+    --banner:rgba(0,103,192,.08); --shadow:rgba(0,0,0,.14); --tile-ov:rgba(255,255,255,.92);
+    font-family:"Segoe UI Variable Text","Segoe UI Variable","Segoe UI",system-ui,sans-serif;
+    background:var(--bg); color:var(--text); padding:28px; transition:background .25s,color .25s;
+  }
+  body[data-theme="dark"]{
+    --bg:#17171a; --panel:#232327; --side:rgba(32,32,36,.78);
+    --text:#f1f1f4; --muted:#9d9da8; --hair:rgba(255,255,255,.13); --field:rgba(255,255,255,.07);
+    --chip:rgba(255,255,255,.07); --chip-on:#3a3a40; --banner:rgba(255,255,255,.05);
+    --shadow:rgba(0,0,0,.5); --tile-ov:rgba(20,20,24,.92);
+  }
+  /* acentos por opción */
+  body[data-opt="d"]{--accent:#0067c0}
+  body[data-opt="d"][data-theme="dark"]{--accent:#4cc2ff;--accent-fg:#00243f}
+  body[data-opt="e"]{--accent:#0ca678}
+  body[data-opt="e"][data-theme="dark"]{--accent:#38d9a9;--accent-fg:#04291d}
+  body[data-opt="f"]{--accent:#8a6a00}
+  body[data-opt="f"][data-theme="dark"]{--accent:#e3b341;--accent-fg:#2b2000}
+  body[data-opt="g"]{--accent:#6741d9}
+  body[data-opt="g"][data-theme="dark"]{--accent:#9775fa;--accent-fg:#170b3d}
+  body[data-opt="h"]{--accent:#e8590c}
+  body[data-opt="h"][data-theme="dark"]{--accent:#ff922b;--accent-fg:#331400}
+
+  /* ============ CHROME DE PÁGINA ============ */
+  header.page{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:8px}
+  h1{font-size:21px;font-weight:700;letter-spacing:-.02em}
+  .theme-toggle{margin-left:auto;display:flex;background:var(--panel);border:1px solid var(--hair);border-radius:99px;padding:3px;gap:2px;box-shadow:0 1px 4px var(--shadow)}
+  .theme-toggle button{border:0;background:transparent;color:var(--muted);font:inherit;font-size:12.5px;font-weight:600;padding:6px 14px;border-radius:99px;cursor:pointer;display:flex;align-items:center;gap:6px}
+  .theme-toggle button.on{background:var(--accent);color:var(--accent-fg)}
+  .opt-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 10px}
+  .opt-tabs button{border:1px solid var(--hair);background:var(--panel);color:var(--muted);font:inherit;font-size:13px;font-weight:600;padding:8px 14px;border-radius:10px;cursor:pointer}
+  .opt-tabs button.on{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+  .desc{background:var(--panel);border:1px solid var(--hair);border-radius:12px;padding:14px 18px;font-size:13.5px;color:var(--muted);margin-bottom:18px;line-height:1.55;display:none}
+  .desc.on{display:block}
+  .desc b{color:var(--text)}
+  .desc .loco{display:inline-block;margin-top:6px;background:var(--banner);border:1px dashed var(--accent);color:var(--text);border-radius:8px;padding:3px 10px;font-size:12px}
+
+  /* ============ VENTANA ============ */
+  .slot{display:none}
+  .slot.on{display:block}
+  .window{height:640px;border-radius:var(--win-r,12px);overflow:hidden;display:flex;flex-direction:column;position:relative;
+    background:var(--panel);border:1px solid var(--hair);box-shadow:0 18px 50px var(--shadow);transition:background .25s}
+  .titlebar{height:44px;flex:none;display:flex;align-items:center;gap:10px;padding:0 4px 0 14px;background:var(--side);border-bottom:1px solid var(--hair);backdrop-filter:blur(30px)}
+  .appglyph{width:20px;height:20px;border-radius:5px;background:linear-gradient(135deg,var(--accent),#7048e8);display:grid;place-items:center;color:#fff;font-size:10px;flex:none}
+  .apptitle{font-size:12.5px;font-weight:600}
+  .seg{margin:0 auto;display:flex;background:var(--field);border-radius:8px;padding:2px;gap:2px}
+  .seg button{border:0;background:transparent;color:var(--muted);font:inherit;font-size:11.5px;font-weight:600;padding:4px 12px;border-radius:6px;cursor:pointer}
+  .seg button.on{background:var(--chip-on);color:var(--text);box-shadow:0 1px 2px var(--shadow)}
+  .wctl{display:flex;gap:2px;margin-left:auto}
+  .wctl span{width:38px;height:32px;display:grid;place-items:center;color:var(--muted);font-size:10px;cursor:default}
+  .wctl .x{border-radius:0 0 0 0}
+  .wctl .x:hover{background:#c42b1c;color:#fff}
+  .body{flex:1;display:flex;min-height:0}
+
+  /* sidebar (NavigationView estilo Win11) */
+  .sidebar{width:196px;flex:none;background:var(--side);border-right:1px solid var(--hair);padding:10px 8px;display:flex;flex-direction:column;gap:2px;backdrop-filter:blur(40px) saturate(1.4);overflow:hidden}
+  .sb-sec{font-size:10.5px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;padding:10px 10px 4px}
+  .sb-item{display:flex;align-items:center;gap:9px;padding:7px 10px;border-radius:6px;font-size:12.5px;color:var(--text);cursor:pointer;position:relative}
+  .sb-item:hover{background:var(--field)}
+  .sb-item.active{background:var(--field);font-weight:600}
+  .sb-item.active::before{content:"";position:absolute;left:0;top:26%;height:48%;width:3px;border-radius:2px;background:var(--accent)}
+  .sb-item .ic{width:15px;text-align:center;opacity:.75;font-size:12px}
+  .sb-item .cnt{margin-left:auto;font-size:10.5px;color:var(--muted);background:var(--chip);border-radius:99px;padding:1px 7px}
+  .sb-foot{margin-top:auto;padding:8px 10px;font-size:10px;color:var(--muted);border-top:1px solid var(--hair)}
+
+  /* contenido */
+  .content{flex:1;overflow-y:auto;padding:16px 18px;min-width:0}
+  .content::-webkit-scrollbar{width:9px}
+  .content::-webkit-scrollbar-thumb{background:var(--field);border-radius:9px}
+  .screen{display:none}
+  .screen.on{display:block}
+  .chead{display:flex;align-items:baseline;gap:10px;margin-bottom:6px}
+  .chead h2{font-size:17px;font-weight:700;letter-spacing:-.01em}
+  .chead .sub{font-size:11.5px;color:var(--muted)}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 14px}
+  .chip{font-size:11px;font-weight:600;color:var(--muted);background:var(--chip);border:1px solid transparent;border-radius:99px;padding:3px 10px;cursor:pointer}
+  .chip.on{background:var(--accent);color:var(--accent-fg)}
+  .month{font-size:12px;font-weight:700;color:var(--muted);margin:14px 0 8px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px}
+  .tile{aspect-ratio:1/1;border-radius:10px;position:relative;overflow:hidden;cursor:pointer;transition:transform .12s;outline:2px solid transparent}
+  .tile:hover{transform:scale(1.03);outline-color:var(--accent)}
+  .tile .ov{position:absolute;inset:auto 0 0 0;padding:14px 7px 5px;font-size:9.5px;font-weight:600;color:var(--text);background:linear-gradient(transparent,rgba(0,0,0,.55));opacity:0;transition:opacity .12s}
+  .tile:hover .ov{opacity:1}
+  .tile .vid{position:absolute;top:5px;right:6px;background:rgba(0,0,0,.55);color:#fff;font-size:9px;font-weight:700;border-radius:4px;padding:1px 5px}
+  .tile .chk{position:absolute;top:5px;left:6px;width:16px;height:16px;border-radius:50%;border:2px solid rgba(255,255,255,.9);background:rgba(0,0,0,.25);display:none;place-items:center;color:#fff;font-size:9px}
+  .tile.sel .chk{display:grid;background:var(--accent);border-color:var(--accent)}
+  .tile.sel{outline-color:var(--accent)}
+  .g{background:linear-gradient(135deg,var(--g1),var(--g2))}
+  .tg1{--g1:#f6d365;--g2:#fda085}.tg2{--g1:#a1c4fd;--g2:#c2e9fb}.tg3{--g1:#fbc2eb;--g2:#a6c1ee}
+  .tg4{--g1:#84fab0;--g2:#8fd3f4}.tg5{--g1:#fccb90;--g2:#d57eeb}.tg6{--g1:#e0c3fc;--g2:#8ec5fc}
+  .tg7{--g1:#f093fb;--g2:#f5576c}.tg8{--g1:#4facfe;--g2:#00f2fe}.tg9{--g1:#43e97b;--g2:#38f9d7}
+  .tg10{--g1:#fa709a;--g2:#fee140}.tg11{--g1:#30cfd0;--g2:#330867}.tg12{--g1:#a8edea;--g2:#fed6e3}
+  .tg13{--g1:#ff9a9e;--g2:#fecfef}.tg14{--g1:#667eea;--g2:#764ba2}.tg15{--g1:#f77062;--g2:#fe5196}
+  .tg16{--g1:#c79081;--g2:#dfa579}.tg17{--g1:#48c6ef;--g2:#6f86d6}.tg18{--g1:#feada6;--g2:#f5efef}
+  .tg19{--g1:#00c6fb;--g2:#005bea}.tg20{--g1:#f83600;--g2:#f9d423}.tg21{--g1:#5ee7df;--g2:#b490ca}
+  .tile .em{position:absolute;inset:0;display:grid;place-items:center;font-size:26px;opacity:.85}
+
+  /* ============ OPCIÓN D · FLUENT WINDOWS 11 ============ */
+  .opt-d{--win-r:8px}
+  .opt-d .window{background:linear-gradient(135deg,rgba(238,241,246,.92),rgba(233,228,240,.92),rgba(238,243,238,.92))}
+  body[data-theme="dark"] .opt-d .window{background:linear-gradient(135deg,#1c1c20,#201f26,#1b1f22)}
+  .opt-d .sidebar{background:rgba(249,249,251,.6);border-right:1px solid rgba(0,0,0,.06)}
+  body[data-theme="dark"] .opt-d .sidebar{background:rgba(43,43,48,.55);border-right:1px solid rgba(255,255,255,.07)}
+  .opt-d .tile{border-radius:6px}
+  .opt-d .chip{border-radius:6px;border-color:var(--hair)}
+  .opt-d .chip.on{border-color:transparent}
+
+  /* ============ OPCIÓN E · MASONRY / BENTO ============ */
+  .opt-e{--win-r:14px}
+  .opt-e .grid{display:block;columns:5;column-gap:8px}
+  .opt-e .tile{break-inside:avoid;margin-bottom:8px;aspect-ratio:auto;border-radius:12px}
+  .opt-e .tile .em{font-size:30px}
+
+  /* ============ OPCIÓN F · CINEMA ============ */
+  .opt-f{--win-r:10px}
+  body[data-theme="dark"] .opt-f .window{background:#0a0a0c}
+  body:not([data-theme="dark"]) .opt-f .window{background:#f6f5f2}
+  .opt-f .sidebar{width:58px;padding:10px 6px}
+  .opt-f .sb-sec,.opt-f .sb-item span.lb,.opt-f .sb-item .cnt,.opt-f .sb-foot{display:none}
+  .opt-f .sb-item{justify-content:center;padding:9px 0}
+  .opt-f .sb-item .ic{width:auto;font-size:16px;opacity:.9}
+  .opt-f .sb-item.active::before{left:-6px}
+  .cinema{display:flex;flex-direction:column;height:100%;gap:10px}
+  .opt-f .screen.on[data-sc="lib"]{height:560px}
+  .stage{flex:1;display:grid;place-items:center;min-height:0}
+  .stage .big{height:88%;aspect-ratio:3/2;border-radius:8px;position:relative;overflow:hidden;box-shadow:0 24px 60px var(--shadow)}
+  .stage .big .em{font-size:64px}
+  .cinfo{flex:none;display:flex;align-items:center;gap:12px;font-size:12px;color:var(--muted);padding:0 6px}
+  .cinfo .t{color:var(--text);font-weight:700;font-size:13.5px}
+  .cinfo .tag{background:var(--chip);border-radius:99px;padding:2px 9px;font-weight:600}
+  .cinfo .acts{margin-left:auto;display:flex;gap:6px}
+  .cinfo .acts span{width:30px;height:30px;border-radius:50%;background:var(--chip);display:grid;place-items:center;cursor:pointer;font-size:13px}
+  .cinfo .acts span:hover{background:var(--field)}
+  .strip{flex:none;display:flex;gap:6px;height:74px;overflow-x:auto;padding-bottom:4px}
+  .strip .tile{width:100px;flex:none;border-radius:6px}
+  .strip .tile.on{outline:2px solid var(--accent)}
+
+  /* ============ OPCIÓN G · MURO 3D (loca) ============ */
+  .opt-g{--win-r:18px}
+  .opt-g .content{padding:0;overflow:hidden}
+  .scene3d{height:100%;perspective:1100px;position:relative;overflow:hidden;
+    background:radial-gradient(120% 90% at 50% 0%,#dfe6f2 0%,#cfd8e8 55%,#c2cbdd 100%)}
+  .opt-g .screen.on[data-sc="lib"]{height:596px}
+  body[data-theme="dark"] .opt-g .scene3d{background:radial-gradient(120% 90% at 50% 0%,#232336 0%,#171722 55%,#101018 100%)}
+  .scene3d .world{position:absolute;inset:0;transform-style:preserve-3d;transition:transform .2s ease-out}
+  .scene3d .card{position:absolute;width:150px;height:110px;border-radius:10px;overflow:hidden;cursor:pointer;
+    box-shadow:0 18px 40px rgba(0,0,0,.28);outline:2px solid transparent;transition:transform .18s,outline-color .18s;
+    animation:float 7s ease-in-out infinite}
+  body[data-theme="dark"] .scene3d .card{box-shadow:0 18px 50px rgba(0,0,0,.6),0 0 24px rgba(151,117,250,.12)}
+  .scene3d .card:hover{outline-color:var(--accent);transform:translateZ(30px) scale(1.06)!important}
+  .scene3d .card .em{font-size:34px}
+  @keyframes float{0%,100%{margin-top:0}50%{margin-top:-9px}}
+  .scene3d .hint{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);font-size:11px;color:var(--muted);background:var(--panel);border:1px solid var(--hair);border-radius:99px;padding:4px 14px;z-index:5}
+
+  /* ============ OPCIÓN H · RÍO TEMPORAL (loca) ============ */
+  .opt-h{--win-r:14px}
+  .ruler{display:flex;gap:0;border-bottom:1px solid var(--hair);margin-bottom:12px;font-size:10.5px;color:var(--muted)}
+  .ruler span{flex:1;padding:4px 8px;border-right:1px dashed var(--hair);font-weight:700}
+  .river{display:flex;flex-direction:column;gap:16px}
+  .river .lane{display:flex;align-items:center;gap:12px}
+  .river .lane .lbl{width:110px;flex:none;text-align:right;font-size:12px;font-weight:700;color:var(--muted)}
+  .river .lane .track{display:flex;gap:6px;overflow-x:auto;padding:6px 2px;border-radius:10px;background:var(--chip);scrollbar-width:thin}
+  .river .lane .tile{width:96px;height:72px;flex:none;aspect-ratio:auto;border-radius:8px}
+  .river .lane .tile .em{font-size:22px}
+
+  /* ============ DUPLICADOS + ÁLBUMES (compartidos) ============ */
+  .banner{display:flex;align-items:center;gap:10px;background:var(--banner);border:1px solid var(--hair);border-radius:10px;padding:9px 14px;font-size:12.5px;margin-bottom:14px}
+  .banner .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none}
+  .grp{border:1px solid var(--hair);border-radius:12px;margin-bottom:12px;overflow:hidden}
+  .grp .gh{display:flex;align-items:center;gap:8px;padding:8px 12px;font-size:12px;color:var(--muted);background:var(--chip)}
+  .grp .gh b{color:var(--text)}
+  .grp .gh .warn{margin-left:auto;color:#b35c00;font-weight:600}
+  body[data-theme="dark"] .grp .gh .warn{color:#ffa94d}
+  .grp .row{display:flex;gap:8px;padding:10px 12px}
+  .grp .row .tile{width:96px;flex:none}
+  .grp .row .best{position:absolute;top:5px;left:6px;background:var(--accent);color:var(--accent-fg);font-size:9px;font-weight:800;border-radius:4px;padding:1px 6px}
+  .selbar{position:sticky;bottom:0;display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--hair);border-radius:12px;padding:10px 14px;box-shadow:0 -6px 20px var(--shadow);font-size:12.5px;margin-top:6px}
+  .selbar .btn{margin-left:auto;background:var(--accent);color:var(--accent-fg);border:0;border-radius:8px;padding:7px 14px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+  .selbar .btn.ghost{background:var(--chip);color:var(--text);margin-left:0}
+  .albs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px;margin-bottom:18px}
+  .alb{position:relative;cursor:pointer}
+  .alb .cover{aspect-ratio:1/1.15;border-radius:12px;position:relative;overflow:hidden;display:grid;place-items:center;box-shadow:0 6px 16px var(--shadow)}
+  .alb .cover .em{font-size:38px}
+  .alb::before,.alb::after{content:"";position:absolute;inset:0;border-radius:12px;background:linear-gradient(135deg,var(--g1),var(--g2));z-index:-1;opacity:.55}
+  .alb::before{transform:rotate(3deg) translate(4px,3px)}
+  .alb::after{transform:rotate(-2.5deg) translate(-3px,5px);opacity:.35}
+  .alb .nm{margin-top:8px;font-size:12.5px;font-weight:700}
+  .alb .ct{font-size:11px;color:var(--muted)}
+  .tagcloud{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+  .tagcloud .t{font-size:12px;font-weight:600;background:var(--chip);border:1px solid var(--hair);border-radius:99px;padding:5px 12px;cursor:pointer}
+  .tagcloud .t:hover{border-color:var(--accent);color:var(--accent)}
+  .tagcloud .new{border-style:dashed;color:var(--muted)}
+  .sect{font-size:13px;font-weight:700;margin:16px 0 10px}
+  .mock-note{margin-top:22px;font-size:12px;color:var(--muted);line-height:1.6}
+</style>
+</head>
+<body data-theme="light" data-opt="d">
+
+<header class="page">
+  <h1>🖼️ Mockups UI — lote 2 (D–H) · Galería VisionAI 3</h1>
+  <div class="theme-toggle" id="themeToggle">
+    <button data-t="light" class="on">☀️ Claro</button>
+    <button data-t="dark">🌙 Oscuro</button>
+  </div>
+</header>
+<div style="font-size:13px;color:var(--muted);margin-bottom:4px">Todas las opciones llevan <b>toggle claro/oscuro</b> funcional (arriba a la derecha) y ventana con <b>controles de Windows</b> (─ ▢ ✕). El lote 1 (A–C) sigue en <code>mockups-ui.html</code>. Las miniaturas son placeholders de gradiente — en la app real serán tus fotos.</div>
+
+<div class="opt-tabs" id="optTabs">
+  <button data-o="d" class="on">D · Fluent Windows</button>
+  <button data-o="e">E · Masonry</button>
+  <button data-o="f">F · Cinema</button>
+  <button data-o="g">G · Muro 3D ✨</button>
+  <button data-o="h">H · Río temporal ✨</button>
+</div>
+
+<div class="desc on" data-d="d"><b>D · Fluent Windows 11</b> — la opción <b>nativa de tu plataforma</b>: material Mica (fondo con degradado tras capas translúcidas), acrílico en la barra lateral, esquinas 8px, NavigationView con indicador de acento, tipografía Segoe UI Variable y controles de ventana de Windows. Acento azul Windows (#0067c0 claro / #4cc2ff oscuro). Se siente como si viniera de Microsoft, pero con el alma de galería que pides.<br><span class="loco">💡 La más "segura" en Windows: integración visual nativa.</span></div>
+<div class="desc" data-d="e"><b>E · Masonry / Bento</b> — cuadrícula tipo Pinterest con fotos de <b>proporciones reales</b> (vertical, horizontal, cuadrada), sin recortes forzosos. Cada foto muestra su forma natural; densidad alta y sensación de "tablero vivo". Esquinas muy redondeadas y acento verde teal.<br><span class="loco">💡 La mejor para mezclas de orientaciones — nada de recortes.</span></div>
+<div class="desc" data-d="f"><b>F · Cinema inmersivo</b> — la foto es la protagonista: sidebar colapsada a iconos, una gran imagen centrada con su info (fecha, etiquetas, acciones) y una <b>filmstrip</b> deslizable abajo. Modo cine para tus mejores momentos. En oscuro: teatro puro; en claro: pared de galería.<br><span class="loco">💡 La más dramática — ideal para vídeos y sesiones de visionado.</span></div>
+<div class="desc" data-d="g"><b>G · Muro espacial 3D</b> — <b>la loca</b>: tus fotos flotan en un espacio 3D con perspectiva, profundidad y parallax que sigue al ratón; hover acerca la foto. En oscuro, espacio profundo con glow violeta; en claro, vacío luminoso con sombras suaves. Las herramientas (duplicados, álbumes) viven en una capa de vidrio sobre la escena.<br><span class="loco">🎢 La más "loca" y espectacular — wow factor máximo, algo menos práctica para miles de fotos.</span></div>
+<div class="desc" data-d="h"><b>H · Río temporal</b> — <b>la otra loca</b>: tu biblioteca es un <b>río horizontal</b> — cada mes es un carril deslizable, con una regla de años arriba. Navegas con scroll lateral como viajar en el tiempo. En claro, papel cálido; en oscuro, caudal nocturno. Acento naranja quemado.<br><span class="loco">🎢 Navegación por tiempo de verdad — única en su clase, perfecta si piensas en fechas.</span></div>
+
+<div class="slot on" data-s="d"><div class="window opt-d"></div></div>
+<div class="slot" data-s="e"><div class="window opt-e"></div></div>
+<div class="slot" data-s="f"><div class="window opt-f"></div></div>
+<div class="slot" data-s="g"><div class="window opt-g"></div></div>
+<div class="slot" data-s="h"><div class="window opt-h"></div></div>
+
+<div class="mock-note">
+  <b>Notas de construcción (cuando elijas diseño):</b> los mockups son HTML estático autocontenido — en la app real (GUI-1..6, spec R4): catálogo SQLite (GAL-1, T16c), etiquetas automáticas top-k calibrado (ETQ-1..4, T05b), álbumes con borrado que nunca borra fotos (ALB-1..3), papelera 30 días (DEC-5), toggle de tema persistido (D-3), miniaturas cacheadas (GAL-3/NFR-1) y trabajo en hilos con UI nunca congelada (GUI-2). La opción G (3D) se implementaría con rendering de miniaturas en canvas/QPainter con transforms; la H con viewport horizontal virtualizado. Si eliges una "loca" como principal, puedo combinarla: p. ej. <b>H como vista por defecto + D/E como vista de cuadrícula</b> (vista conmutable).<br>
+  Lote 1 (A Claro Luminoso · B Oscuro Premium · C Vidro Espacial): <code>docs/mockups-ui.html</code> · Spec: <code>specs/001-core/spec.md</code> (R4) · Decisiones D-1/D-2/D-3 resueltas ✅
+</div>
+
+<script>
+// ---------- datos placeholder ----------
+const T=(g,e,vid)=>({g,e,vid});
+const DEC=[T('tg1','🏖️'),T('tg2','⛰️'),T('tg13','🐕'),T('tg3','🍕',1),T('tg8','🌊'),T('tg14','🌆'),T('tg4','👨‍👩‍👧'),T('tg20','🎆'),T('tg9','🌴'),T('tg6','📸'),T('tg15','💃',1),T('tg19','🏔️')];
+const NOV=[T('tg5','🎂'),T('tg17','🏖️'),T('tg10','🌅'),T('tg12','🐈'),T('tg16','☕'),T('tg21','🎈',1),T('tg7','💐'),T('tg11','🌌'),T('tg18','🥐')];
+const OCT=[T('tg2','🍂'),T('tg9','⛺'),T('tg14','🌒'),T('tg1','🎃'),T('tg13','🦮'),T('tg6','🍁')];
+const AR=['1/1','3/4','4/3','2/3','1/1','4/5','3/2','1/1','5/7','4/3','1/1','3/4','16/10','1/1','4/5','3/2','1/1','2/3','4/3','1/1'];
+const ALBS=[['Playa 2026',48,'tg1','🏖️'],['Familia',212,'tg4','👨‍👩‍👧'],['Mascotas',96,'tg13','🐕'],['Comida',57,'tg3','🍕'],['Viajes',143,'tg7','✈️'],['Capturas',31,'tg6','📸']];
+const TAGS=[['#playa',48],['#verano',35],['#familia',212],['#mascotas',96],['#comida',57],['#atardecer',29],['#viaje',143],['#fiesta',18],['#naturaleza',61]];
+const GRPS=[
+  ['3 casi-idénticos','ahorro 41 MB','IMG_4821 · 12 dic',[T('tg1','🏖️'),T('tg1','🏖️'),T('tg2','🏖️')],'best',0],
+  ['2 casi-idénticos','ahorro 18 MB','Captura · 3 dic',[T('tg6','📸'),T('tg6','📸')],'best',0],
+  ['2 casi-idénticos','⚠ 2 personas distintas — revisa antes de borrar','IMG_2210 · 28 nov',[T('tg4','👨‍👩‍👧'),T('tg10','👩‍👧')],'',1]
+];
+const SIDEBAR=[['Biblioteca','🖼','1.284','lib'],['Favoritas','⭐','96','lib'],['Personas','👤','12','lib'],['Categorías','🏷','18','lib'],['Etiquetas','#','42','alb'],['Álbumes','📚','6','alb'],['Vídeos','🎬','172','lib'],
+['— Herramientas','','',''],['Duplicados','🧹','8','dup'],['Revisión','🔍','23','lib'],['Papelera','🗑','—','dup']];
+
+const tileHTML=(t,cls='')=>`<div class="tile g ${t.g} ${cls}" ${t.ar?`style="aspect-ratio:${t.ar}"`:''}><div class="em">${t.e}</div>${t.vid?'<div class="vid">▶ 0:24</div>':''}<div class="chk">✓</div><div class="ov">IMG_4821.jpg</div></div>`;
+
+// ---------- constructores de pantalla ----------
+function libStd(opt){
+  const masonry = opt==='e';
+  const tiles = arr => arr.map((t,i)=>tileHTML({...t,ar:masonry?AR[i%AR.length]:''})).join('');
+  const gridCls = masonry?'grid grid-m':'';
+  return `<div class="content"><div class="screen on" data-sc="lib">
+    <div class="chead"><h2>Biblioteca</h2><span class="sub">1.284 elementos · 3 personas · 18 categorías</span></div>
+    <div class="chips"><span class="chip on">Todo</span><span class="chip">Fotos</span><span class="chip">Vídeos</span><span class="chip">Favoritas</span><span class="chip">Recientes</span><span class="chip">🏷 Etiquetas…</span><span class="chip">📚 Álbumes…</span></div>
+    <div class="month">Diciembre 2026</div><div class="${gridCls}">${tiles(DEC)}</div>
+    <div class="month">Noviembre 2026</div><div class="${gridCls}">${tiles(NOV)}</div>
+    <div class="month">Octubre 2026</div><div class="${gridCls}">${tiles(OCT)}</div>
+  </div>${dupHTML()}${albHTML()}</div>`;
+}
+function libCinema(){
+  return `<div class="content"><div class="screen on" data-sc="lib"><div class="cinema">
+    <div class="stage"><div class="big g tg1"><div class="em">🏖️</div></div></div>
+    <div class="cinfo"><span class="t">IMG_4821.jpg</span><span>12 dic 2026 · 18:42</span><span>4032×3024 · 3,2 MB</span><span class="tag">#playa</span><span class="tag">#verano</span><span class="tag">#atardecer</span>
+      <span class="acts"><span>⭐</span><span>📚</span><span>🧹</span><span>🗑</span></span></div>
+    <div class="strip">${DEC.map((t,i)=>tileHTML(t,i===0?'on':'')).join('')}${NOV.map(t=>tileHTML(t)).join('')}</div>
+  </div></div>${dupHTML()}${albHTML()}</div>`;
+}
+function lib3D(){
+  const pos=[[4,8,-60,6,-3],[26,22,40,-4,2],[50,6,120,3,-4],[72,26,-30,5,3],[12,52,90,-5,4],[38,60,-80,4,-2],[62,55,30,-3,5],[84,58,-50,6,-3],[24,84,60,-6,2],[55,88,-20,3,-5],[78,86,80,-4,3],[44,34,160,2,-2]];
+  const cards=pos.map((p,i)=>{const t=[...DEC,...NOV][i%21];
+    return `<div class="card g ${t.g}" style="left:${p[0]}%;top:${p[1]}%;transform:translateZ(${p[2]}px) rotateY(${p[3]}deg) rotateX(${p[4]}deg);animation-delay:${(i%5)*-1.3}s"><div class="em">${t.e}</div></div>`}).join('');
+  return `<div class="content"><div class="screen on" data-sc="lib">
+    <div class="scene3d"><div class="world" id="w3d">${cards}</div><div class="hint">🖱 mueve el ratón — hover acerca la foto · 1.284 en el muro</div></div>
+  </div>${dupHTML()}${albHTML()}</div>`;
+}
+function libRiver(){
+  const lane=(lbl,arr)=>`<div class="lane"><div class="lbl">${lbl}</div><div class="track">${arr.map(t=>tileHTML(t)).join('')}</div></div>`;
+  return `<div class="content"><div class="screen on" data-sc="lib">
+    <div class="chead"><h2>Río temporal</h2><span class="sub">1.284 elementos · scroll lateral para viajar</span></div>
+    <div class="ruler"><span>2024</span><span>2025</span><span>2026 ▾</span></div>
+    <div class="river">${lane('Diciembre 2026',DEC)}${lane('Noviembre 2026',NOV)}${lane('Octubre 2026',OCT)}${lane('Septiembre 2026',DEC.slice(0,6))}</div>
+  </div>${dupHTML()}${albHTML()}</div>`;
+}
+function dupHTML(){
+  const grps=GRPS.map(([title,meta,sub,ts,kind,sel])=>`<div class="grp">
+    <div class="gh"><b>${title}</b> · ${meta}<span>${sub}</span>${kind==='warn'?'':''}</div>
+    <div class="row">${ts.map((t,i)=>tileHTML({...t,ar:''},(sel&&i===sel)?'sel':'')+(kind==='best'&&i===0?`<div class="best">★ Mejor</div>`:'')).join('')}
+      <div style="flex:1;display:flex;flex-direction:column;gap:6px;justify-content:center;font-size:11.5px;color:var(--muted)">
+        <span>✓ Mejor copia: mayor resolución + nitidez (DEC-3)</span>
+        <span>Borrar grupo → papelera 30 días · deshacer disponible</span>
+        <span style="color:var(--accent);font-weight:700;cursor:pointer">Conservar solo la mejor →</span>
+      </div></div>
+    ${kind==='warn'?'<div class="gh" style="color:#b35c00">⚠ 2 personas distintas — revisa antes de borrar</div>':''}
+  </div>`).join('');
+  return `<div class="screen" data-sc="dup">
+    <div class="chead"><h2>Duplicados</h2><span class="sub">8 grupos · 19 archivos · ~120 MB recuperables</span></div>
+    <div class="banner"><span class="dot"></span>Detección: phash (prefiltro) + embeddings (confirmación) — DEC-2 R2. Nada se borra hasta tu acción.</div>
+    ${grps}
+    <div class="selbar"><span><b>9 seleccionados</b> en 3 grupos</span><button class="btn ghost">Deshacer selección</button><button class="btn">🗑 Mover a papelera (30 días)</button></div>
+  </div>`;
+}
+function albHTML(){
+  const albs=ALBS.map(([n,c,g,e])=>`<div class="alb ${g}"><div class="cover g ${g}"><div class="em">${e}</div></div><div class="nm">${n}</div><div class="ct">${c} elementos</div></div>`).join('');
+  const tags=TAGS.map(([t,c])=>`<span class="t">${t} <b style="opacity:.55">${c}</b></span>`).join('')+'<span class="t new">＋ Nueva etiqueta…</span>';
+  return `<div class="screen" data-sc="alb">
+    <div class="chead"><h2>Álbumes y etiquetas</h2><span class="sub">6 álbumes · 42 etiquetas · borrar álbum nunca borra fotos</span></div>
+    <div class="sect">📚 Álbumes personalizados</div><div class="albs">${albs}
+      <div class="alb"><div class="cover" style="background:var(--chip);border:2px dashed var(--hair)"><div class="em" style="opacity:.5">＋</div></div><div class="nm" style="color:var(--muted)">Nuevo álbum</div><div class="ct">ALB-1</div></div></div>
+    <div class="sect">🏷 Etiquetas (automáticas + manuales)</div><div class="tagcloud">${tags}</div>
+    <div class="banner" style="margin-top:16px"><span class="dot"></span>Las etiquetas automáticas llegan con confianza calibrada (ETQ-1); las manuales nunca se sobrescriben (ETQ-2).</div>
+  </div>`;
+}
+
+// ---------- montar ventanas ----------
+const shell=(opt)=>{
+  const lib = opt==='f'?libCinema():opt==='g'?lib3D():opt==='h'?libRiver():libStd(opt);
+  return `<div class="titlebar"><div class="appglyph">◫</div><div class="apptitle">Galería VisionAI</div>
+    <div class="seg"><button class="on" data-go="lib">Biblioteca</button><button data-go="dup">Duplicados</button><button data-go="alb">Álbumes</button></div>
+    <div class="wctl"><span>─</span><span>▢</span><span class="x">✕</span></div></div>
+  <div class="body"><div class="sidebar">
+    ${SIDEBAR.map(([lb,ic,cnt,go])=>lb.startsWith('—')?`<div class="sb-sec">${lb.replace('— ','')}</div>`:`<div class="sb-item ${lb==='Biblioteca'?'active':''}" data-go="${go}"><span class="ic">${ic}</span><span class="lb">${lb}</span>${cnt?`<span class="cnt">${cnt}</span>`:''}</div>`).join('')}
+    <div class="sb-foot">🔒 100% local · nada sale de tu PC</div>
+  </div>${lib}</div>`;
+};
+
+document.querySelectorAll('.window').forEach(w=>{
+  const opt=[...w.classList].find(c=>c.startsWith('opt-'))?.slice(4);
+  w.innerHTML=shell(opt);
+  // switch de pantallas (seg + sidebar)
+  const show=sc=>{
+    w.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.dataset.sc===sc));
+    w.querySelectorAll('.seg button').forEach(b=>b.classList.toggle('on',b.dataset.go===sc));
+    w.querySelectorAll('.sb-item').forEach(b=>b.classList.toggle('active',b.dataset.go===sc));
+  };
+  w.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.go)));
+  // selección de tiles en duplicados
+  w.querySelectorAll('.screen[data-sc="dup"] .tile').forEach(t=>t.addEventListener('click',()=>t.classList.toggle('sel')));
+  // parallax 3D
+  if(opt==='g'){
+    const scene=w.querySelector('.scene3d'),world=w.querySelector('#w3d');
+    if(scene&&world)scene.addEventListener('mousemove',e=>{
+      const r=scene.getBoundingClientRect(),x=(e.clientX-r.left)/r.width-.5,y=(e.clientY-r.top)/r.height-.5;
+      world.style.transform=`rotateY(${x*7}deg) rotateX(${-y*5}deg)`;
+    });
+    if(scene)scene.addEventListener('mouseleave',()=>{if(world)world.style.transform=''});
+  }
+});
+
+// ---------- tabs de opción ----------
+document.querySelectorAll('#optTabs button').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('#optTabs button').forEach(x=>x.classList.toggle('on',x===b));
+  document.body.dataset.opt=b.dataset.o;
+  document.querySelectorAll('.slot').forEach(s=>s.classList.toggle('on',s.dataset.s===b.dataset.o));
+  document.querySelectorAll('.desc').forEach(d=>d.classList.toggle('on',d.dataset.d===b.dataset.o));
+}));
+// ---------- toggle tema (D-3) ----------
+document.querySelectorAll('#themeToggle button').forEach(b=>b.addEventListener('click',()=>{
+  document.body.dataset.theme=b.dataset.t;
+  document.querySelectorAll('#themeToggle button').forEach(x=>x.classList.toggle('on',x===b));
+}));
+</script>
+</body>
+</html>

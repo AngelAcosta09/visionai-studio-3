@@ -76,13 +76,15 @@ visionai_v3/
   routing de confianza calibrada. Done: A3 y A4 medidos sobre sets inyectados
   (incl. archivo corrupto → `revision/`, no aborta) + commit.
 - **F4 Pipeline + CLI**: `organize` completo con **manifest.json** (ORG-5,
-  resume por hash), informe, cola de revisión, `--json`. Done: A1, A6 y A8
+  resume por hash), informe, cola de revisión, `--json`, catálogo SQLite con etiquetas/álbumes
+(T16c). Done: A1, A6, A8, A11 y A12
   verdes + commit. **El contrato de eventos core→GUI se congela al final de
   esta fase** (prerequisito de F7 sin rehacer el core).
 - **F5 Endurecimiento**: E2E reproducible + fixtures (rutas con acentos).
   Done: A5 verde + commit.
-- **F6 Exploración de diseño**: 3–4 mockups HTML de la GUI (visibles en el
-  preview), el usuario elige; la elección se registra como DD-8. **Paralelizable
+- **F6 Exploración de diseño**: mockups HTML de la GUI (lote 1: A–C en
+  `docs/mockups-ui.html`; lote 2: D–H con toggle claro/oscuro en
+  `docs/mockups-ui-2.html`), el usuario elige; la elección se registra como DD-8. **Paralelizable
   con F1–F5** (los mockups no dependen de los engines); el gate sigue siendo
   previo a F7. Done: aprobación explícita del usuario. Cero código de GUI antes.
 - **F7 GUI**: capa fina sobre la API del core (contrato congelado en F4).

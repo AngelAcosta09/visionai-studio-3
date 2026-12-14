@@ -8,6 +8,7 @@
 
 ## F1 — Clasificación
 - [ ] T05 `engines/classify.py`: SigLIP 2, embeddings + cero-shot con etiquetas libres + **confianza calibrada o por margen** (CLS-1, CLS-3, DD-9); descarga única de pesos con checksum (E1)
+- [ ] T05b Derivación de **etiquetas automáticas** (top-k calibrado, vocabulario configurable; imágenes y vídeos) (ETQ-1, ETQ-4)
 - [ ] T06 Set de benchmark fijo ≥50 imágenes con casos duros, etiquetadas a mano con el usuario + script de medición v2 (offline, caché HF) vs v3 con img/s (A2, NFR-3)
 - [ ] T07 Tests del motor de clasificación con fixtures sintéticos, **incl. rutas con acentos/ñ** (F1, NFR-2)
 
@@ -26,8 +27,9 @@
 ## F4 — Pipeline y CLI
 - [ ] T16 `core/organize.py`: escanear → clasificar → rostros → decisiones → copiar (ORG-1..3, DEC-5)
 - [ ] T16b `manifest.json` por corrida + resume por hash (ORG-5, DD-10)
+- [ ] T16c Catálogo SQLite: índice de archivos, etiquetas auto + manuales, álbumes, favoritos, papelera (GAL-1, ETQ-2, ALB-1..3)
 - [ ] T17 `core/report.py`: informe final + cola de revisión, alimentado por el manifest (ORG-4, DEC-4)
-- [ ] T18 `cli.py` completo con `--json` estable y esquema documentado (CLI-1, CLI-2, A6)
+- [ ] T18 `cli.py` completo con `--json` estable y esquema documentado, incl. comandos de etiquetas y álbumes (`tag-add`, `album-create`, ...) (CLI-1, CLI-2, A6, ETQ, ALB)
 - [ ] T19 Verificación de no-modificación de originales por hashes, incl. rutas con acentos (A1, NFR-2)
 - [ ] T19b Congelar contrato de eventos core→GUI (prerequisito F7) (F4)
 
@@ -38,7 +40,7 @@
 - [ ] T21 Presentar 3–4 mockups HTML de la GUI al usuario; registrar la elección como DD-8 (GUI-1, DD-5)
 
 ## F7 — GUI
-- [ ] T22 GUI fina sobre la API del core (contrato de F4): hilos, cancelación, español (GUI-2, GUI-3)
+- [ ] T22 GUI fina sobre la API del core (contrato de F4): hilos, cancelación, español, **toggle claro/oscuro persistido**, vistas de álbumes y etiquetas (GUI-2, GUI-3, GUI-4, D-3)
 - [ ] T23 E2E de GUI adaptado (A7)
 
 ## F8 — Lanzador y docs

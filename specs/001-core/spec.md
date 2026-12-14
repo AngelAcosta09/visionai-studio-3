@@ -1,21 +1,23 @@
 # Spec 001 — Núcleo VisionAI Studio 3
 
-Estado: **borrador R3 para revisión del usuario** (gate humano antes de construir).
-Fecha: 2026-12-13. Revisión **R3**: pivote de producto — app de **galería** para
-ver toda la biblioteca, organizar por categorías **y** personas, **gestión de
-duplicados con borrado** (individual y masivo) y UI moderna estilo Apple.
-Revisión **R2**: análisis de diseño con evidencia de sondas (`plan.md`, apéndice).
-Se rige por `memory/constitution.md` (enmienda E1 vigente; **E2 propuesta,
-pendiente de decisión D-2**).
+Estado: **borrador R4 para revisión del usuario** (gate humano antes de construir).
+Fecha: 2026-12-13. Revisión **R4**: etiquetas automáticas (ETQ) + álbumes
+personalizados (ALB); D-1, D-2 y D-3 **resueltas** (ver "Decisiones resueltas");
+toggle claro/oscuro obligatorio en todos los diseños; lote 2 de mockups con
+opción Fluent nativa de Windows. Revisión **R3**: pivote a galería con borrado
+reversible. Revisión **R2**: análisis de diseño con evidencia de sondas.
+Se rige por `memory/constitution.md` (enmiendas E1 y E2 vigentes).
 
 ## Producto
 
 App de **galería local** (Windows, GPU NVIDIA) para ver y gobernar toda la
 biblioteca de fotos y vídeos del usuario: indexa sus carpetas en un catálogo,
-organiza por **categorías y personas** (clasificación con IA), detecta
-**duplicados casi-idénticos** y permite borrarlos —individual o masivamente—
-siempre de forma **reversible** (papelera). UI moderna estilo Apple. Los
-originales nunca se tocan sin acción explícita del usuario (ver D-2).
+organiza por **categorías, personas, etiquetas automáticas y álbumes
+personalizados** (clasificación con IA), detecta **duplicados casi-idénticos**
+y permite borrarlos —individual o masivamente— siempre de forma **reversible**
+(papelera de la app, 30 días). UI moderna estilo Apple con **toggle claro/oscuro**,
+adaptada a Windows (opción Fluent nativa en evaluación, mockups lote 2). Los
+originales nunca se tocan sin acción explícita del usuario.
 
 ## Actor
 
@@ -34,7 +36,7 @@ en varias carpetas.
 
 ### GAL — Galería (R3)
 - GAL-1. Catálogo local (índice SQLite) de fotos/vídeos de N carpetas del usuario: escaneo inicial y rescan bajo demanda. Los archivos permanecen en su sitio; la organización es por etiquetas (ver D-1).
-- GAL-2. Navegación en cuadrícula agrupada por fecha, con filtros por categoría, persona, duplicados y favoritos, y búsqueda.
+- GAL-2 (R4). Navegación en cuadrícula agrupada por fecha, con filtros por categoría, persona, **etiqueta**, **álbum**, duplicados y favoritos; búsqueda por texto y por etiqueta.
 - GAL-3. Miniaturas generadas y cacheadas (rápidas con ≥10.000 archivos, NFR-1); vídeos con badge de duración y reproductor en la vista de detalle.
 - GAL-4. Vista de detalle: metadatos (fecha, tamaño, ruta), sugerencias de la IA (categorías con confianza calibrada, caras), fotos similares y acciones (favorita, papelera).
 - GAL-5. Vista de duplicados: grupos de casi-idénticos con el mejor marcado por calidad, selección individual o del grupo, y borrado → papelera (DEC-5, D-2); acción por grupo "conservar solo la mejor".
@@ -43,6 +45,17 @@ en varias carpetas.
 - CLS-1. Clasificación cero-shot de imágenes con etiquetas personalizadas en lenguaje natural (modelo SigLIP 2, ver DD-1 del plan).
 - CLS-2. Clasificación de vídeos por muestreo de fotogramas + agregación (top global + línea de tiempo por fragmentos). Muestreo uniforme configurable; el muestreo consciente de escenas es fuera de alcance 001.
 - CLS-3 (R2, modificado). Toda clasificación devuelve confianza [0,1] **calibrada o basada en margen** (top1 − top2). Prohibido el softmax crudo con temperatura arbitraria: el v2 usaba escala 100.0 sin calibrar (`clip_classifier.py:91`), lo que invalida cualquier umbral absoluto. El umbral de ambigüedad de DEC-1 se mide en el benchmark (A2), no se elige a ojo.
+
+### ETQ — Etiquetas automáticas (R4)
+- ETQ-1. Cada foto y vídeo recibe **etiquetas automáticas** al indexarse: top-k del clasificador con confianza calibrada ≥ umbral (CLS-3); vocabulario base configurable + términos del usuario.
+- ETQ-2. Etiquetas **manuales**: el usuario añade/quita etiquetas desde GUI/CLI; las manuales **nunca se sobrescriben** en rescans (solo se recalculan las automáticas).
+- ETQ-3. Etiquetas (auto y manuales) persisten en el catálogo SQLite y son filtrables (GAL-2) y buscables.
+- ETQ-4. En vídeos, las etiquetas se agregan desde los fotogramas muestreados (CLS-2) con el mismo criterio de confianza calibrada.
+
+### ALB — Álbumes personalizados (R4)
+- ALB-1. El usuario crea, renombra y borra **álbumes personalizados**. Borrar un álbum NUNCA borra las fotos (solo disuelve la colección) — verificable por hashes.
+- ALB-2. Añadir/quitar fotos y vídeos a álbumes por selección múltiple o arrastrar; un archivo puede estar en N álbumes.
+- ALB-3. Portada del álbum: la foto de mayor puntuación de calidad (DEC-3) salvo elección manual del usuario.
 
 ### FAC — Rostros
 - FAC-1. Detección + embeddings faciales con InsightFace `buffalo_l` (DD-2; pesos reutilizados del archivo v2).
@@ -58,15 +71,16 @@ en varias carpetas.
 - DEC-5 (R3, ver D-2). Las exclusiones y los borrados de duplicados son **siempre reversibles**: los archivos van a la **papelera de la app** (carpeta aislada con retención configurable, default 30 días) o a la papelera de Windows; el vaciado definitivo exige una confirmación explícita adicional. Nunca se borra sin acción del usuario.
 
 ### CLI
-- CLI-1. Toda funcionalidad accesible por CLI: `organize`, `classify`, `classify-video`, `review`, `register-face`, `recognize`, `faces-list`, `report`.
+- CLI-1 (R4). Toda funcionalidad accesible por CLI: `organize`, `classify`, `classify-video`, `review`, `register-face`, `recognize`, `faces-list`, `report`, `tag-add`, `tag-list`, `album-create`, `album-add`, `album-list`.
 - CLI-2. Salida `--json` estable y parseable en todos los comandos; utilizables sin interacción (scripts).
 
 ### GUI
 - GUI-1. Ninguna GUI se implementa sin aprobación previa de diseño: varias propuestas (mockups) → elección explícita del usuario (constitución #4).
 - GUI-2. La interfaz nunca se congela (trabajo en hilos/procesos) y es cancelable.
 - GUI-3. UI 100% en español.
-- GUI-4 (R3). Lenguaje de diseño **estilo Apple**: tipografía del sistema, esquinas continuas, hairlines sutiles, barra lateral translúcida (vibrancy), acento azul (#007AFF), cuadrícula densa con hover y movimiento sutil. Tema claro por defecto; oscuro opcional (D-3).
+- GUI-4 (R4). Lenguaje de diseño **estilo Apple** (tipografía del sistema, esquinas continuas, hairlines, barra lateral translúcida, cuadrícula densa con hover), **adaptado a Windows** — referencia nativa Fluent/Mica incluida en el lote 2 de mockups. **Tema claro Y oscuro con toggle persistido** en todos los diseños (D-3 resuelta).
 - GUI-5 (R3). Todo borrado muestra su alcance antes de ejecutarse ("N archivos → papelera, recuperable 30 días") y es deshacible desde la papelera.
+- GUI-6 (R4). Gestión completa de álbumes y etiquetas en GUI: crear/renombrar/borrar álbumes, añadir/quitar fotos, crear/borrar etiquetas manuales; borrar un álbum nunca borra fotos (ALB-1).
 
 ## Requisitos no funcionales (R2)
 
@@ -96,9 +110,12 @@ en varias carpetas.
 - A8 (R2, nuevo). El `manifest.json` de una corrida existe, parsea como JSON válido y cubre el 100% de los archivos procesados; re-correr la misma entrada sin cambios no reprocesa archivos (skip por hash).
 - A9 (R3). El catálogo indexa ≥1.000 archivos de prueba en <60 s; los filtros por categoría/persona/duplicado devuelven conteos correctos y verificables sobre el set de prueba.
 - A10 (R3). Borrado de duplicados individual y masivo: los archivos salen del catálogo y quedan en la papelera; los originales fuera de la papelera quedan intactos (hashes); "restaurar" los devuelve al catálogo.
+- A11 (R4). Sobre el benchmark A2, la etiqueta verdadera del usuario aparece en el **top-3 de etiquetas automáticas ≥ 80%** de las imágenes (se mide y registra; el umbral se ajusta con datos, no a ojo).
+- A12 (R4). Álbumes: crear/renombrar/borrar y añadir/quitar fotos persiste tras reiniciar la app; borrar un álbum deja las fotos intactas (hashes idénticos antes/después).
 
-## Decisiones abiertas (R3) — bloquean F0 y el plan de UI
+## Decisiones resueltas (R4, 13 dic 2026 — usuario)
 
-- **D-1. Organización virtual vs física.** ¿Etiquetas en el catálogo con los archivos en su sitio (estilo Apple Photos), movimiento/copia a carpetas por categoría y persona (estilo v2), o ambas? *Propuesta: ambas — virtual por defecto + exportación física opcional (ORG-2).*
-- **D-2. Semántica de borrado.** *Propuesta: papelera de la app con retención de 30 días + vaciado con confirmación explícita (requiere enmienda E2 a la constitución #3, con esta misma justificación).* Alternativa: papelera de Windows (estándar, menos control de retención).
-- **D-3. Tema.** ¿Claro (Apple Photos), oscuro (más premium), o ambos con toggle?
+- **D-1 ✅ Virtual + física.** Aceptada la propuesta: organización **virtual** por defecto (catálogo; archivos en su sitio) + **exportación física opcional** a `salida/` (ORG-2).
+- **D-2 ✅ Papelera de la app.** "Lo de la papelera está bien": retención **30 días** + vaciado con confirmación explícita. Enmienda **E2** aplicada a la constitución #3.
+- **D-3 ✅ Tema claro Y oscuro con toggle** persistido (requerimiento explícito del usuario en todos los diseños).
+- **Pendiente (DD-8):** elección del diseño de GUI entre mockups — lote 1 (A Claro Luminoso, B Oscuro Premium, C Vidro Espacial) y lote 2 (D Fluent Windows, E Masonry, F Cinema, G Muro 3D, H Río temporal), todos con toggle.
