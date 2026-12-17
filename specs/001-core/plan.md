@@ -1,6 +1,6 @@
-# Plan 001 — Núcleo VisionAI Studio 3 (R5)
+# Plan 001 — Núcleo VisionAI Studio 3 (R6)
 
-Spec: `spec.md` (R7). Constitución: `memory/constitution.md` (enmienda E1).
+Spec: `spec.md` (R8). Constitución: `memory/constitution.md` (enmienda E1).
 R2 = enmiendas del análisis de diseño del 2026-12-13 (apéndice de evidencias al final).
 R3 = 17 dic 2026: avance de F6 (lotes 4 y 5 de mockups), retiro de la estética
 japonesa (DD-11) y referencias góticas curadas.
@@ -8,6 +8,9 @@ R4 = 17 dic 2026: DD-12 — retirado el tema Gótico del mockup 5 (rechazado por
 usuario) y eliminado `docs/referencias-gotico.md`; entran 6 estéticas nuevas.
 R5 = 17 dic 2026: DD-13 — retiradas Liquid Glass, Flora, Gothic Art y Survival;
 entra **Horror Neo** (fusión «Horror/Gothic Dark» de designmd.app × Neumorphism).
+R6 = 17 dic 2026: DD-8/DD-14 — el usuario elige **Aurora** como diseño primario y
+las demás estéticas del lote 5 entran como **temas adicionales con modo dual**
+(spec GUI-7). F6 cerrada; gate de F7 despejado.
 
 ## Stack
 
@@ -101,7 +104,9 @@ visionai_v3/
   scrollbars teñidas por tema y borrado masivo de duplicados con confirmación),
   el usuario elige; la elección se registra como DD-8. **Paralelizable
   con F1–F5** (los mockups no dependen de los engines); el gate sigue siendo
-  previo a F7. Done: aprobación explícita del usuario. Cero código de GUI antes.
+  previo a F7. Done (R6): **aprobación explícita del usuario — DD-8/DD-14:
+  Aurora como diseño primario + Vaporwave, Neumorphism y Horror Neo como temas
+  adicionales con modo dual**. Cero código de GUI antes de este gate.
 - **F7 GUI**: capa fina sobre la API del core (contrato congelado en F4).
   Done: A7 verde + commit.
 - **F8 Lanzador y docs**: `.bat`, `README_es.md` (incl. nota de licencia: los
@@ -167,6 +172,16 @@ visionai_v3/
   blackletter Pirata One en títulos (Google Fonts solo en mockup; en la app real
   empaquetada — constitución #5). QA visual aprobado (relieve percibido, AA del
   secundario medido, modal sin ambigüedad).
+- **DD-14 (F6, R8):** DD-8 resuelta por el usuario (17 dic 2026): **Aurora**
+  (pista «Nuvora» + chrome Windows 11 del lote 5) como diseño primario de la GUI,
+  y **Vaporwave, Neumorphism y Horror Neo no se descartan: se integran como temas
+  adicionales** del selector (spec GUI-7). Consecuencia sobre D-3: las 4 estéticas
+  pasan a **modo dual** — variante clara de Vaporwave («neón de día», acentos
+  oscurecidos con AA medido), variante oscura de Neumorphism (base grafito #26292F;
+  la referencia prohíbe fondo oscuro — excepción documentada), variante clara de
+  Horror Neo («horror de hueso» #E4DCD2, rojo #A31220 con AA medido; designmd
+  marca ✗ claro — excepción documentada); Aurora ya era dual. Evidencia: mockup 5
+  con las 4 variantes implementadas y contrastes AA medidos.
 
 ## Apéndice — Evidencia de sondas (2026-12-13)
 

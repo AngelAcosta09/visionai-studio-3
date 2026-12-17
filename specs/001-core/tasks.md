@@ -37,7 +37,7 @@
 - [ ] T20 Test E2E reproducible: lote → informe → revisión → manifest (A5, A8)
 
 ## F6 — Diseño (gate humano; paralelizable con F1–F5)
-- [ ] T21 Presentar 3–4 mockups HTML de la GUI al usuario; registrar la elección como DD-8 (GUI-1, DD-5)
+- [x] T21 Presentar 3–4 mockups HTML de la GUI al usuario; registrar la elección como DD-8 (GUI-1, DD-5)
   - Avance 17 dic (plan R5): lotes 4 y 5 presentados (`mockups-ui-4.html` y
     `mockups-ui-5.html`); retiros por petición del usuario: japonesa (DD-11),
     Gótico (DD-12, `docs/referencias-gotico.md` eliminado) y Liquid Glass/Flora/
@@ -46,10 +46,12 @@
     Vaporwave, Neumorphism, Horror Neo), verificado en navegador: 4/4 temas
     cambian, 45 imágenes 0 rotas, JS `node --check` OK, toggles de modo único
     correctos, guard de localStorage con temas retirados → Aurora, QA visual
-    aprobado (relieve y AA medidos). Falta: elección DD-8 del usuario.
+    aprobado (relieve y AA medidos). **Cerrado (R8):** DD-8 = **Aurora** (primario)
+    + Vaporwave/Neumorphism/Horror Neo como temas adicionales con modo dual (DD-14).
 
 ## F7 — GUI
 - [ ] T22 GUI fina sobre la API del core (contrato de F4): hilos, cancelación, español, **toggle claro/oscuro persistido**, vistas de álbumes y etiquetas (GUI-2, GUI-3, GUI-4, D-3)
+- [ ] T22b **Selector de temas** (GUI-7, DD-14): Aurora por defecto + Vaporwave, Neumorphism y Horror Neo como temas adicionales; modo dual por tema; persistencia de tema y modo
 - [ ] T23 E2E de GUI adaptado (A7)
 
 ## F8 — Lanzador y docs

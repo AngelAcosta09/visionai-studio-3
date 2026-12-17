@@ -1,7 +1,10 @@
 # Spec 001 — Núcleo VisionAI Studio 3
 
-Estado: **borrador R7 para revisión del usuario** (gate humano antes de construir).
-Fecha: 2026-12-17. Revisión **R7**: el usuario retiró Liquid Glass, Flora,
+Estado: **borrador R8 para revisión del usuario** (gate humano antes de construir).
+Fecha: 2026-12-17. Revisión **R8**: DD-8 resuelta — el usuario elige **Aurora** como diseño
+primario de la GUI y exige que Vaporwave, Neumorphism y Horror Neo **no se descarten:
+se integran como temas adicionales** con modo dual en las 4 estéticas (DD-14 del plan;
+GUI-7). Revisión **R7**: el usuario retiró Liquid Glass, Flora,
 Gothic Art y Survival (DD-13) y pidió una fusión de «Horror/Gothic Dark»
 (designmd.app) con Neumorphism → entra **Horror Neo** (base monocroma #1A0000,
 relieve dual, blackletter Pirata One, rojo sangre solo en impacto; solo oscuro).
@@ -88,9 +91,10 @@ en varias carpetas.
 - GUI-1. Ninguna GUI se implementa sin aprobación previa de diseño: varias propuestas (mockups) → elección explícita del usuario (constitución #4).
 - GUI-2. La interfaz nunca se congela (trabajo en hilos/procesos) y es cancelable.
 - GUI-3. UI 100% en español.
-- GUI-4 (R4). Lenguaje de diseño **estilo Apple** (tipografía del sistema, esquinas continuas, hairlines, barra lateral translúcida, cuadrícula densa con hover), **adaptado a Windows** — referencia nativa Fluent/Mica incluida en el lote 2 de mockups. **Tema claro Y oscuro con toggle persistido** en todos los diseños (D-3 resuelta). (R5: el lote 5 explora una pista alternativa —glassmorphism «Nuvora» con chrome Windows 11—. R7: esa pista tiene 4 estéticas (Aurora, Vaporwave, Neumorphism, Horror Neo); tres son de **modo único** según su referencia (Vaporwave y Horror Neo solo oscuro; Neumorphism solo claro) y desactivan el toggle — si DD-8 elige una de ellas, D-3 requiere reinterpretación: o se diseña su variante de modo contrario o esa piel se descarta.)
+- GUI-4 (R4). Lenguaje de diseño **estilo Apple** (tipografía del sistema, esquinas continuas, hairlines, barra lateral translúcida, cuadrícula densa con hover), **adaptado a Windows** — referencia nativa Fluent/Mica incluida en el lote 2 de mockups. **Tema claro Y oscuro con toggle persistido** en todos los diseños (D-3 resuelta). (R5: el lote 5 explora una pista alternativa —glassmorphism «Nuvora» con chrome Windows 11—. R7: esa pista tiene 4 estéticas (Aurora, Vaporwave, Neumorphism, Horror Neo). R8/DD-14: DD-8 resuelta — **Aurora** como diseño primario y las otras tres como **temas adicionales** (GUI-7); las 4 pasan a **modo dual** (variante clara y oscura de cada una, con contraste AA medido), así que D-3 se conserva en todos los temas.)
 - GUI-5 (R3). Todo borrado muestra su alcance antes de ejecutarse ("N archivos → papelera, recuperable 30 días") y es deshacible desde la papelera.
 - GUI-6 (R4). Gestión completa de álbumes y etiquetas en GUI: crear/renombrar/borrar álbumes, añadir/quitar fotos, crear/borrar etiquetas manuales; borrar un álbum nunca borra fotos (ALB-1).
+- GUI-7 (R8, DD-14). **Selector de temas**: **Aurora** (pista «Nuvora» + chrome Windows 11) como diseño primario y por defecto; **Vaporwave**, **Neumorphism** y **Horror Neo** como temas adicionales seleccionables; la elección persiste entre sesiones. Cada tema tiene **modo dual** (clara y oscura, con contraste AA medido): D-3 se cumple en los 4. Tematizar no cambia la lógica ni toca los archivos (constitución #3).
 
 ## Requisitos no funcionales (R2)
 
@@ -128,4 +132,4 @@ en varias carpetas.
 - **D-1 ✅ Virtual + física.** Aceptada la propuesta: organización **virtual** por defecto (catálogo; archivos en su sitio) + **exportación física opcional** a `salida/` (ORG-2).
 - **D-2 ✅ Papelera de la app.** "Lo de la papelera está bien": retención **30 días** + vaciado con confirmación explícita. Enmienda **E2** aplicada a la constitución #3.
 - **D-3 ✅ Tema claro Y oscuro con toggle** persistido (requerimiento explícito del usuario en todos los diseños).
-- **Pendiente (DD-8):** elección del diseño de GUI entre mockups — lote 1 (A Claro Luminoso, B Oscuro Premium, C Vidro Espacial), lote 2 (D Fluent Windows, E Masonry, F Cinema, G Muro 3D, H Río temporal), lote 3 (I Caballero ASCII, II Cyberpunk, III Vaporwave, IV Gótica, V Anime, ~~VI Japonesa~~ retirada — DD-11, VII Fantasía — tematizaciones con versión clara y obscura), lote 4 (7 temas en `docs/mockups-ui-4.html`) y lote 5 (`docs/mockups-ui-5.html`: base glassmorphism «Nuvora» con chrome Windows — R7: 4 estéticas, Aurora + Vaporwave + Neumorphism + Horror Neo; retirados antes la japonesa (DD-11), el «Gótico» (DD-12) y Liquid Glass/Flora/Gothic Art/Survival (DD-13); las de modo único desactivan el toggle), todos con toggle. Layout y tematización pueden elegirse por separado.
+- **DD-8 ✅ (R8, 17 dic 2026):** el usuario elige **Aurora** (lote 5, pista «Nuvora» + chrome Windows 11) como diseño primario de la GUI y pide que Vaporwave, Neumorphism y Horror Neo **no se descarten: se integran como temas adicionales** con modo dual (DD-14 del plan; GUI-7). Los lotes 1–4 quedan como archivo histórico; la referencia viva es `docs/mockups-ui-5.html` con las 4 estéticas en modo dual.
