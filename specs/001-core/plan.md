@@ -1,7 +1,9 @@
-# Plan 001 — Núcleo VisionAI Studio 3 (R2)
+# Plan 001 — Núcleo VisionAI Studio 3 (R3)
 
-Spec: `spec.md` (R2). Constitución: `memory/constitution.md` (enmienda E1).
+Spec: `spec.md` (R5). Constitución: `memory/constitution.md` (enmienda E1).
 R2 = enmiendas del análisis de diseño del 2026-12-13 (apéndice de evidencias al final).
+R3 = 17 dic 2026: avance de F6 (lotes 4 y 5 de mockups), retiro de la estética
+japonesa (DD-11) y referencias góticas curadas (`docs/referencias-gotico.md`).
 
 ## Stack
 
@@ -85,9 +87,13 @@ visionai_v3/
 - **F6 Exploración de diseño**: mockups HTML de la GUI (lote 1: A–C en
   `docs/mockups-ui.html`; lote 2: D–H layouts con toggle en
   `docs/mockups-ui-2.html`; lote 3: I–VII tematizaciones —caballero ASCII,
-  cyberpunk, vaporwave, gótica, anime, japonesa, fantasía— con versión clara y
-  obscura en `docs/mockups-ui-3.html`), el usuario elige; la elección se registra
-  como DD-8. **Paralelizable
+  cyberpunk, vaporwave, gótica, anime, japonesa (retirada, DD-11), fantasía— con
+  versión clara y obscura en `docs/mockups-ui-3.html`; lote 4: 7 temas en
+  `docs/mockups-ui-4.html`; lote 5: `docs/mockups-ui-5.html` — base
+  glassmorphism «Nuvora» con chrome Windows 11 (esquinas 12 px, caption
+  buttons), estéticas Aurora y Gótica, scrollbars teñidas por tema y borrado
+  masivo de duplicados con confirmación), el usuario elige; la elección se
+  registra como DD-8. **Paralelizable
   con F1–F5** (los mockups no dependen de los engines); el gate sigue siendo
   previo a F7. Done: aprobación explícita del usuario. Cero código de GUI antes.
 - **F7 GUI**: capa fina sobre la API del core (contrato congelado en F4).
@@ -128,6 +134,11 @@ visionai_v3/
   clase (auditoría, resume por hash, insumo de spec 002 "aprender de
   correcciones"). Evidencia: sin él, una corrida interrumpida a mitad de una
   colección grande se pierde entera y el informe ORG-4 no es verificable.
+- **DD-11 (F6, R5)**: retiro de la estética japonesa del alcance de diseño.
+  Evidencia: decisión explícita del usuario, 17 dic 2026 («quita la japonesa»).
+  Aplicado en mockup 5: fuera botón, CSS del tema, sello hanko 写真 y banda
+  seigaiha; el guard de `localStorage` ignora el valor obsoleto `'jp'` y cae a
+  Aurora. El lote 3 (tema VI) queda como archivo histórico, sin tocar.
 
 ## Apéndice — Evidencia de sondas (2026-12-13)
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>VisionAI 3 · Mockup 5 — Aurora · Gótico · Japonés (ref. Nuvora, base Windows)</title>
+<title>VisionAI 3 · Mockup 5 — Aurora · Gótico (ref. Nuvora, base Windows)</title>
 <style>
 /* ============ TOKENS BASE — AURORA (extraídos del mockup de referencia Nuvora) ============ */
 *{box-sizing:border-box;margin:0;padding:0}
@@ -109,60 +109,6 @@ body[data-th=gothic]:not(.light) .app::after{content:"";position:absolute;inset:
 body[data-th=gothic].light .app::after{content:"";position:absolute;inset:0;background:url(mockups-textures/paper_parchment.jpg) center/300px;opacity:.35;mix-blend-mode:multiply;pointer-events:none}
 body[data-th=gothic].light .win{outline:1px solid rgba(138,109,26,.8);outline-offset:6px}
 body[data-th=gothic].light .stage{box-shadow:inset 0 0 0 1px rgba(165,133,31,.3)}
-/* ============ TEMA JAPONÉS (guía parte 2 · VI — zōsho, libro con ma) ============ */
-body[data-th=jp]:not(.light){
-  --page:#10141F; --app-bg:#1E2536;
-  --mesh:radial-gradient(680px 480px at 14% 14%, rgba(59,74,107,.55) 0%, transparent 62%),
-         radial-gradient(580px 440px at 86% 10%, rgba(183,62,46,.20) 0%, transparent 58%),
-         radial-gradient(680px 500px at 74% 90%, rgba(46,59,87,.5) 0%, transparent 60%),
-         radial-gradient(520px 400px at 48% 40%, rgba(76,92,128,.3) 0%, transparent 62%);
-  --glass:rgba(28,34,50,.62); --glass-strong:rgba(32,39,57,.9); --glass-soft:rgba(28,34,50,.42);
-  --bd:rgba(201,162,39,.28); --bd-soft:rgba(233,228,212,.1); --inset:rgba(201,162,39,.1);
-  --tx:#E9E4D4; --mu:#A5A08C; --ic:#C9C2A8; --ph:#7E7A68;
-  --acc1:#8CA0C8; --acc2:#64779E; --link:#A8B8D8; --acc-ink:#141A28;
-  --pill1:rgba(140,160,200,.16); --pill2:rgba(140,160,200,.06);
-  --warmc:rgba(199,78,57,.14); --track:rgba(233,228,212,.13);
-  --sb:rgba(201,162,39,.26); --sb-hi:rgba(201,162,39,.44);
-  --green:#7FA65A; --badge:#C74E39; --danger:#C74E39;
-  --sh-win:0 24px 55px rgba(0,0,0,.55); --sh-card:0 2px 8px rgba(0,0,0,.3);
-  --sh-acc:0 3px 10px rgba(20,26,40,.5);
-}
-body[data-th=jp].light{
-  --page:#E5E1D5; --app-bg:#FAF6F0;
-  --mesh:radial-gradient(620px 440px at 14% 14%, rgba(59,74,107,.10) 0%, transparent 62%),
-         radial-gradient(540px 400px at 86% 10%, rgba(183,62,46,.06) 0%, transparent 58%),
-         radial-gradient(600px 460px at 74% 90%, rgba(110,120,100,.09) 0%, transparent 60%),
-         radial-gradient(500px 380px at 48% 40%, rgba(59,74,107,.07) 0%, transparent 62%);
-  --glass:rgba(255,253,247,.8); --glass-strong:rgba(255,253,248,.94); --glass-soft:rgba(255,253,247,.55);
-  --bd:rgba(43,42,58,.16); --bd-soft:rgba(43,42,58,.09); --inset:rgba(255,255,255,.5);
-  --tx:#2B2A33; --mu:#75705F; --ic:#3D4A63; --ph:#9A9484;
-  --acc1:#3B4A6B; --acc2:#2E3B57; --link:#3B4A6B; --acc-ink:#F7F4EA;
-  --pill1:rgba(59,74,107,.12); --pill2:rgba(59,74,107,.05);
-  --warmc:rgba(183,62,46,.08); --track:rgba(43,42,58,.11);
-  --sb:rgba(43,42,58,.25); --sb-hi:rgba(43,42,58,.42);
-  --green:#5A7A4F; --badge:#B73E2E; --danger:#B73E2E;
-  --sh-win:0 18px 44px rgba(43,42,58,.18), 0 6px 16px rgba(43,42,58,.1);
-  --sh-card:0 1px 3px rgba(43,42,58,.1);
-  --sh-acc:0 2px 8px rgba(59,74,107,.28);
-}
-body[data-th=jp]{font-family:Georgia,'Palatino Linotype','Times New Roman',serif}
-body[data-th=jp] .greet h1{letter-spacing:.05em}
-body[data-th=jp] .card h3,body[data-th=jp] .sec-head h2{letter-spacing:.04em}
-body[data-th=jp] .greet{margin:30px 4px 0}
-body[data-th=jp] .sec-head{margin:34px 4px 16px}
-body[data-th=jp] .card{padding:18px}
-body[data-th=jp] .ph{border-radius:8px;border:1px solid var(--bd-soft)}
-body[data-th=jp] nav a.on{background:transparent;border-color:transparent;box-shadow:none;position:relative;color:var(--acc1);font-weight:700}
-body[data-th=jp] nav a.on::before{content:"";position:absolute;left:2px;top:22%;bottom:22%;width:3px;border-radius:2px;background:var(--badge)}
-body[data-th=jp] .logo{position:relative}
-body[data-th=jp] .logo::after{content:"";position:absolute;left:0;right:0;bottom:-7px;height:20px;pointer-events:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='24'%3E%3Cg fill='none' stroke='%233B4A6B' stroke-opacity='.62' stroke-width='1.2'%3E%3Ccircle cx='0' cy='0' r='24'/%3E%3Ccircle cx='0' cy='0' r='15'/%3E%3Ccircle cx='0' cy='0' r='7'/%3E%3Ccircle cx='24' cy='0' r='24'/%3E%3Ccircle cx='24' cy='0' r='15'/%3E%3Ccircle cx='24' cy='0' r='7'/%3E%3Ccircle cx='48' cy='0' r='24'/%3E%3Ccircle cx='48' cy='0' r='15'/%3E%3Ccircle cx='48' cy='0' r='7'/%3E%3Ccircle cx='12' cy='12' r='24'/%3E%3Ccircle cx='12' cy='12' r='15'/%3E%3Ccircle cx='12' cy='12' r='7'/%3E%3Ccircle cx='36' cy='12' r='24'/%3E%3Ccircle cx='36' cy='12' r='15'/%3E%3Ccircle cx='36' cy='12' r='7'/%3E%3Ccircle cx='0' cy='24' r='24'/%3E%3Ccircle cx='0' cy='24' r='15'/%3E%3Ccircle cx='0' cy='24' r='7'/%3E%3Ccircle cx='24' cy='24' r='24'/%3E%3Ccircle cx='24' cy='24' r='15'/%3E%3Ccircle cx='24' cy='24' r='7'/%3E%3Ccircle cx='48' cy='24' r='24'/%3E%3Ccircle cx='48' cy='24' r='15'/%3E%3Ccircle cx='48' cy='24' r='7'/%3E%3C/g%3E%3C/svg%3E") repeat-x center/48px 24px}
-body[data-th=jp]:not(.light) .logo::after{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='24'%3E%3Cg fill='none' stroke='%23C9A227' stroke-opacity='.55' stroke-width='1.2'%3E%3Ccircle cx='0' cy='0' r='24'/%3E%3Ccircle cx='0' cy='0' r='15'/%3E%3Ccircle cx='0' cy='0' r='7'/%3E%3Ccircle cx='24' cy='0' r='24'/%3E%3Ccircle cx='24' cy='0' r='15'/%3E%3Ccircle cx='24' cy='0' r='7'/%3E%3Ccircle cx='48' cy='0' r='24'/%3E%3Ccircle cx='48' cy='0' r='15'/%3E%3Ccircle cx='48' cy='0' r='7'/%3E%3Ccircle cx='12' cy='12' r='24'/%3E%3Ccircle cx='12' cy='12' r='15'/%3E%3Ccircle cx='12' cy='12' r='7'/%3E%3Ccircle cx='36' cy='12' r='24'/%3E%3Ccircle cx='36' cy='12' r='15'/%3E%3Ccircle cx='36' cy='12' r='7'/%3E%3Ccircle cx='0' cy='24' r='24'/%3E%3Ccircle cx='0' cy='24' r='15'/%3E%3Ccircle cx='0' cy='24' r='7'/%3E%3Ccircle cx='24' cy='24' r='24'/%3E%3Ccircle cx='24' cy='24' r='15'/%3E%3Ccircle cx='24' cy='24' r='7'/%3E%3Ccircle cx='48' cy='24' r='24'/%3E%3Ccircle cx='48' cy='24' r='15'/%3E%3Ccircle cx='48' cy='24' r='7'/%3E%3C/g%3E%3C/svg%3E")}
-body[data-th=jp] .orb{background:radial-gradient(circle at 32% 28%, #FFFDF6 0%, #E8DCC8 30%, #B9C4D8 65%, #8FA3C4 100%);box-shadow:0 2px 5px rgba(43,42,58,.25)}
-body[data-th=jp] .orb::after{border-color:rgba(59,74,107,.5)}
-body[data-th=jp]:not(.light) .app::after{content:"";position:absolute;inset:0;background:url(mockups-textures/indigo_dye.jpg) center/300px;opacity:.38;mix-blend-mode:overlay;pointer-events:none}
-body[data-th=jp].light .app::after{content:"";position:absolute;inset:0;background:url(mockups-textures/paper_washi.jpg) center/300px;opacity:.45;mix-blend-mode:multiply;pointer-events:none}
-.hanko{display:none;width:34px;height:34px;margin-left:12px;background:var(--badge);color:#fff;border-radius:4px;align-items:center;justify-content:center;font-size:13px;line-height:1;writing-mode:vertical-rl;transform:rotate(-3deg);box-shadow:0 1px 2px rgba(43,42,58,.25);vertical-align:middle;flex:none}
-body[data-th=jp] .hanko{display:inline-flex}
 /* ============ CHROME DE PÁGINA ============ */
 header{position:sticky;top:0;z-index:50;background:color-mix(in srgb,var(--page) 86%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--bd-soft);padding:10px 18px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 header h1{font-size:14px;letter-spacing:.02em;font-weight:600}
@@ -186,7 +132,6 @@ svg{display:block}
 .tbar{display:flex;align-items:center;gap:9px;height:40px;padding:0 0 0 14px;border-bottom:1px solid var(--bd-soft);font-size:12px;color:var(--mu);background:var(--glass-soft);backdrop-filter:blur(14px)}
 .tbar .orb-sm{width:15px;height:15px;border-radius:50%;flex:none;position:relative;background:radial-gradient(circle at 32% 28%, #FFF6FB 0%, #F3C9E2 26%, #C9B6F2 58%, #A9C6EE 82%, #FBE0C0 100%)}
 body[data-th=gothic] .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #FFF8E0 0%, #E8CE7A 35%, #C9A227 70%, #8A6D1A 100%)}
-body[data-th=jp] .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #FFFDF6 0%, #E8DCC8 35%, #8FA3C4 100%)}
 .tbar .ttl{font-weight:500;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tbar .kbd{margin-left:auto;font-size:10.5px;color:var(--mu);border:1px solid var(--bd);border-radius:5px;padding:2px 8px;background:var(--glass-soft);white-space:nowrap}
 .caps{display:flex;margin-left:10px;flex:none}
@@ -315,7 +260,6 @@ body.light nav a.on .ic{color:var(--tx)}
 figure.dup{margin:0;min-width:0}
 .dup img{width:100%;height:186px;object-fit:cover;border-radius:12px;display:block;box-shadow:0 2px 8px rgba(40,30,60,.14)}
 body[data-th=gothic] .dup img{border-radius:4px}
-body[data-th=jp] .dup img{border-radius:8px}
 .dup figcaption{margin-top:9px;font-size:11px;color:var(--mu)}
 .dup figcaption b{display:block;font-size:11.5px;color:var(--tx);font-weight:600;margin-bottom:2px;word-break:break-all}
 .dup-btns{display:flex;gap:6px;margin-top:8px}
@@ -398,7 +342,7 @@ body[data-th=jp] .dup img{border-radius:8px}
 
 <header>
   <div>
-    <h1>VisionAI 3 · Mockup 5 — Aurora · Gótico · Japonés</h1>
+    <h1>VisionAI 3 · Mockup 5 — Aurora · Gótico</h1>
     <div class="sub">la app de fotos con la referencia «Nuvora» · chrome Windows · dic 2026</div>
   </div>
   <span class="tlab">Pantalla</span>
@@ -412,7 +356,6 @@ body[data-th=jp] .dup img{border-radius:8px}
   <div class="tabs aesth" role="tablist" aria-label="Estética">
     <button data-th="aurora" class="on">Aurora</button>
     <button data-th="gothic">Gótico</button>
-    <button data-th="jp">Japonés</button>
   </div>
   <button id="tgl" aria-label="Cambiar tema claro/oscuro"><svg class="ic"><use href="#i-sun"/></svg><span class="lbl">Claro</span></button>
 </header>
@@ -421,9 +364,9 @@ body[data-th=jp] .dup img{border-radius:8px}
 <div class="note">
   <b>Referencia aplicada:</b> mockup «Nuvora» (17 dic) → glassmorphism + aurora pastel. Tokens: malla <code>#E9D8F2 · #F7DAE1 · #FBE4CF · #DCE7F6 · #F4F0E7</code>, cristal <code>blur(20px) saturate(140%)</code>, acento lila <code>#CBB6EA→#B79FE0</code>, radios 16–20 px, proporción ≈ 20/55/25.<br>
   <b>Base Windows:</b> barra de título con caption buttons (minimizar/maximizar/cerrar), esquinas 12 px, tipografía Segoe UI Variable, atajo Ctrl K y scrollbars finos teñidos por tema (ya no desentonan).<br>
-  <b>Tres estéticas × claro/oscuro</b> sobre la misma base (guía-diseno.md parte 2): <b>Gótico</b> = serifa Palatino small-caps, filetes de oro <code>#c9a227</code>, grid estricto con marco dorado, textura de piedra/pergamino, ❦ en secciones, vela 550 ms, sangre <code>#8b1a1a</code> para peligro; claro = manuscrito iluminado con doble filete. <b>Japonés</b> = Georgia, ma generoso, seigaiha estructural bajo el logo, sello hanko 写真, bermellón <code>#B73E2E</code>, sombras &lt;1 px, washi/índigo teñido (kintsugi oro en oscuro).<br>
+  <b>Dos estéticas × claro/oscuro</b> sobre la misma base (guía-diseno.md parte 2): <b>Gótico</b> = serifa Palatino small-caps, filetes de oro <code>#c9a227</code>, grid estricto con marco dorado, textura de piedra/pergamino, ❦ en secciones, vela 550 ms, sangre <code>#8b1a1a</code> para peligro; claro = manuscrito iluminado con doble filete. Referencias góticas curadas en <code>docs/referencias-gotico.md</code>; la estética japonesa se retiró por decisión del usuario (17 dic 2026).<br>
   <b>Cambios de esta revisión:</b> botón «Eliminar todos» en Duplicados con <b>modal de confirmación</b> (E2: papelera 30 días, toast de resultado), sin suscripción (fuera «Pro»), scrollbars sutiles.<br>
-  <b>Assets:</b> 16 miniaturas procedurales en <code>docs/mockups-fotos/</code> (manifest.json) + texturas reutilizadas de <code>mockups-textures/</code> (piedra, pergamino, washi, índigo); la banda seigaiha del logo va dibujada en SVG inline (nítida en la franja; el PNG del lote 3 era de trazo rosa demasiado fino para 20 px).<br>
+  <b>Assets:</b> 16 miniaturas procedurales en <code>docs/mockups-fotos/</code> (manifest.json) + texturas reutilizadas de <code>mockups-textures/</code> (piedra, pergamino).<br>
   <span class="refs">Reglas: rejilla 8 px · ≤2 familias por tema · iconos SVG (cero emoji) · motion con intención y prefers-reduced-motion · contraste AA en texto secundario.</span>
 </div>
 
@@ -468,7 +411,7 @@ body[data-th=jp] .dup img{border-radius:8px}
           <div class="mid-scroll">
             <div class="greet">
               <div class="gtext">
-                <h1>Buenos días, Alex<span class="hanko" aria-hidden="true">写真</span></h1>
+                <h1>Buenos días, Alex</h1>
                 <p>12 etiquetas nuevas · 3 duplicados detectados · 240 fotos esta semana</p>
               </div>
             </div>
@@ -756,7 +699,7 @@ body[data-th=jp] .dup img{border-radius:8px}
       try{window['local'+'Storage'].setItem(aesthKey,b.dataset.th);}catch(e){}
     });
   });
-  try{var a=window['local'+'Storage'].getItem(aesthKey); if(a)setAesth(a);}catch(e){}
+  try{var a=window['local'+'Storage'].getItem(aesthKey); if(a&&(a==='aurora'||a==='gothic'))setAesth(a);}catch(e){}
 
   /* ---- tema claro/oscuro (D-3) ---- */
   var tgl=$('#tgl');

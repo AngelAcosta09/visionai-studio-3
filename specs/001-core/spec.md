@@ -1,11 +1,15 @@
 # Spec 001 — Núcleo VisionAI Studio 3
 
-Estado: **borrador R4 para revisión del usuario** (gate humano antes de construir).
-Fecha: 2026-12-13. Revisión **R4**: etiquetas automáticas (ETQ) + álbumes
-personalizados (ALB); D-1, D-2 y D-3 **resueltas** (ver "Decisiones resueltas");
-toggle claro/oscuro obligatorio en todos los diseños; lote 2 de mockups con
-opción Fluent nativa de Windows. Revisión **R3**: pivote a galería con borrado
-reversible. Revisión **R2**: análisis de diseño con evidencia de sondas.
+Estado: **borrador R5 para revisión del usuario** (gate humano antes de construir).
+Fecha: 2026-12-17. Revisión **R5**: avance de F6 — lote 5 de mockups
+(`docs/mockups-ui-5.html`: base glassmorphism «Nuvora», chrome Windows 11,
+estéticas Aurora y Gótica); estética japonesa **retirada** (DD-11); referencias
+góticas curadas en `docs/referencias-gotico.md`. Revisión **R4** (13 dic):
+etiquetas automáticas (ETQ) + álbumes personalizados (ALB); D-1, D-2 y D-3
+**resueltas** (ver "Decisiones resueltas"); toggle claro/oscuro obligatorio en
+todos los diseños; lote 2 de mockups con opción Fluent nativa de Windows.
+Revisión **R3**: pivote a galería con borrado reversible. Revisión **R2**:
+análisis de diseño con evidencia de sondas.
 Se rige por `memory/constitution.md` (enmiendas E1 y E2 vigentes).
 
 ## Producto
@@ -78,7 +82,7 @@ en varias carpetas.
 - GUI-1. Ninguna GUI se implementa sin aprobación previa de diseño: varias propuestas (mockups) → elección explícita del usuario (constitución #4).
 - GUI-2. La interfaz nunca se congela (trabajo en hilos/procesos) y es cancelable.
 - GUI-3. UI 100% en español.
-- GUI-4 (R4). Lenguaje de diseño **estilo Apple** (tipografía del sistema, esquinas continuas, hairlines, barra lateral translúcida, cuadrícula densa con hover), **adaptado a Windows** — referencia nativa Fluent/Mica incluida en el lote 2 de mockups. **Tema claro Y oscuro con toggle persistido** en todos los diseños (D-3 resuelta).
+- GUI-4 (R4). Lenguaje de diseño **estilo Apple** (tipografía del sistema, esquinas continuas, hairlines, barra lateral translúcida, cuadrícula densa con hover), **adaptado a Windows** — referencia nativa Fluent/Mica incluida en el lote 2 de mockups. **Tema claro Y oscuro con toggle persistido** en todos los diseños (D-3 resuelta). (R5: el lote 5 explora una pista alternativa —glassmorphism «Nuvora» con chrome Windows 11—; la pista definitiva la fija DD-8.)
 - GUI-5 (R3). Todo borrado muestra su alcance antes de ejecutarse ("N archivos → papelera, recuperable 30 días") y es deshacible desde la papelera.
 - GUI-6 (R4). Gestión completa de álbumes y etiquetas en GUI: crear/renombrar/borrar álbumes, añadir/quitar fotos, crear/borrar etiquetas manuales; borrar un álbum nunca borra fotos (ALB-1).
 
@@ -118,4 +122,4 @@ en varias carpetas.
 - **D-1 ✅ Virtual + física.** Aceptada la propuesta: organización **virtual** por defecto (catálogo; archivos en su sitio) + **exportación física opcional** a `salida/` (ORG-2).
 - **D-2 ✅ Papelera de la app.** "Lo de la papelera está bien": retención **30 días** + vaciado con confirmación explícita. Enmienda **E2** aplicada a la constitución #3.
 - **D-3 ✅ Tema claro Y oscuro con toggle** persistido (requerimiento explícito del usuario en todos los diseños).
-- **Pendiente (DD-8):** elección del diseño de GUI entre mockups — lote 1 (A Claro Luminoso, B Oscuro Premium, C Vidro Espacial), lote 2 (D Fluent Windows, E Masonry, F Cinema, G Muro 3D, H Río temporal) y lote 3 (I Caballero ASCII, II Cyberpunk, III Vaporwave, IV Gótica, V Anime, VI Japonesa, VII Fantasía — tematizaciones con versión clara y obscura), todos con toggle. Layout y tematización pueden elegirse por separado.
+- **Pendiente (DD-8):** elección del diseño de GUI entre mockups — lote 1 (A Claro Luminoso, B Oscuro Premium, C Vidro Espacial), lote 2 (D Fluent Windows, E Masonry, F Cinema, G Muro 3D, H Río temporal), lote 3 (I Caballero ASCII, II Cyberpunk, III Vaporwave, IV Gótica, V Anime, ~~VI Japonesa~~ retirada — DD-11, VII Fantasía — tematizaciones con versión clara y obscura), lote 4 (7 temas en `docs/mockups-ui-4.html`) y lote 5 (Aurora y Gótica sobre base glassmorphism «Nuvora» con chrome Windows, `docs/mockups-ui-5.html`), todos con toggle. Layout y tematización pueden elegirse por separado.

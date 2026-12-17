@@ -38,6 +38,10 @@
 
 ## F6 — Diseño (gate humano; paralelizable con F1–F5)
 - [ ] T21 Presentar 3–4 mockups HTML de la GUI al usuario; registrar la elección como DD-8 (GUI-1, DD-5)
+  - Avance 17 dic (plan R3): lotes 4 y 5 presentados (`mockups-ui-4.html` y
+    `mockups-ui-5.html` — base Windows «Nuvora» con estéticas Aurora/Gótica);
+    estética japonesa retirada (DD-11); referencias góticas curadas en
+    `docs/referencias-gotico.md`. Falta: elección DD-8 del usuario.
 
 ## F7 — GUI
 - [ ] T22 GUI fina sobre la API del core (contrato de F4): hilos, cancelación, español, **toggle claro/oscuro persistido**, vistas de álbumes y etiquetas (GUI-2, GUI-3, GUI-4, D-3)
