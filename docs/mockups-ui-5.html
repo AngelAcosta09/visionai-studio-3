@@ -58,7 +58,8 @@ body.light{
    #ff71ce/#01cdfe/#0d0221 + mint #05ffa1 + violeta #b967ff + sunlight #fffb96.
    Space Grotesk (display) + JetBrains Mono (cuerpo/labels mayúsculas 0.24em).
    Glow fantasma a dos colores, scanlines + grid, radios 4 px, drift 600 ms,
-   glitch 2 px al pulsar. SOLO oscuro (el tema de la referencia es dark). */
+   glitch 2 px al pulsar. Modo dual (DD-14): oscuro = la referencia; claro =
+   «neón de día» (acentos oscurecidos para AA, brillos reducidos). */
 body[data-th=vaporwave]{
   --page:#0d0221; --app-bg:#0d0221;
   --mesh:radial-gradient(700px 500px at 14% 8%, rgba(255,113,206,.30) 0%, transparent 62%),
@@ -106,13 +107,53 @@ body[data-th=vaporwave] .dup img{border-radius:4px}
 body[data-th=vaporwave] .dialog{clip-path:polygon(0 0,100% 0,100% calc(100% - 2rem),calc(100% - 2rem) 100%,0 100%)}
 body[data-th=vaporwave] .app::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(1,205,254,.12) 0 1px,transparent 1px 4px),repeating-linear-gradient(90deg,rgba(255,113,206,.12) 0 1px,transparent 1px 40px)}
 body[data-th=vaporwave] .stage::after{content:"";position:absolute;left:-25%;right:-25%;bottom:-40px;height:150px;pointer-events:none;opacity:.62;background:repeating-linear-gradient(90deg,rgba(255,113,206,.55) 0 1px,transparent 1px 44px),repeating-linear-gradient(0deg,rgba(1,205,254,.50) 0 1px,transparent 1px 26px);transform:perspective(400px) rotateX(58deg);transform-origin:bottom}
-/* ============ TEMA NEUMORPHISM (stylekit «Neumorphism» — SOLO claro) ============
+/* ============ VAPORWAVE — variante CLARA (R8 / DD-14: «neón de día») ============
+   La referencia es dark, pero el usuario exige versión clara y obscura para las
+   4 estéticas (DD-14). El claro conserva la identidad (rosa/cian/violeta, mono,
+   radios 4 px, glitch, offset-shadow sticker) sobre lavanda pálida con acentos
+   oscurecidos para mantener AA: texto #C22A88 4.8:1, link #0B6E94 5.2:1,
+   chip.on #A02570 6.4:1 (medido). Los brillos neón se atenúan: en día no hay
+   fantasma que modelar.
+   */
+body[data-th=vaporwave].light{
+  --page:#F1E9F7; --app-bg:#F7F2FB;
+  --mesh:radial-gradient(700px 500px at 14% 8%, rgba(255,113,206,.20) 0%, transparent 62%),
+         radial-gradient(640px 480px at 86% 10%, rgba(1,205,254,.16) 0%, transparent 58%),
+         radial-gradient(720px 520px at 70% 92%, rgba(185,103,255,.20) 0%, transparent 60%),
+         radial-gradient(560px 420px at 24% 86%, rgba(5,255,161,.10) 0%, transparent 58%);
+  --glass:rgba(255,255,255,.62); --glass-strong:rgba(255,255,255,.92); --glass-soft:rgba(255,255,255,.45);
+  --bd:rgba(185,103,255,.32); --bd-soft:rgba(1,205,254,.22); --inset:rgba(255,255,255,.75);
+  --tx:#241038; --mu:#5E4A78; --ic:#4A3564; --ph:#6E5E85;
+  --acc1:#C22A88; --acc2:#7A3FD1; --link:#0B6E94; --acc-ink:#FFFFFF;
+  --pill1:rgba(255,113,206,.16); --pill2:rgba(1,205,254,.14);
+  --warmc:rgba(255,214,102,.20); --track:rgba(36,16,56,.12);
+  --sb:rgba(194,42,136,.38); --sb-hi:rgba(122,63,209,.55);
+  --green:#0E9F6E; --badge:#C22A88; --danger:#D92B4B;
+  --sh-win:0 30px 60px rgba(90,60,130,.20), 0 0 40px rgba(255,113,206,.14);
+  --sh-card:0 0 0 rgba(0,0,0,0);
+  --sh-acc:0 0 14px rgba(194,42,136,.30);
+  --cap-hov:rgba(194,42,136,.10);
+}
+body[data-th=vaporwave].light .greet h1{background:linear-gradient(90deg,#C22A88 0%,#7A3FD1 48%,#0B6E94 100%);filter:drop-shadow(0 0 8px rgba(194,42,136,.30)) drop-shadow(0 0 16px rgba(11,110,148,.22))}
+body[data-th=vaporwave].light .sec-head h2,body[data-th=vaporwave].light .logo{text-shadow:0 0 8px rgba(194,42,136,.22),0 0 16px rgba(11,110,148,.16)}
+body[data-th=vaporwave].light .act,body[data-th=vaporwave].light .btn{text-shadow:0 0 8px rgba(194,42,136,.30),0 0 16px rgba(11,110,148,.22);box-shadow:2px 2px 0 rgba(11,110,148,.35),-2px -2px 0 rgba(194,42,136,.28)}
+body[data-th=vaporwave].light .act:hover,body[data-th=vaporwave].light .btn:hover{background:rgba(194,42,136,.10);box-shadow:0 0 18px rgba(194,42,136,.30),3px 3px 0 rgba(11,110,148,.40),-3px -3px 0 rgba(194,42,136,.32)}
+body[data-th=vaporwave].light .chip.on,body[data-th=vaporwave].light .mini.on,body[data-th=vaporwave].light .tabs button.on{background:rgba(194,42,136,.13);color:#A02570;border:1px solid var(--acc1);box-shadow:0 0 10px rgba(194,42,136,.25);text-shadow:none}
+body[data-th=vaporwave].light nav a.on{background:rgba(194,42,136,.12);border:1px solid rgba(194,42,136,.55);box-shadow:0 0 12px rgba(194,42,136,.22),inset 0 0 10px rgba(11,110,148,.08);color:#A02570}
+body[data-th=vaporwave].light .sim{background:linear-gradient(135deg,#C22A88,#7A3FD1);border:none;color:#FFFFFF;box-shadow:0 0 12px rgba(194,42,136,.30);text-shadow:none}
+body[data-th=vaporwave].light .ph{border:1px solid rgba(11,110,148,.25)}
+body[data-th=vaporwave].light .ph:hover{box-shadow:0 0 14px rgba(194,42,136,.30)}
+body[data-th=vaporwave].light .app::after{background:repeating-linear-gradient(0deg,rgba(122,63,209,.07) 0 1px,transparent 1px 4px),repeating-linear-gradient(90deg,rgba(194,42,136,.07) 0 1px,transparent 1px 40px)}
+body[data-th=vaporwave].light .stage::after{opacity:.5;background:repeating-linear-gradient(90deg,rgba(194,42,136,.42) 0 1px,transparent 1px 44px),repeating-linear-gradient(0deg,rgba(11,110,148,.38) 0 1px,transparent 1px 26px)}
+/* ============ TEMA NEUMORPHISM (stylekit «Neumorphism» — modo dual, R8) ============
    Monocromo #e0e5ec: cada elemento comparte el color del fondo; una única luz
    arriba-izquierda (brillo #ffffff, sombra #b8bcc2 abajo-derecha). Convexo =
    elevado/clicable, cóncavo = pulsado/contenido. Sin bordes, sin degradados en
    elementos, radio ≥16 px. Acento violeta #6d5dfc solo en texto o filete.
-   Segoe UI como sustituto de Inter (pesos ≤600). La referencia prohíbe fondo
-   oscuro → el toggle claro/oscuro se desactiva en este tema. */
+   Segoe UI como sustituto de Inter (pesos ≤600). Modo dual (DD-14): la
+   referencia prohíbe fondo oscuro, pero el usuario exige versión clara y
+   obscura para las 4 estéticas — la variante oscura adapta el par de luces
+   a base grafito (excepción documentada en plan.md). */
 body[data-th=neu]{
   --page:#e0e5ec; --app-bg:#e0e5ec;
   --mesh:none;
@@ -157,6 +198,52 @@ body[data-th=neu] .badge{border-radius:999px;box-shadow:2px 2px 4px #b8bcc2,-2px
 body[data-th=neu] .orb{background:radial-gradient(circle at 32% 28%, #FFFFFF 0%, #EEF0F4 55%, #C6CCD6 100%);box-shadow:3px 3px 6px #b8bcc2,-3px -3px 6px #ffffff}
 body[data-th=neu] .orb::after{border-color:rgba(109,93,252,.45)}
 body[data-th=neu] .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #FFFFFF 0%, #DFE3EA 60%, #B8BCC2 100%)}
+/* ============ NEUMORPHISM — variante OSCURA (R8 / DD-14) ============
+   La referencia prohíbe fondo oscuro, pero DD-14 exige modo dual para las 4.
+   Se conserva el mecanismo íntegro —monocromo, luz única arriba-izquierda,
+   convexo/cóncavo, sin bordes, radio ≥16 px— sobre grafito #26292F: brillo
+   #424957 arriba-izquierda, sombra #15171B abajo-derecha. Acento violeta
+   aclarado a #9D8CFF (5.3:1 AA medido sobre grafito). */
+body[data-th=neu]:not(.light){
+  --page:#26292F; --app-bg:#26292F;
+  --mesh:none;
+  --glass:#26292F; --glass-strong:#2A2D34; --glass-soft:#26292F;
+  --bd:rgba(38,41,47,0); --bd-soft:rgba(20,22,26,.35); --inset:rgba(255,255,255,.06);
+  --tx:#E4E6EC; --mu:#9BA1AD; --ic:#C2C7D1; --ph:#7E8490;
+  --acc1:#9D8CFF; --acc2:#B3A1FF; --link:#9D8CFF; --acc-ink:#171A1F;
+  --pill1:#26292F; --pill2:#26292F;
+  --warmc:#26292F; --track:#1E2127;
+  --sb:rgba(157,140,255,.35); --sb-hi:rgba(157,140,255,.60);
+  --green:#45C97E; --badge:#FF6B6B; --danger:#E05555;
+  --sh-win:12px 12px 24px #15171B,-12px -12px 24px #424957;
+  --sh-card:8px 8px 16px #15171B,-8px -8px 16px #424957;
+  --sh-acc:4px 4px 10px #15171B,-4px -4px 10px #424957;
+  --cap-hov:rgba(21,23,27,.60);
+}
+body[data-th=neu]:not(.light) .app{background:#26292F}
+body[data-th=neu]:not(.light) .glass{background:#26292F;box-shadow:8px 8px 16px #15171B,-8px -8px 16px #424957}
+body[data-th=neu]:not(.light) .tbar{background:#26292F}
+body[data-th=neu]:not(.light) .search{background:#26292F;box-shadow:inset 4px 4px 8px #15171B,inset -4px -4px 8px #424957}
+body[data-th=neu]:not(.light) .act{background:#26292F;box-shadow:8px 8px 16px #15171B,-8px -8px 16px #424957}
+body[data-th=neu]:not(.light) .act:hover{box-shadow:4px 4px 8px #15171B,-4px -4px 8px #424957}
+body[data-th=neu]:not(.light) .act:active{box-shadow:inset 4px 4px 8px #15171B,inset -4px -4px 8px #424957}
+body[data-th=neu]:not(.light) .act.warm{border-left:4px solid #9D8CFF}
+body[data-th=neu]:not(.light) nav a.on{background:#26292F;box-shadow:inset 3px 3px 6px #15171B,inset -3px -3px 6px #424957;color:#9D8CFF}
+body[data-th=neu]:not(.light) .chip,body[data-th=neu]:not(.light) .mini,body[data-th=neu]:not(.light) .btn,body[data-th=neu]:not(.light) .pill,body[data-th=neu]:not(.light) .icon-btn{background:#26292F;box-shadow:4px 4px 8px #15171B,-4px -4px 8px #424957}
+body[data-th=neu]:not(.light) .chip.on,body[data-th=neu]:not(.light) .mini.on,body[data-th=neu]:not(.light) .tabs button.on{background:#26292F;color:#9D8CFF;box-shadow:inset 3px 3px 6px #15171B,inset -3px -3px 6px #424957}
+body[data-th=neu]:not(.light) .btn.danger{background:#26292F;color:#FF6B6B;box-shadow:4px 4px 8px #15171B,-4px -4px 8px #424957}
+body[data-th=neu]:not(.light) .mini.danger:hover{background:#26292F;color:#FF6B6B}
+body[data-th=neu]:not(.light) .bar{background:#26292F;box-shadow:inset 2px 2px 5px #15171B,inset -2px -2px 5px #424957}
+body[data-th=neu]:not(.light) .bar i{background:rgba(157,140,255,.85)}
+body[data-th=neu]:not(.light) .ph{box-shadow:6px 6px 12px #15171B,-6px -6px 12px #424957}
+body[data-th=neu]:not(.light) .dialog{background:#2A2D34;box-shadow:12px 12px 24px #14161A,-12px -12px 24px #424957}
+body[data-th=neu]:not(.light) #toast{background:#2A2D34;box-shadow:8px 8px 16px #15171B,-8px -8px 16px #424957}
+body[data-th=neu]:not(.light) .scrim{background:rgba(12,14,18,.60)}
+body[data-th=neu]:not(.light) .user{background:#26292F;box-shadow:inset 2px 2px 5px #15171B,inset -2px -2px 5px #424957}
+body[data-th=neu]:not(.light) .badge{box-shadow:2px 2px 4px #15171B,-2px -2px 4px #424957}
+body[data-th=neu]:not(.light) .orb{background:radial-gradient(circle at 32% 28%, #4A505C 0%, #333842 55%, #22252B 100%);box-shadow:3px 3px 6px #15171B,-3px -3px 6px #424957}
+body[data-th=neu]:not(.light) .orb::after{border-color:rgba(157,140,255,.45)}
+body[data-th=neu]:not(.light) .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #454B57 0%, #31363F 60%, #22252B 100%)}
 /* ============ TEMA HORROR NEO (R7 — fusión de «Horror / Gothic Dark»
    (designmd.app/library/horror-gothic-dark) con Neumorphism, a petición del
    usuario 17 dic 2026) ============
@@ -165,7 +252,10 @@ body[data-th=neu] .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #F
    #0A0000). Blackletter Pirata One en títulos (nunca sans limpia), JetBrains Mono
    en labels y cuerpo. Grano .07 + viñeta; rojo sangre #FF5050 «ganado» solo en
    momentos de impacto (activo, badges, focus); crimson #8B0000 y marrón #800000
-   de apoyo. Flicker tenue de 9 s en el titular. SOLO oscuro (designmd: ✗/✓).
+   de apoyo. Flicker tenue de 9 s en el titular. Modo dual (DD-14): la
+   referencia lo marca ✗/✓, pero el usuario exige versión clara y obscura
+   para las 4 — la variante clara es «horror de hueso/papel» (excepción
+   documentada en plan.md).
    NOTA: la referencia de Neumorphism prohíbe fondo oscuro («no hay luz que
    modelar») — esta fusión es decisión explícita del usuario (DD-13). */
 body[data-th=hneu]{
@@ -227,6 +317,64 @@ body[data-th=hneu] .orb::after{border-color:rgba(255,80,80,.40)}
 body[data-th=hneu] .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #FF8A8A 0%, #C0392B 45%, #330000 100%)}
 body[data-th=hneu] .app::after{content:"";position:absolute;inset:0;background:url(mockups-textures/grain.jpg) center/300px;opacity:.07;mix-blend-mode:overlay;pointer-events:none}
 body[data-th=hneu] :focus-visible{outline:2px solid #FF5050;outline-offset:2px}
+/* ============ HORROR NEO — variante CLARA (R8 / DD-14: «horror de hueso») ============
+   designmd marca la referencia ✗ para modo claro, pero DD-14 exige modo dual
+   para las 4. Se conserva el mecanismo (monocromo, luz única arriba-izquierda,
+   relieve sin bordes, blackletter, rojo «ganado» solo en impacto) sobre base
+   hueso/papel #E4DCD2: brillo #F7F2EA arriba-izquierda, sombra #BFB2A4 abajo-
+   derecha. El rojo sangre se oscurece a #A31220 (5.8:1 AA medido) y los brillos
+   neón desaparecen: en papel, la sangre se mancha, no brilla. Grano en multiply
+   (.05) = papel viejo; el flicker del titular se mantiene (firma del tema).
+   */
+body[data-th=hneu].light{
+  --page:#E4DCD2; --app-bg:#E4DCD2;
+  --mesh:radial-gradient(120% 100% at 50% 28%, rgba(255,252,246,.55) 0%, transparent 58%),
+         radial-gradient(95% 85% at 50% 50%, transparent 48%, rgba(94,74,64,.30) 100%);
+  --glass:#E4DCD2; --glass-strong:#EAE3DA; --glass-soft:#E4DCD2;
+  --bd:rgba(228,220,210,0); --bd-soft:rgba(120,100,90,.25); --inset:rgba(255,255,255,.55);
+  --tx:#241A1A; --mu:#6B5A56; --ic:#4A3838; --ph:#7A6A62;
+  --acc1:#A31220; --acc2:#7A0C18; --link:#A31220; --acc-ink:#F7F1E8;
+  --pill1:#E4DCD2; --pill2:#E4DCD2;
+  --warmc:rgba(139,0,0,.06); --track:rgba(36,26,26,.14);
+  --sb:#A08D80; --sb-hi:#A31220;
+  --green:#5F7A5A; --badge:#A31220; --danger:#A31220;
+  --sh-win:18px 18px 44px #BFB2A4,-18px -18px 44px #F7F2EA;
+  --sh-card:10px 10px 22px #C4B8AC,-10px -10px 22px #F5EFE7;
+  --sh-acc:5px 5px 12px #C4B8AC,-5px -5px 12px #F5EFE7;
+  --cap-hov:rgba(163,18,32,.08);
+}
+body[data-th=hneu].light .greet h1{color:#2E1414;text-shadow:0 0 8px rgba(163,18,32,.18)}
+body[data-th=hneu].light .glass{background:#E4DCD2;box-shadow:10px 10px 22px #C4B8AC,-10px -10px 22px #F5EFE7}
+body[data-th=hneu].light .tbar{background:#E4DCD2;box-shadow:0 6px 14px -6px rgba(94,74,64,.4)}
+body[data-th=hneu].light .search{background:#E4DCD2;box-shadow:inset 5px 5px 11px #BFB2A4,inset -5px -5px 11px #F7F2EA}
+body[data-th=hneu].light .search:focus-within{box-shadow:inset 5px 5px 11px #BFB2A4,inset -5px -5px 11px #F7F2EA,0 0 0 2px #A31220}
+body[data-th=hneu].light .act{background:#E4DCD2;box-shadow:10px 10px 22px #C4B8AC,-10px -10px 22px #F5EFE7}
+body[data-th=hneu].light .act:hover{box-shadow:8px 8px 20px #B4A798,-8px -8px 20px #F7F2EA}
+body[data-th=hneu].light .act:active{box-shadow:inset 6px 6px 13px #BFB2A4,inset -6px -6px 13px #F7F2EA}
+body[data-th=hneu].light nav a.on{background:#E4DCD2;box-shadow:inset 4px 4px 9px #BFB2A4,inset -4px -4px 9px #F7F2EA;color:#A31220;text-shadow:none}
+body[data-th=hneu].light .chip,body[data-th=hneu].light .mini,body[data-th=hneu].light .btn,body[data-th=hneu].light .pill,body[data-th=hneu].light .icon-btn{background:#E4DCD2;box-shadow:5px 5px 12px #C4B8AC,-5px -5px 12px #F5EFE7}
+body[data-th=hneu].light .chip.on,body[data-th=hneu].light .mini.on,body[data-th=hneu].light .tabs button.on{background:#E4DCD2;color:#A31220;box-shadow:inset 4px 4px 9px #BFB2A4,inset -4px -4px 9px #F7F2EA;text-shadow:none}
+body[data-th=hneu].light .btn.danger{background:#E4DCD2;color:#A31220;box-shadow:5px 5px 12px #C4B8AC,-5px -5px 12px #F5EFE7}
+body[data-th=hneu].light .mini.danger:hover{background:#E4DCD2;color:#A31220}
+body[data-th=hneu].light #dlgOk{background:linear-gradient(180deg,#A31220,#7A0C18);color:#FFE9E9;box-shadow:5px 5px 12px #B4A798,-5px -5px 12px #F5EFE7;text-shadow:0 1px 2px rgba(0,0,0,.35)}
+body[data-th=hneu].light #dlgOk:hover{background:linear-gradient(180deg,#B21626,#8A0E1B);box-shadow:6px 6px 16px #A99C8E,-6px -6px 16px #F7F2EA}
+body[data-th=hneu].light #dlgCancel{background:#E4DCD2;color:#241A1A;box-shadow:5px 5px 12px #C4B8AC,-5px -5px 12px #F5EFE7}
+body[data-th=hneu].light .d-ic{box-shadow:inset 2px 2px 5px #BFB2A4,inset -2px -2px 5px #F5EFE7}
+body[data-th=hneu].light .bar{background:#E4DCD2;box-shadow:inset 3px 3px 8px #BFB2A4,inset -3px -3px 8px #F5EFE7}
+body[data-th=hneu].light .bar i{background:linear-gradient(90deg,#7A0C18,#A31220);box-shadow:none}
+body[data-th=hneu].light .badge{background:#A31220;color:#F7F1E8;box-shadow:2px 2px 5px #B4A798,-2px -2px 5px #F5EFE7}
+body[data-th=hneu].light .ph{box-shadow:7px 7px 16px #C4B8AC,-7px -7px 16px #F5EFE7}
+body[data-th=hneu].light .ph:hover{box-shadow:6px 6px 16px #B4A798,-6px -6px 16px #F7F2EA}
+body[data-th=hneu].light .ph img{filter:saturate(.6) contrast(1.12) brightness(.95) sepia(.18)}
+body[data-th=hneu].light .dialog{background:#EAE3DA;box-shadow:14px 14px 30px #B4A798,-14px -14px 30px #F7F2EA}
+body[data-th=hneu].light #toast{background:#EAE3DA;box-shadow:10px 10px 22px #B4A798,-10px -10px 22px #F7F2EA}
+body[data-th=hneu].light .scrim{background:rgba(58,44,40,.45)}
+body[data-th=hneu].light .user{background:#E4DCD2;box-shadow:inset 3px 3px 8px #BFB2A4,inset -3px -3px 8px #F5EFE7}
+body[data-th=hneu].light .orb{background:radial-gradient(circle at 32% 28%, #F5EFE7 0%, #D9A79E 30%, #A31220 68%, #4A060C 100%);box-shadow:6px 6px 14px #B4A798,-6px -6px 14px #F5EFE7}
+body[data-th=hneu].light .orb::after{border-color:rgba(163,18,32,.45)}
+body[data-th=hneu].light .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #F5EFE7 0%, #C96A5E 45%, #5E0A12 100%)}
+body[data-th=hneu].light .app::after{opacity:.05;mix-blend-mode:multiply}
+body[data-th=hneu].light :focus-visible{outline:2px solid #A31220;outline-offset:2px}
 /* ============ CHROME DE PÁGINA ============ */
 header{position:sticky;top:0;z-index:50;background:color-mix(in srgb,var(--page) 86%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--bd-soft);padding:10px 18px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 header h1{font-size:14px;letter-spacing:.02em;font-weight:600}
@@ -482,8 +630,8 @@ figure.dup{margin:0;min-width:0}
 <div class="note">
   <b>Referencia aplicada:</b> mockup «Nuvora» (17 dic) → glassmorphism + aurora pastel. Tokens: malla <code>#E9D8F2 · #F7DAE1 · #FBE4CF · #DCE7F6 · #F4F0E7</code>, cristal <code>blur(20px) saturate(140%)</code>, acento lila <code>#CBB6EA→#B79FE0</code>, radios 16–20 px, proporción ≈ 20/55/25.<br>
   <b>Base Windows:</b> barra de título con caption buttons (minimizar/maximizar/cerrar), esquinas 12 px, tipografía Segoe UI Variable, atajo Ctrl K y scrollbars finos teñidos por tema (ya no desentonan).<br>
-  <b>Cuatro estéticas</b> sobre la misma base Windows: <b>Aurora</b> (Nuvora — malla pastel + cristal), <b>Vaporwave</b> (Neon Retro — <code>#ff71ce #01cdfe #0d0221</code>, Space Grotesk + JetBrains Mono, glow fantasma a dos colores, scanlines + grid, radios 4 px, drift 600 ms, glitch 2 px al pulsar), <b>Neumorphism</b> (monocromo <code>#e0e5ec</code>, luz dual arriba-izquierda, convexo/cóncavo, acento <code>#5546E0</code> AA; solo claro) y <b>Horror Neo</b> (R7 — fusión de <b>Horror/Gothic Dark</b> de designmd.app con <b>Neumorphism</b>: base monocroma <code>#1A0000</code>, sombras duales con luz arriba-izquierda, relieve convexo/cóncavo sin bordes, blackletter <b>Pirata One</b> en títulos, JetBrains Mono en labels, grano .07 + viñeta, rojo sangre <code>#FF5050</code> «ganado» solo en impacto y flicker tenue de 9 s; solo oscuro). Historial de retiros: japonesa (DD-11), Gótico antiguo (DD-12) y —esta revisión— Liquid Glass, Flora, Gothic Art y Survival (DD-13, petición del usuario). Los temas de modo único desactivan el toggle claro/oscuro: la referencia manda.<br>
-    <b>Cambios de esta revisión (R7):</b> fuera Liquid Glass, Flora, Gothic Art y Survival; entra Horror Neo (fusión designmd Horror/Gothic Dark + Neumorphism); las fuentes de las referencias se cargan desde Google Fonts solo en el mockup (en la app real se empaquetan offline — constitución #5).<br>
+  <b>Cuatro estéticas</b> sobre la misma base Windows: <b>Aurora</b> (Nuvora — malla pastel + cristal), <b>Vaporwave</b> (Neon Retro — <code>#ff71ce #01cdfe #0d0221</code>, Space Grotesk + JetBrains Mono, glow fantasma a dos colores, scanlines + grid, radios 4 px, drift 600 ms, glitch 2 px al pulsar), <b>Neumorphism</b> (monocromo <code>#e0e5ec</code>, luz dual arriba-izquierda, convexo/cóncavo, acento <code>#5546E0</code> AA; claro y obsuro — DD-14) y <b>Horror Neo</b> (R7 — fusión de <b>Horror/Gothic Dark</b> de designmd.app con <b>Neumorphism</b>: base monocroma <code>#1A0000</code>, sombras duales con luz arriba-izquierda, relieve convexo/cóncavo sin bordes, blackletter <b>Pirata One</b> en títulos, JetBrains Mono en labels, grano .07 + viñeta, rojo sangre <code>#FF5050</code> «ganado» solo en impacto y flicker tenue de 9 s; claro y obsuro — DD-14). Historial de retiros: japonesa (DD-11), Gótico antiguo (DD-12) y —esta revisión— Liquid Glass, Flora, Gothic Art y Survival (DD-13, petición del usuario). <b>R8 (DD-14): las 4 estéticas tienen versión clara y obscura y las 4 entran al proyecto</b> (decisión del usuario, 17 dic 2026) — el toggle queda habilitado en las 4. Reinterpretaciones: Vaporwave claro = «neón de día» (acentos oscurecidos para AA); Neumorphism oscuro = doble luz sobre grafito <code>#26292F</code>; Horror Neo claro = «hueso/papel» (crimson <code>#A31220</code> sin brillo: en papel la sangre se mancha, no brilla).<br>
+    <b>Cambios de esta revisión (R8):</b> versión clara y obscura en las 4 estéticas (DD-14), toggle habilitado en las 4. <b>R7:</b> fuera Liquid Glass, Flora, Gothic Art y Survival; entra Horror Neo (fusión designmd Horror/Gothic Dark + Neumorphism); las fuentes de las referencias se cargan desde Google Fonts solo en el mockup (en la app real se empaquetan offline — constitución #5).<br>
     <b>Assets:</b> 16 miniaturas procedurales en <code>docs/mockups-fotos/</code> (manifest.json) + textura de <code>mockups-textures/</code> (grano para Horror Neo).<br>
   <span class="refs">Reglas: rejilla 8 px · ≤2 familias por tema · iconos SVG (cero emoji) · motion con intención y prefers-reduced-motion · contraste AA en texto secundario.</span>
 </div>
@@ -805,8 +953,9 @@ figure.dup{margin:0;min-width:0}
     el.addEventListener('click',function(e){e.preventDefault();show(el.dataset.screen)});
   });
 
-  /* ---- estética: 7 temas; MODES marca cuáles permiten toggle claro/oscuro ---- */
-  var MODES={aurora:'both',vaporwave:'dark',neu:'light',hneu:'dark'};
+  /* ---- estética: 4 temas; los 4 permiten toggle claro/oscuro (DD-14, R8).
+     MODES queda como mecanismo genérico: un tema futuro podría ser de modo único. ---- */
+  var MODES={aurora:'both',vaporwave:'both',neu:'both',hneu:'both'};
   var aesthKey='v3-m5-aesth';
   function setAesth(v){
     document.body.dataset.th=v;
@@ -820,7 +969,7 @@ figure.dup{margin:0;min-width:0}
     });
   });
 
-  /* ---- tema claro/oscuro (D-3) — los temas de modo único siguen a su referencia ---- */
+  /* ---- tema claro/oscuro (D-3) — los 4 temas tienen versión clara y obscura (DD-14) ---- */
   var tgl=$('#tgl');
   function paint(){
     var L=document.body.classList.contains('light');
