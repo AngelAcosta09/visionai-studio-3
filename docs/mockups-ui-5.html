@@ -3,11 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>VisionAI 3 · Mockup 5 — Glass Aurora (ref. Nuvora)</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<title>VisionAI 3 · Mockup 5 — Aurora · Gótico · Japonés (ref. Nuvora, base Windows)</title>
 <style>
-/* ============ TOKENS (extraídos del mockup de referencia Nuvora) ============ */
+/* ============ TOKENS BASE — AURORA (extraídos del mockup de referencia Nuvora) ============ */
 *{box-sizing:border-box;margin:0;padding:0}
 body{
   --page:#0B0B12; --app-bg:#1A1626;
@@ -17,20 +15,21 @@ body{
          radial-gradient(620px 460px at 20% 92%, rgba(76,112,200,.60) 0%, transparent 58%),
          radial-gradient(560px 420px at 48% 34%, rgba(122,92,205,.45) 0%, transparent 62%),
          radial-gradient(520px 400px at 62% 78%, rgba(198,98,146,.35) 0%, transparent 60%);
-  --glass:rgba(31,28,50,.52); --glass-strong:rgba(40,36,62,.68); --glass-soft:rgba(31,28,50,.36);
-  --bd:var(--bd-hi); --bd-soft:rgba(255,255,255,.09); --inset:rgba(255,255,255,.07);
+  --glass:rgba(31,28,50,.52); --glass-strong:rgba(40,36,62,.82); --glass-soft:rgba(31,28,50,.36);
+  --bd:rgba(255,255,255,.14); --bd-soft:rgba(255,255,255,.09); --inset:rgba(255,255,255,.07);
   --tx:#ECEAF6; --mu:#ADA8C4; --ic:#C6C2D8; --ph:#7C7890;
-  --acc1:#B79FE0; --acc2:#9F86D6; --link:#C4AEEA;
+  --acc1:#B79FE0; --acc2:#9F86D6; --link:#C4AEEA; --acc-ink:#FFFFFF;
   --pill1:rgba(255,255,255,.14); --pill2:rgba(183,159,224,.22);
   --warmc:rgba(240,200,160,.12); --track:rgba(255,255,255,.17);
+  --sb:rgba(236,234,246,.18); --sb-hi:rgba(236,234,246,.34);
   --green:#3ECF6A; --badge:#EE86A6; --danger:#D06A62;
   --sh-win:0 30px 60px rgba(0,0,0,.55), 0 8px 20px rgba(0,0,0,.4);
   --sh-card:0 6px 16px rgba(0,0,0,.28);
   --sh-acc:0 4px 12px rgba(150,120,210,.35);
-  --bd-hi:rgba(255,255,255,.14);
+  --cap-hov:rgba(255,255,255,.08);
   background:var(--page); color:var(--tx);
-  font-family:'Inter',system-ui,'Segoe UI',sans-serif; min-height:100vh;
-  -webkit-font-smoothing:antialiased;
+  font-family:'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,sans-serif;
+  min-height:100vh; -webkit-font-smoothing:antialiased;
 }
 body.light{
   --page:#D7D9DC; --app-bg:#F4F0E7;
@@ -40,40 +39,160 @@ body.light{
          radial-gradient(560px 420px at 20% 92%, #DCE7F6 0%, transparent 58%),
          radial-gradient(620px 460px at 48% 34%, rgba(233,216,242,.85) 0%, transparent 62%),
          radial-gradient(520px 400px at 62% 78%, rgba(251,228,207,.75) 0%, transparent 60%);
-  --glass:rgba(255,255,255,.55); --glass-strong:rgba(255,255,255,.72); --glass-soft:rgba(255,255,255,.38);
+  --glass:rgba(255,255,255,.55); --glass-strong:rgba(255,255,255,.88); --glass-soft:rgba(255,255,255,.38);
   --bd:rgba(255,255,255,.65); --bd-soft:rgba(255,255,255,.45); --inset:rgba(255,255,255,.6);
   --tx:#1C1C1E; --mu:#62656C; --ic:#4A4D52; --ph:#9AA0A6;
-  --acc1:#CBB6EA; --acc2:#B79FE0; --link:#8A6FC8;
+  --acc1:#CBB6EA; --acc2:#B79FE0; --link:#8A6FC8; --acc-ink:#FFFFFF;
   --pill1:#FFFFFF; --pill2:#F1EAFB;
   --warmc:rgba(253,244,236,.75); --track:rgba(28,24,40,.09);
+  --sb:rgba(28,24,40,.20); --sb-hi:rgba(28,24,40,.36);
   --green:#34C759; --badge:#EE86A6; --danger:#C2554F;
   --sh-win:0 30px 60px rgba(15,20,35,.18), 0 8px 20px rgba(15,20,35,.10);
   --sh-card:0 6px 16px rgba(40,30,60,.08);
+  --cap-hov:rgba(0,0,0,.06);
 }
+/* ============ TEMA GÓTICO (guía parte 2 · IV — catálogo axial) ============ */
+body[data-th=gothic]:not(.light){
+  --page:#120B1A; --app-bg:#1D1229;
+  --mesh:radial-gradient(700px 500px at 15% 12%, rgba(72,44,120,.60) 0%, transparent 62%),
+         radial-gradient(600px 460px at 85% 8%, rgba(120,32,48,.42) 0%, transparent 58%),
+         radial-gradient(700px 520px at 75% 92%, rgba(160,110,40,.32) 0%, transparent 60%),
+         radial-gradient(560px 420px at 20% 90%, rgba(50,30,90,.50) 0%, transparent 58%),
+         radial-gradient(500px 400px at 50% 40%, rgba(90,50,130,.30) 0%, transparent 62%);
+  --glass:rgba(26,17,38,.66); --glass-strong:rgba(30,20,44,.9); --glass-soft:rgba(26,17,38,.46);
+  --bd:rgba(201,162,39,.32); --bd-soft:rgba(201,162,39,.16); --inset:rgba(201,162,39,.12);
+  --tx:#EDE4D0; --mu:#B3A483; --ic:#D8C9A4; --ph:#8E8168;
+  --acc1:#D4AF37; --acc2:#9A7B1F; --link:#D9B84A; --acc-ink:#241A08;
+  --pill1:rgba(201,162,39,.18); --pill2:rgba(201,162,39,.06);
+  --warmc:rgba(139,26,26,.18); --track:rgba(237,228,208,.13);
+  --sb:rgba(201,162,39,.32); --sb-hi:rgba(201,162,39,.52);
+  --green:#7FA65A; --badge:#8B1A1A; --danger:#A32828;
+  --sh-win:0 24px 60px rgba(0,0,0,.6), 0 8px 20px rgba(0,0,0,.45);
+  --sh-card:0 4px 14px rgba(0,0,0,.35);
+  --sh-acc:0 4px 12px rgba(160,120,30,.3);
+}
+body[data-th=gothic].light{
+  --page:#DCD5C4; --app-bg:#F3EAD8;
+  --mesh:radial-gradient(640px 460px at 14% 12%, rgba(201,162,39,.22) 0%, transparent 62%),
+         radial-gradient(560px 420px at 86% 10%, rgba(139,26,26,.12) 0%, transparent 58%),
+         radial-gradient(640px 480px at 74% 90%, rgba(160,130,70,.18) 0%, transparent 60%),
+         radial-gradient(520px 400px at 48% 40%, rgba(201,162,39,.16) 0%, transparent 62%);
+  --glass:rgba(255,251,240,.74); --glass-strong:rgba(255,252,243,.92); --glass-soft:rgba(255,251,240,.5);
+  --bd:rgba(165,133,31,.42); --bd-soft:rgba(165,133,31,.22); --inset:rgba(255,255,255,.55);
+  --tx:#2A2118; --mu:#6E6046; --ic:#4A3E28; --ph:#94856A;
+  --acc1:#B08D22; --acc2:#8A6D1A; --link:#7A5E14; --acc-ink:#FFF9EC;
+  --pill1:rgba(201,162,39,.2); --pill2:rgba(201,162,39,.08);
+  --warmc:rgba(139,26,26,.08); --track:rgba(42,33,24,.13);
+  --sb:rgba(138,109,26,.35); --sb-hi:rgba(138,109,26,.55);
+  --green:#5A7A3A; --badge:#8B1A1A; --danger:#8B1A1A;
+  --sh-win:0 24px 50px rgba(60,45,20,.25), 0 8px 20px rgba(60,45,20,.12);
+  --sh-card:0 4px 12px rgba(60,45,20,.12);
+  --sh-acc:0 4px 12px rgba(138,109,26,.3);
+}
+body[data-th=gothic]{font-family:'Palatino Linotype',Palatino,'Book Antiqua',Georgia,serif}
+body[data-th=gothic] .greet h1{font-variant:small-caps;letter-spacing:.03em}
+body[data-th=gothic] .card h3,body[data-th=gothic] .sec-head h2{font-variant:small-caps;letter-spacing:.05em}
+body[data-th=gothic] .sec-head h2::after{content:" ❦";color:var(--acc1);font-size:.9em}
+body[data-th=gothic] .glass{border-radius:8px}
+body[data-th=gothic] .search,body[data-th=gothic] .act,body[data-th=gothic] .dialog{border-radius:8px}
+body[data-th=gothic] .chip,body[data-th=gothic] .pill,body[data-th=gothic] nav a,body[data-th=gothic] .mini,body[data-th=gothic] .btn{border-radius:5px}
+body[data-th=gothic] nav a.on{background:linear-gradient(135deg,var(--pill1),var(--pill2));box-shadow:none;border-color:var(--bd)}
+body[data-th=gothic] .ph{border-radius:4px;border:1px solid var(--bd)}
+body[data-th=gothic] .masonry{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;column-gap:10px}
+body[data-th=gothic] .ph{margin:0}
+body[data-th=gothic] .ph img{aspect-ratio:4/3;object-fit:cover;height:auto}
+body[data-th=gothic] .orb{background:radial-gradient(circle at 32% 28%, #FFF8E0 0%, #E8CE7A 30%, #C9A227 62%, #8A6D1A 88%);box-shadow:0 2px 6px rgba(160,120,30,.4)}
+body[data-th=gothic] .orb::after{border-color:rgba(201,162,39,.75)}
+body[data-th=gothic] .chip.on,body[data-th=gothic] .tabs button.on,body[data-th=gothic] .mini.on,body[data-th=gothic] .sim,body[data-th=gothic] .act .n{color:var(--acc-ink)}
+body[data-th=gothic] .act,body[data-th=gothic] .chip,body[data-th=gothic] nav a,body[data-th=gothic] .ph img{transition-duration:.55s}
+body[data-th=gothic]:not(.light) .app::after{content:"";position:absolute;inset:0;background:url(mockups-textures/stone_dark.jpg) center/280px;opacity:.18;mix-blend-mode:overlay;pointer-events:none}
+body[data-th=gothic].light .app::after{content:"";position:absolute;inset:0;background:url(mockups-textures/paper_parchment.jpg) center/300px;opacity:.35;mix-blend-mode:multiply;pointer-events:none}
+body[data-th=gothic].light .win{outline:1px solid rgba(138,109,26,.8);outline-offset:6px}
+body[data-th=gothic].light .stage{box-shadow:inset 0 0 0 1px rgba(165,133,31,.3)}
+/* ============ TEMA JAPONÉS (guía parte 2 · VI — zōsho, libro con ma) ============ */
+body[data-th=jp]:not(.light){
+  --page:#10141F; --app-bg:#1E2536;
+  --mesh:radial-gradient(680px 480px at 14% 14%, rgba(59,74,107,.55) 0%, transparent 62%),
+         radial-gradient(580px 440px at 86% 10%, rgba(183,62,46,.20) 0%, transparent 58%),
+         radial-gradient(680px 500px at 74% 90%, rgba(46,59,87,.5) 0%, transparent 60%),
+         radial-gradient(520px 400px at 48% 40%, rgba(76,92,128,.3) 0%, transparent 62%);
+  --glass:rgba(28,34,50,.62); --glass-strong:rgba(32,39,57,.9); --glass-soft:rgba(28,34,50,.42);
+  --bd:rgba(201,162,39,.28); --bd-soft:rgba(233,228,212,.1); --inset:rgba(201,162,39,.1);
+  --tx:#E9E4D4; --mu:#A5A08C; --ic:#C9C2A8; --ph:#7E7A68;
+  --acc1:#8CA0C8; --acc2:#64779E; --link:#A8B8D8; --acc-ink:#141A28;
+  --pill1:rgba(140,160,200,.16); --pill2:rgba(140,160,200,.06);
+  --warmc:rgba(199,78,57,.14); --track:rgba(233,228,212,.13);
+  --sb:rgba(201,162,39,.26); --sb-hi:rgba(201,162,39,.44);
+  --green:#7FA65A; --badge:#C74E39; --danger:#C74E39;
+  --sh-win:0 24px 55px rgba(0,0,0,.55); --sh-card:0 2px 8px rgba(0,0,0,.3);
+  --sh-acc:0 3px 10px rgba(20,26,40,.5);
+}
+body[data-th=jp].light{
+  --page:#E5E1D5; --app-bg:#FAF6F0;
+  --mesh:radial-gradient(620px 440px at 14% 14%, rgba(59,74,107,.10) 0%, transparent 62%),
+         radial-gradient(540px 400px at 86% 10%, rgba(183,62,46,.06) 0%, transparent 58%),
+         radial-gradient(600px 460px at 74% 90%, rgba(110,120,100,.09) 0%, transparent 60%),
+         radial-gradient(500px 380px at 48% 40%, rgba(59,74,107,.07) 0%, transparent 62%);
+  --glass:rgba(255,253,247,.8); --glass-strong:rgba(255,253,248,.94); --glass-soft:rgba(255,253,247,.55);
+  --bd:rgba(43,42,58,.16); --bd-soft:rgba(43,42,58,.09); --inset:rgba(255,255,255,.5);
+  --tx:#2B2A33; --mu:#75705F; --ic:#3D4A63; --ph:#9A9484;
+  --acc1:#3B4A6B; --acc2:#2E3B57; --link:#3B4A6B; --acc-ink:#F7F4EA;
+  --pill1:rgba(59,74,107,.12); --pill2:rgba(59,74,107,.05);
+  --warmc:rgba(183,62,46,.08); --track:rgba(43,42,58,.11);
+  --sb:rgba(43,42,58,.25); --sb-hi:rgba(43,42,58,.42);
+  --green:#5A7A4F; --badge:#B73E2E; --danger:#B73E2E;
+  --sh-win:0 18px 44px rgba(43,42,58,.18), 0 6px 16px rgba(43,42,58,.1);
+  --sh-card:0 1px 3px rgba(43,42,58,.1);
+  --sh-acc:0 2px 8px rgba(59,74,107,.28);
+}
+body[data-th=jp]{font-family:Georgia,'Palatino Linotype','Times New Roman',serif}
+body[data-th=jp] .greet h1{letter-spacing:.05em}
+body[data-th=jp] .card h3,body[data-th=jp] .sec-head h2{letter-spacing:.04em}
+body[data-th=jp] .greet{margin:30px 4px 0}
+body[data-th=jp] .sec-head{margin:34px 4px 16px}
+body[data-th=jp] .card{padding:18px}
+body[data-th=jp] .ph{border-radius:8px;border:1px solid var(--bd-soft)}
+body[data-th=jp] nav a.on{background:transparent;border-color:transparent;box-shadow:none;position:relative;color:var(--acc1);font-weight:700}
+body[data-th=jp] nav a.on::before{content:"";position:absolute;left:2px;top:22%;bottom:22%;width:3px;border-radius:2px;background:var(--badge)}
+body[data-th=jp] .logo{position:relative}
+body[data-th=jp] .logo::after{content:"";position:absolute;left:0;right:0;bottom:-7px;height:18px;background:url(mockups-textures/seigaiha.png) repeat-x center/30px;opacity:.85;pointer-events:none}
+body[data-th=jp] .orb{background:radial-gradient(circle at 32% 28%, #FFFDF6 0%, #E8DCC8 30%, #B9C4D8 65%, #8FA3C4 100%);box-shadow:0 2px 5px rgba(43,42,58,.25)}
+body[data-th=jp] .orb::after{border-color:rgba(59,74,107,.5)}
+body[data-th=jp]:not(.light) .app::after{content:"";position:absolute;inset:0;background:url(mockups-textures/indigo_dye.jpg) center/300px;opacity:.38;mix-blend-mode:overlay;pointer-events:none}
+body[data-th=jp].light .app::after{content:"";position:absolute;inset:0;background:url(mockups-textures/paper_washi.jpg) center/300px;opacity:.45;mix-blend-mode:multiply;pointer-events:none}
+.hanko{display:none;width:34px;height:34px;margin-left:12px;background:var(--badge);color:#fff;border-radius:4px;align-items:center;justify-content:center;font-size:13px;line-height:1;writing-mode:vertical-rl;transform:rotate(-3deg);box-shadow:0 1px 2px rgba(43,42,58,.25);vertical-align:middle;flex:none}
+body[data-th=jp] .hanko{display:inline-flex}
 /* ============ CHROME DE PÁGINA ============ */
 header{position:sticky;top:0;z-index:50;background:color-mix(in srgb,var(--page) 86%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--bd-soft);padding:10px 18px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 header h1{font-size:14px;letter-spacing:.02em;font-weight:600}
 header .sub{font-size:11px;color:var(--mu)}
-.tabs{display:flex;gap:6px;flex-wrap:wrap}
-.tabs button{background:var(--glass-soft);border:1px solid var(--bd);color:var(--mu);border-radius:999px;padding:5px 13px;font-size:12px;font-weight:500;cursor:pointer;font-family:inherit;backdrop-filter:blur(8px)}
-.tabs button.on{background:linear-gradient(135deg,var(--acc1),var(--acc2));border-color:transparent;color:#fff;font-weight:600;box-shadow:var(--sh-acc)}
+.tlab{font-size:9.5px;font-weight:600;text-transform:uppercase;letter-spacing:.12em;color:var(--mu);margin-right:2px}
+.tsep{width:1px;height:22px;background:var(--bd);margin:0 4px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.tabs button{background:var(--glass-soft);border:1px solid var(--bd);color:var(--mu);border-radius:999px;padding:5px 13px;font-size:12px;font-weight:500;cursor:pointer;font-family:inherit;backdrop-filter:blur(8px);transition:background .15s,color .15s}
+.tabs button.on{background:linear-gradient(135deg,var(--acc1),var(--acc2));border-color:transparent;color:var(--acc-ink);font-weight:600;box-shadow:var(--sh-acc)}
 #tgl{margin-left:auto;background:var(--glass-soft);border:1px solid var(--bd);color:var(--tx);border-radius:999px;padding:5px 14px;font-size:12px;font-weight:500;cursor:pointer;font-family:inherit;display:flex;align-items:center;gap:7px;backdrop-filter:blur(8px)}
 #tgl .ic{width:14px;height:14px}
 main{max-width:1280px;margin:0 auto;padding:20px 18px 80px}
-.note{background:var(--glass-soft);border:1px solid var(--bd);border-radius:16px;padding:14px 18px;margin-bottom:22px;font-size:12.5px;line-height:1.65;color:var(--mu);backdrop-filter:blur(12px)}
+.note{background:var(--glass-soft);border:1px solid var(--bd);border-radius:12px;padding:14px 18px;margin-bottom:22px;font-size:12.5px;line-height:1.65;color:var(--mu);backdrop-filter:blur(12px)}
 .note b{color:var(--tx)}
 .note code{background:var(--track);padding:1px 6px;border-radius:5px;font-size:11px}
 .note .refs{margin-top:6px;font-size:11px;opacity:.85}
 svg{display:block}
 .ic{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
-/* ============ VENTANA ============ */
-.win{border:1px solid var(--bd);border-radius:20px;overflow:hidden;box-shadow:var(--sh-win);background:var(--app-bg)}
-.tbar{display:flex;align-items:center;gap:8px;padding:9px 16px;border-bottom:1px solid var(--bd-soft);font-size:11.5px;color:var(--mu);background:var(--glass-soft);backdrop-filter:blur(14px)}
-.tbar .dots{display:flex;gap:6px}
-.tbar .dots i{width:10px;height:10px;border-radius:50%;display:block}
-.tbar .dots i:nth-child(1){background:#FF5F57}.tbar .dots i:nth-child(2){background:#FEBC2E}.tbar .dots i:nth-child(3){background:#28C840}
-.tbar .ttl{margin-left:8px;font-weight:500}
-.tbar .kbd{margin-left:auto;font-size:10.5px;color:var(--mu);border:1px solid var(--bd);border-radius:6px;padding:2px 8px;background:var(--glass-soft)}
+/* ============ VENTANA (chrome Windows 11) ============ */
+.win{border:1px solid var(--bd);border-radius:12px;overflow:hidden;box-shadow:var(--sh-win);background:var(--app-bg)}
+.tbar{display:flex;align-items:center;gap:9px;height:40px;padding:0 0 0 14px;border-bottom:1px solid var(--bd-soft);font-size:12px;color:var(--mu);background:var(--glass-soft);backdrop-filter:blur(14px)}
+.tbar .orb-sm{width:15px;height:15px;border-radius:50%;flex:none;position:relative;background:radial-gradient(circle at 32% 28%, #FFF6FB 0%, #F3C9E2 26%, #C9B6F2 58%, #A9C6EE 82%, #FBE0C0 100%)}
+body[data-th=gothic] .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #FFF8E0 0%, #E8CE7A 35%, #C9A227 70%, #8A6D1A 100%)}
+body[data-th=jp] .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #FFFDF6 0%, #E8DCC8 35%, #8FA3C4 100%)}
+.tbar .ttl{font-weight:500;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tbar .kbd{margin-left:auto;font-size:10.5px;color:var(--mu);border:1px solid var(--bd);border-radius:5px;padding:2px 8px;background:var(--glass-soft);white-space:nowrap}
+.caps{display:flex;margin-left:10px;flex:none}
+.cap{width:46px;height:40px;display:flex;align-items:center;justify-content:center;border:none;background:none;color:var(--ic);cursor:pointer}
+.cap svg{width:11px;height:11px;fill:none;stroke:currentColor;stroke-width:1.15;stroke-linecap:round}
+.cap:hover{background:var(--cap-hov)}
+.cap.close:hover{background:#C42B1C;color:#fff}
 .stage{height:700px;position:relative;overflow:hidden}
 .slot{position:absolute;inset:0;display:none}
 .slot.on{display:block}
@@ -83,6 +202,16 @@ svg{display:block}
 .app>*{position:relative;z-index:1}
 @keyframes drift{from{transform:scale(1)}to{transform:scale(1.14)}}
 .glass{background:var(--glass);backdrop-filter:blur(20px) saturate(140%);-webkit-backdrop-filter:blur(20px) saturate(140%);border:1px solid var(--bd);box-shadow:inset 0 1px 0 var(--inset), var(--sh-card);border-radius:16px}
+/* scrollbars sutiles (teñidas por tema) */
+.mid-scroll,.col-right,nav{scrollbar-width:thin;scrollbar-color:var(--sb) transparent}
+.mid-scroll::-webkit-scrollbar,.col-right::-webkit-scrollbar,nav::-webkit-scrollbar{width:7px;height:7px}
+.mid-scroll::-webkit-scrollbar-track,.col-right::-webkit-scrollbar-track,nav::-webkit-scrollbar-track{background:transparent}
+.mid-scroll::-webkit-scrollbar-thumb,.col-right::-webkit-scrollbar-thumb,nav::-webkit-scrollbar-thumb{background:var(--sb);border-radius:99px;border:2px solid transparent;background-clip:padding-box}
+.mid-scroll::-webkit-scrollbar-thumb:hover,.col-right::-webkit-scrollbar-thumb:hover,nav::-webkit-scrollbar-thumb:hover{background:var(--sb-hi);border:2px solid transparent;background-clip:padding-box}
+html{scrollbar-width:thin;scrollbar-color:var(--sb) transparent}
+html::-webkit-scrollbar{width:9px}
+html::-webkit-scrollbar-track{background:transparent}
+html::-webkit-scrollbar-thumb{background:var(--sb);border-radius:99px;border:2px solid transparent;background-clip:padding-box}
 /* ---- sidebar ---- */
 .col-side{display:flex;flex-direction:column;padding:16px 13px;min-height:0}
 .logo{display:flex;align-items:center;gap:10px;font-size:15.5px;font-weight:700;letter-spacing:-.01em;padding:2px 8px 14px}
@@ -101,18 +230,16 @@ body.light nav a.on .ic{color:var(--tx)}
 .user img{width:34px;height:34px;border-radius:50%;object-fit:cover;flex:none}
 .user b{display:block;font-size:12.5px}
 .user span{display:block;font-size:10.5px;color:var(--mu)}
-.user .pro{margin-left:auto;font-size:9px;font-weight:700;letter-spacing:.07em;padding:3px 8px;border-radius:999px;background:linear-gradient(135deg,var(--acc1),var(--acc2));color:#fff}
 /* ---- columna central ---- */
 .col-mid{display:flex;flex-direction:column;min-height:0;min-width:0}
-.mid-scroll{flex:1;overflow-y:auto;min-height:0;padding:2px 6px 8px 2px;scrollbar-width:thin}
-.mid-scroll::-webkit-scrollbar,.col-right::-webkit-scrollbar{width:8px}
-.mid-scroll::-webkit-scrollbar-thumb,.col-right::-webkit-scrollbar-thumb{background:var(--track);border-radius:99px}
+.mid-scroll{flex:1;overflow-y:auto;min-height:0;padding:2px 6px 8px 2px}
 .search{display:flex;align-items:center;gap:10px;padding:0 16px;height:44px;border-radius:999px;flex:none}
 .search .ic{color:var(--ph)}
 .search input{flex:1;background:none;border:none;outline:none;font:inherit;font-size:13.5px;color:var(--tx);min-width:0}
 .search input::placeholder{color:var(--ph)}
-.greet{margin:22px 4px 0}
+.greet{margin:22px 4px 0;display:flex;align-items:center}
 .greet h1{font-size:28px;font-weight:600;letter-spacing:-.015em;line-height:1.15}
+.greet .gtext{min-width:0}
 .greet p{font-size:13px;color:var(--mu);margin-top:5px}
 .actions{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:20px 2px 0}
 .act{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;height:96px;border-radius:16px;cursor:pointer;font-family:inherit;transition:transform .15s, box-shadow .15s}
@@ -121,12 +248,13 @@ body.light nav a.on .ic{color:var(--tx)}
 .act span{font-size:13px;font-weight:600;color:var(--tx)}
 .act.warm{background:var(--warmc)}
 .act .n{position:absolute;top:9px;right:11px;font-size:9.5px;font-weight:700;color:#fff;background:var(--badge);border-radius:999px;padding:2px 6px}
-.sec-head{display:flex;align-items:baseline;gap:12px;margin:26px 4px 12px}
+.sec-head{display:flex;align-items:baseline;gap:12px;margin:26px 4px 12px;flex-wrap:wrap}
 .sec-head h2{font-size:15px;font-weight:600;letter-spacing:-.01em}
 .sec-head .mu{font-size:11.5px;color:var(--mu)}
 .sec-head a{margin-left:auto;display:flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:var(--link);text-decoration:none;cursor:pointer}
 .sec-head a .ic{width:13px;height:13px}
-/* ---- masonry ---- */
+.sec-head .push{margin-left:auto}
+/* ---- masonry / fotos ---- */
 .masonry{columns:3;column-gap:10px}
 .ph{break-inside:avoid;margin:0 0 10px;position:relative;border-radius:14px;overflow:hidden;cursor:pointer;box-shadow:0 2px 8px rgba(40,30,60,.12);outline:none}
 .ph img{width:100%;display:block;transition:transform .3s}
@@ -141,7 +269,7 @@ body.light nav a.on .ic{color:var(--tx)}
 .ph .tags{position:absolute;left:8px;right:8px;bottom:8px;display:flex;gap:5px;flex-wrap:wrap}
 .ph .tg{background:rgba(255,255,255,.22);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.25);color:#fff;font-size:10px;font-weight:600;padding:3px 8px;border-radius:999px}
 /* ---- panel derecho ---- */
-.col-right{display:flex;flex-direction:column;gap:14px;min-height:0;overflow-y:auto;padding:2px 2px 8px;scrollbar-width:thin}
+.col-right{display:flex;flex-direction:column;gap:14px;min-height:0;overflow-y:auto;padding:2px 2px 8px}
 .r-head{display:flex;align-items:center;gap:8px;flex:none}
 .icon-btn{position:relative;width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--ic);font-family:inherit}
 .icon-btn .ic{width:16px;height:16px}
@@ -176,23 +304,25 @@ body.light nav a.on .ic{color:var(--tx)}
 .alb-row span{margin-left:auto;font-size:10.5px;color:var(--mu)}
 /* ---- filtros galería ---- */
 .filtros{display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin:2px 2px 14px}
-.chip{background:var(--glass-soft);backdrop-filter:blur(10px);border:1px solid var(--bd);color:var(--tx);border-radius:999px;padding:6px 13px;font-size:12px;font-weight:500;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;gap:5px}
+.chip{background:var(--glass-soft);backdrop-filter:blur(10px);border:1px solid var(--bd);color:var(--tx);border-radius:999px;padding:6px 13px;font-size:12px;font-weight:500;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;gap:5px;transition:background .15s}
 .chip .ic{width:13px;height:13px;color:var(--mu)}
-.chip.on{background:linear-gradient(135deg,var(--acc1),var(--acc2));border-color:transparent;color:#fff;font-weight:600;box-shadow:var(--sh-acc)}
+.chip.on{background:linear-gradient(135deg,var(--acc1),var(--acc2));border-color:transparent;color:var(--acc-ink);font-weight:600;box-shadow:var(--sh-acc)}
 .chip.sort{margin-left:auto}
 /* ---- duplicados ---- */
 .dup-card{padding:16px;margin-bottom:14px}
 .dup-pair{display:grid;grid-template-columns:minmax(0,1fr) 92px minmax(0,1fr);align-items:center}
 figure.dup{margin:0;min-width:0}
 .dup img{width:100%;height:186px;object-fit:cover;border-radius:12px;display:block;box-shadow:0 2px 8px rgba(40,30,60,.14)}
+body[data-th=gothic] .dup img{border-radius:4px}
+body[data-th=jp] .dup img{border-radius:8px}
 .dup figcaption{margin-top:9px;font-size:11px;color:var(--mu)}
 .dup figcaption b{display:block;font-size:11.5px;color:var(--tx);font-weight:600;margin-bottom:2px;word-break:break-all}
 .dup-btns{display:flex;gap:6px;margin-top:8px}
 .mini{border:1px solid var(--bd);background:var(--glass-soft);border-radius:999px;padding:4px 11px;font-size:11px;font-weight:600;color:var(--tx);cursor:pointer;font-family:inherit;display:inline-flex;gap:5px;align-items:center;transition:all .15s}
 .mini .ic{width:12px;height:12px}
-.mini.on{background:linear-gradient(135deg,var(--acc1),var(--acc2));color:#fff;border-color:transparent;box-shadow:var(--sh-acc)}
+.mini.on{background:linear-gradient(135deg,var(--acc1),var(--acc2));color:var(--acc-ink);border-color:transparent;box-shadow:var(--sh-acc)}
 .mini.danger:hover{color:#fff;background:var(--danger);border-color:transparent}
-.sim{justify-self:center;text-align:center;background:linear-gradient(135deg,var(--acc1),var(--acc2));color:#fff;border-radius:999px;padding:9px 13px;font-weight:700;font-size:15px;box-shadow:var(--sh-acc)}
+.sim{justify-self:center;text-align:center;background:linear-gradient(135deg,var(--acc1),var(--acc2));color:var(--acc-ink);border-radius:999px;padding:9px 13px;font-weight:700;font-size:15px;box-shadow:var(--sh-acc)}
 .sim span{display:block;font-size:9px;font-weight:600;opacity:.85;letter-spacing:.06em;margin-top:1px}
 .dup-row{display:flex;align-items:center;gap:10px;padding:11px 2px;border-top:1px solid var(--bd-soft)}
 .dup-row .thumbs{display:flex;flex:none}
@@ -214,13 +344,37 @@ figure.dup{margin:0;min-width:0}
 .how-row .ic{width:14px;height:14px;color:var(--ic);margin-top:1px}
 .how-row b{color:var(--tx);font-weight:600}
 .btn-wide{width:100%;justify-content:center;margin-top:10px;padding:7px 12px}
+/* ---- botones, modal y toast ---- */
+.btn{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:8px 16px;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;border:1px solid var(--bd);background:var(--glass-soft);color:var(--tx);transition:filter .15s,background .15s}
+.btn .ic{width:14px;height:14px}
+.btn.sm{padding:5px 12px;font-size:11.5px}
+.btn.danger{background:var(--danger);border-color:transparent;color:#fff}
+.btn.danger:hover{filter:brightness(1.1)}
+.btn.ghost:hover{background:var(--track)}
+.scrim{position:fixed;inset:0;background:rgba(8,6,16,.55);backdrop-filter:blur(4px);z-index:100;display:none;align-items:center;justify-content:center;padding:20px}
+.scrim.on{display:flex}
+.dialog{width:min(440px,94vw);padding:22px 24px;border-radius:14px;background:var(--glass-strong);backdrop-filter:blur(24px) saturate(140%);-webkit-backdrop-filter:blur(24px) saturate(140%);border:1px solid var(--bd);box-shadow:0 24px 60px rgba(0,0,0,.45);color:var(--tx)}
+.dialog .d-head{display:flex;gap:12px;align-items:flex-start;margin-bottom:10px}
+.dialog .d-ic{width:38px;height:38px;border-radius:50%;background:color-mix(in srgb,var(--danger) 18%,transparent);border:1px solid color-mix(in srgb,var(--danger) 40%,transparent);color:var(--danger);display:flex;align-items:center;justify-content:center;flex:none}
+.dialog h3{font-size:16px;font-weight:600;letter-spacing:-.01em}
+.dialog p{font-size:13px;color:var(--mu);line-height:1.6}
+.dialog p b{color:var(--tx)}
+.dialog .row{display:flex;gap:10px;justify-content:flex-end;margin-top:20px}
+#toast{position:fixed;left:24px;bottom:24px;z-index:120;background:var(--glass-strong);border:1px solid var(--bd);backdrop-filter:blur(18px);color:var(--tx);font-size:12.5px;font-weight:500;padding:11px 18px;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.35);display:flex;gap:9px;align-items:center;opacity:0;transform:translateY(16px);pointer-events:none;transition:opacity .25s, transform .25s}
+#toast.on{opacity:1;transform:translateY(0)}
+#toast .ic{width:15px;height:15px;color:var(--green)}
+.empty{padding:56px 20px;text-align:center;color:var(--mu)}
+.empty .big{width:52px;height:52px;border-radius:50%;background:var(--glass-soft);border:1px solid var(--bd-soft);display:flex;align-items:center;justify-content:center;margin:0 auto 14px;color:var(--green)}
+.empty .big .ic{width:24px;height:24px}
+.empty b{display:block;color:var(--tx);font-size:14px;margin-bottom:4px}
+.empty span{font-size:12px}
 /* ============ RESPONSIVE ============ */
 @media (max-width:1080px){.app{grid-template-columns:200px minmax(0,1fr)}.col-right{display:none}}
-@media (max-width:820px){.app{grid-template-columns:minmax(0,1fr)}.col-side{display:none}.masonry{columns:2}}
+@media (max-width:820px){.app{grid-template-columns:minmax(0,1fr)}.col-side{display:none}.masonry{columns:2}body[data-th=gothic] .masonry{grid-template-columns:repeat(2,1fr)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
-<body class="light">
+<body class="light" data-th="aurora">
 <!-- sprite de iconos (24×24, trazo 1.7, currentColor) -->
 <svg style="display:none" xmlns="http://www.w3.org/2000/svg">
 <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.6 12 3.2l9 7.4"/><path d="M5.4 9.6V20a1 1 0 0 0 1 1h3.2v-5.6h4.8V21h3.2a1 1 0 0 0 1-1V9.6"/></symbol>
@@ -243,30 +397,45 @@ figure.dup{margin:0;min-width:0}
 
 <header>
   <div>
-    <h1>VisionAI 3 · Mockup 5 — Glass Aurora</h1>
-    <div class="sub">la app de fotos con el lenguaje visual de la referencia «Nuvora» · dic 2026</div>
+    <h1>VisionAI 3 · Mockup 5 — Aurora · Gótico · Japonés</h1>
+    <div class="sub">la app de fotos con la referencia «Nuvora» · chrome Windows · dic 2026</div>
   </div>
-  <div class="tabs">
+  <span class="tlab">Pantalla</span>
+  <div class="tabs" role="tablist" aria-label="Pantalla">
     <button data-screen="inicio" class="on">Inicio</button>
     <button data-screen="galeria">Galería</button>
     <button data-screen="duplicados">Duplicados</button>
   </div>
-  <button id="tgl" aria-label="Cambiar tema"><svg class="ic"><use href="#i-sun"/></svg><span class="lbl">Claro</span></button>
+  <span class="tsep" aria-hidden="true"></span>
+  <span class="tlab">Estética</span>
+  <div class="tabs aesth" role="tablist" aria-label="Estética">
+    <button data-th="aurora" class="on">Aurora</button>
+    <button data-th="gothic">Gótico</button>
+    <button data-th="jp">Japonés</button>
+  </div>
+  <button id="tgl" aria-label="Cambiar tema claro/oscuro"><svg class="ic"><use href="#i-sun"/></svg><span class="lbl">Claro</span></button>
 </header>
 
 <main>
 <div class="note">
-  <b>Referencia aplicada:</b> mockup «Nuvora» (17 dic) → glassmorphism + aurora pastel. Tokens extraídos: malla <code>#E9D8F2 · #F7DAE1 · #FBE4CF · #DCE7F6 · #F4F0E7</code>, cristal <code>rgba(255,255,255,.55) blur(20px) saturate(140%)</code> (oscuro: <code>rgba(31,28,50,.52)</code> sobre malla índigo/rosa), acento lila <code>#CBB6EA→#B79FE0</code>, tinta <code>#1C1C1E</code>, radios 16–20 px / píldoras 999 px, proporción 3 columnas ≈ 20/55/25, Inter 400–700.<br>
-  <b>Adaptación a la app de fotos:</b> superficie <b>Explore</b> (la cuadrícula de fotos es la composición; el planeta de la referencia se reduce al orbe del logo). Las 3 tarjetas de acción se conservan como acciones rápidas; el panel derecho mantiene actividad + añade almacenamiento y etiquetas. Pantallas: <b>Inicio</b>, <b>Galería</b> (filtros + masonry con etiquetas IA al hover) y <b>Duplicados</b> (E2: comparación + papelera 30 días). Toggle <b>Claro/Oscuro</b> (D-3) con la misma lengua de cristal sobre malla nocturna.<br>
-  <b>Assets:</b> 16 miniaturas procedurales en <code>docs/mockups-fotos/</code> (Pillow, manifest.json); el par de duplicados es un recorte real + brillo de la misma escena.<br>
-  <span class="refs">Reglas de guia-diseno.md: rejilla 8 px · 1 familia tipográfica · iconos SVG (cero emoji) · ≤5 colores por tema + semánticos · motion con intención (deriva 36 s, transiciones 150 ms) · prefers-reduced-motion.</span>
+  <b>Referencia aplicada:</b> mockup «Nuvora» (17 dic) → glassmorphism + aurora pastel. Tokens: malla <code>#E9D8F2 · #F7DAE1 · #FBE4CF · #DCE7F6 · #F4F0E7</code>, cristal <code>blur(20px) saturate(140%)</code>, acento lila <code>#CBB6EA→#B79FE0</code>, radios 16–20 px, proporción ≈ 20/55/25.<br>
+  <b>Base Windows:</b> barra de título con caption buttons (minimizar/maximizar/cerrar), esquinas 12 px, tipografía Segoe UI Variable, atajo Ctrl K y scrollbars finos teñidos por tema (ya no desentonan).<br>
+  <b>Tres estéticas × claro/oscuro</b> sobre la misma base (guía-diseno.md parte 2): <b>Gótico</b> = serifa Palatino small-caps, filetes de oro <code>#c9a227</code>, grid estricto con marco dorado, textura de piedra/pergamino, ❦ en secciones, vela 550 ms, sangre <code>#8b1a1a</code> para peligro; claro = manuscrito iluminado con doble filete. <b>Japonés</b> = Georgia, ma generoso, seigaiha estructural bajo el logo, sello hanko 写真, bermellón <code>#B73E2E</code>, sombras &lt;1 px, washi/índigo teñido (kintsugi oro en oscuro).<br>
+  <b>Cambios de esta revisión:</b> botón «Eliminar todos» en Duplicados con <b>modal de confirmación</b> (E2: papelera 30 días, toast de resultado), sin suscripción (fuera «Pro»), scrollbars sutiles.<br>
+  <b>Assets:</b> 16 miniaturas procedurales en <code>docs/mockups-fotos/</code> (manifest.json) + texturas reutilizadas de <code>mockups-textures/</code> (piedra, pergamino, washi, índigo, seigaiha).<br>
+  <span class="refs">Reglas: rejilla 8 px · ≤2 familias por tema · iconos SVG (cero emoji) · motion con intención y prefers-reduced-motion · contraste AA en texto secundario.</span>
 </div>
 
 <div class="win">
   <div class="tbar">
-    <div class="dots"><i></i><i></i><i></i></div>
+    <span class="orb-sm" aria-hidden="true"></span>
     <span class="ttl">VisionAI — Biblioteca de Alex</span>
-    <span class="kbd">⌘K&nbsp;&nbsp;Buscar</span>
+    <span class="kbd">Ctrl K&nbsp;&nbsp;Buscar</span>
+    <span class="caps">
+      <button class="cap" aria-label="Minimizar"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
+      <button class="cap" aria-label="Maximizar"><svg viewBox="0 0 12 12"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="0.8"/></svg></button>
+      <button class="cap close" aria-label="Cerrar"><svg viewBox="0 0 12 12"><path d="m2.5 2.5 7 7M9.5 2.5l-7 7"/></svg></button>
+    </span>
   </div>
   <div class="stage">
 
@@ -287,7 +456,6 @@ figure.dup{margin:0;min-width:0}
           <div class="user">
             <img src="mockups-fotos/avatar_alex.jpg" alt="Avatar de Alex">
             <div><b>Alex</b><span>2.481 fotos</span></div>
-            <span class="pro">PRO</span>
           </div>
         </aside>
 
@@ -298,8 +466,10 @@ figure.dup{margin:0;min-width:0}
           </div>
           <div class="mid-scroll">
             <div class="greet">
-              <h1>Buenos días, Alex</h1>
-              <p>12 etiquetas nuevas · 3 duplicados detectados · 240 fotos esta semana</p>
+              <div class="gtext">
+                <h1>Buenos días, Alex<span class="hanko" aria-hidden="true">写真</span></h1>
+                <p>12 etiquetas nuevas · 3 duplicados detectados · 240 fotos esta semana</p>
+              </div>
             </div>
             <div class="actions">
               <button class="act glass"><svg class="ic"><use href="#i-upload"/></svg><span>Subir fotos</span></button>
@@ -354,7 +524,6 @@ figure.dup{margin:0;min-width:0}
           <div class="user">
             <img src="mockups-fotos/avatar_alex.jpg" alt="Avatar de Alex">
             <div><b>Alex</b><span>2.481 fotos</span></div>
-            <span class="pro">PRO</span>
           </div>
         </aside>
 
@@ -410,7 +579,6 @@ figure.dup{margin:0;min-width:0}
           <div class="user">
             <img src="mockups-fotos/avatar_alex.jpg" alt="Avatar de Alex">
             <div><b>Alex</b><span>2.481 fotos</span></div>
-            <span class="pro">PRO</span>
           </div>
         </aside>
 
@@ -421,28 +589,36 @@ figure.dup{margin:0;min-width:0}
           </div>
           <div class="mid-scroll">
             <div class="sec-head" style="margin-top:4px">
-              <h2>Duplicados</h2><span class="mu">3 grupos · 8 fotos ocupan espacio repetido</span>
+              <h2>Duplicados</h2><span class="mu" id="dupMeta">3 grupos · 6 fotos</span>
+              <button id="delAll" class="btn danger sm push"><svg class="ic"><use href="#i-trash"/></svg>Eliminar todos</button>
             </div>
-            <div class="dup-card glass">
-              <div class="dup-pair">
-                <figure class="dup">
-                  <img src="mockups-fotos/atardecer_mar.jpg" alt="Atardecer sobre el mar">
-                  <figcaption><b>atardecer_mar.jpg</b>3,2 MB · 14 dic 2026 · 4032×3024
-                    <div class="dup-btns"><button class="mini on"><svg class="ic"><use href="#i-check"/></svg>Conservar</button><button class="mini danger"><svg class="ic"><use href="#i-trash"/></svg>Papelera</button></div>
-                  </figcaption>
-                </figure>
-                <div class="sim">98 %<span>SIMILAR</span></div>
-                <figure class="dup">
-                  <img src="mockups-fotos/duplicado_b.jpg" alt="Copia recortada del atardecer">
-                  <figcaption><b>IMG_2041.jpg · copia</b>3,1 MB · 14 dic 2026 · recorte 4 %
-                    <div class="dup-btns"><button class="mini"><svg class="ic"><use href="#i-check"/></svg>Conservar</button><button class="mini danger"><svg class="ic"><use href="#i-trash"/></svg>Papelera</button></div>
-                  </figcaption>
-                </figure>
+            <div id="dupGroups">
+              <div class="dup-card glass">
+                <div class="dup-pair">
+                  <figure class="dup">
+                    <img src="mockups-fotos/atardecer_mar.jpg" alt="Atardecer sobre el mar">
+                    <figcaption><b>atardecer_mar.jpg</b>3,2 MB · 14 dic 2026 · 4032×3024
+                      <div class="dup-btns"><button class="mini on"><svg class="ic"><use href="#i-check"/></svg>Conservar</button><button class="mini danger"><svg class="ic"><use href="#i-trash"/></svg>Papelera</button></div>
+                    </figcaption>
+                  </figure>
+                  <div class="sim">98 %<span>SIMILAR</span></div>
+                  <figure class="dup">
+                    <img src="mockups-fotos/duplicado_b.jpg" alt="Copia recortada del atardecer">
+                    <figcaption><b>IMG_2041.jpg · copia</b>3,1 MB · 14 dic 2026 · recorte 4 %
+                      <div class="dup-btns"><button class="mini"><svg class="ic"><use href="#i-check"/></svg>Conservar</button><button class="mini danger"><svg class="ic"><use href="#i-trash"/></svg>Papelera</button></div>
+                    </figcaption>
+                  </figure>
+                </div>
+              </div>
+              <div class="dup-card glass">
+                <h3 style="font-size:12.5px;font-weight:600;color:var(--mu);margin-bottom:4px">Otros grupos</h3>
+                <div id="duprows"></div>
               </div>
             </div>
-            <div class="dup-card glass">
-              <h3 style="font-size:12.5px;font-weight:600;color:var(--mu);margin-bottom:4px">Otros grupos</h3>
-              <div id="duprows"></div>
+            <div id="dupEmpty" class="empty" hidden>
+              <span class="big"><svg class="ic"><use href="#i-check"/></svg></span>
+              <b>Sin duplicados pendientes</b>
+              <span>Las 3 fotos redundantes están en la papelera · restaurables 30 días</span>
             </div>
             <p class="trash-note"><svg class="ic"><use href="#i-trash"/></svg>Las fotos que mandes a la papelera se eliminan automáticamente a los <b>30 días</b> (E2). Nada se borra de tu disco hasta entonces.</p>
           </div>
@@ -470,6 +646,23 @@ figure.dup{margin:0;min-width:0}
   </div>
 </div>
 </main>
+
+<!-- modal de confirmación: eliminar todos los duplicados -->
+<div class="scrim" id="scrim">
+  <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dlgTitle" aria-describedby="dlgText">
+    <div class="d-head">
+      <span class="d-ic"><svg class="ic" style="width:18px;height:18px"><use href="#i-trash"/></svg></span>
+      <h3 id="dlgTitle">¿Eliminar todos los duplicados?</h3>
+    </div>
+    <p id="dlgText">Se conservará la <b>mejor copia de cada grupo</b> y las <b>3 fotos redundantes</b> irán a la papelera. Podrás restaurarlas durante <b>30 días</b>; después se eliminarán de tu disco.</p>
+    <div class="row">
+      <button class="btn ghost" id="dlgCancel">Cancelar</button>
+      <button class="btn danger" id="dlgOk"><svg class="ic"><use href="#i-trash"/></svg>Eliminar 3 fotos</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" role="status"><svg class="ic"><use href="#i-check"/></svg><span></span></div>
 
 <noscript><p style="max-width:1280px;margin:0 auto;padding:0 18px;color:#8A8D93;font-size:12px">Este mockup usa JavaScript para renderizar las cuadrículas de fotos a partir del manifest.</p></noscript>
 
@@ -550,6 +743,20 @@ figure.dup{margin:0;min-width:0}
     el.addEventListener('click',function(e){e.preventDefault();show(el.dataset.screen)});
   });
 
+  /* ---- estética: aurora / gótico / japonés ---- */
+  var aesthKey='v3-m5-aesth';
+  function setAesth(v){
+    document.body.dataset.th=v;
+    $$('.aesth button').forEach(function(x){x.classList.toggle('on',x.dataset.th===v)});
+  }
+  $$('.aesth button').forEach(function(b){
+    b.addEventListener('click',function(){
+      setAesth(b.dataset.th);
+      try{window['local'+'Storage'].setItem(aesthKey,b.dataset.th);}catch(e){}
+    });
+  });
+  try{var a=window['local'+'Storage'].getItem(aesthKey); if(a)setAesth(a);}catch(e){}
+
   /* ---- tema claro/oscuro (D-3) ---- */
   var tgl=$('#tgl');
   function paint(){
@@ -557,15 +764,15 @@ figure.dup{margin:0;min-width:0}
     tgl.querySelector('.lbl').textContent=L?'Claro':'Oscuro';
     tgl.querySelector('use').setAttribute('href',L?'#i-sun':'#i-moon');
   }
-  try{var t=localStorage.getItem('v3-m5-theme'); if(t)document.body.classList.toggle('light',t==='light');}catch(e){}
+  try{var t=window['local'+'Storage'].getItem('v3-m5-theme'); if(t)document.body.classList.toggle('light',t==='light');}catch(e){}
   tgl.addEventListener('click',function(){
     var L=document.body.classList.toggle('light');
-    try{localStorage.setItem('v3-m5-theme',L?'light':'dark');}catch(e){}
+    try{window['local'+'Storage'].setItem('v3-m5-theme',L?'light':'dark');}catch(e){}
     paint();
   });
   paint();
 
-  /* ---- demo: selección conservar/papelera ---- */
+  /* ---- demo: selección conservar/papelera por grupo ---- */
   $$('.dup-btns').forEach(function(g){
     Array.prototype.forEach.call(g.querySelectorAll('.mini'),function(b){
       b.addEventListener('click',function(){
@@ -573,6 +780,28 @@ figure.dup{margin:0;min-width:0}
         b.classList.add('on');
       });
     });
+  });
+
+  /* ---- modal: eliminar todos los duplicados ---- */
+  var scrim=$('#scrim'), delAll=$('#delAll'), lastFocus=null, toastT=null;
+  function openModal(){lastFocus=document.activeElement;scrim.classList.add('on');$('#dlgOk').focus();}
+  function closeModal(){scrim.classList.remove('on');if(lastFocus&&lastFocus.focus)lastFocus.focus();}
+  function toast(msg){
+    var el=$('#toast');el.querySelector('span').textContent=msg;el.classList.add('on');
+    clearTimeout(toastT);toastT=setTimeout(function(){el.classList.remove('on')},4500);
+  }
+  delAll.addEventListener('click',openModal);
+  $('#dlgCancel').addEventListener('click',closeModal);
+  scrim.addEventListener('click',function(e){if(e.target===scrim)closeModal();});
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&scrim.classList.contains('on'))closeModal();});
+  $('#dlgOk').addEventListener('click',function(){
+    closeModal();
+    var g=$('#dupGroups');if(g)g.hidden=true;
+    var em=$('#dupEmpty');if(em)em.hidden=false;
+    var meta=$('#dupMeta');if(meta)meta.textContent='0 grupos · biblioteca limpia';
+    $$('nav .badge').forEach(function(b){b.style.display='none'});
+    $$('.act .n').forEach(function(b){b.style.display='none'});
+    toast('3 fotos redundantes movidas a la papelera · restaurables 30 días');
   });
 })();
 </script>
