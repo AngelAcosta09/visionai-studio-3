@@ -116,16 +116,13 @@ Fuentes investigadas (dic 2026): Akilima layer-game-ui, StyleKit (JRPG/Gothic/Ja
 
 ---
 
-## Parte 4 · Mockup 5 (R6): 7 estéticas sobre base «Nuvora» + chrome Windows
+## Parte 4 · Mockup 5 (R7): 4 estéticas sobre base «Nuvora» + chrome Windows
 
 | Estética | Referencia | Tokens clave | Motion firma / modo |
 |---|---|---|---|
 | Aurora | Nuvora (usuario) | malla pastel #E9D8F2…#F4F0E7, cristal blur(20px) saturate(140%), acento #CBB6EA→#B79FE0 | drift 36 s · claro y oscuro |
 | Vaporwave | StyleKit «Neon Retro» | #ff71ce #01cdfe #0d0221, mint #05ffa1, violeta #b967ff, sunlight #fffb96; Space Grotesk + JetBrains Mono; radios 4 px; labels mayúsculas 0.24em | glow fantasma a 2 colores (3 px), drift 600 ms, glitch 2 px al pulsar, scanlines + grid · **solo oscuro** |
-| Liquid Glass | StyleKit Apple Liquid Glass | papel #F3F2ED / mar #25414A, tinta #202929, sage #557B79; cápsulas 999 px, radios 24–28 px; cristal solo en controles flotantes, glint 1 px | spring 420 ms, press 0.96 en 110 ms · **claro y oscuro** |
-| Neumorphism | StyleKit Neumorphism | monocromo #e0e5ec, sombra #b8bcc2, brillo #ffffff, acento #5546E0 (oscurecido de #6d5dfc para pasar AA sobre el base); pesos ≤600 | hover reduce blur («la mano echa sombra»), press invierte a inset · **solo claro** |
-| Flora | Dribbble «Flora Branch» | #040302 #FAFAF9 #512618 #946553 #D1BAB1 #A29F9E; Cormorant Garamond solo display | hairlines finas, grano .03 · **solo oscuro** |
-| Gothic Art | Dribbble «Gothic Art» (Blacklead Studio) | #050404 #3E403D #4E2519 #B2442B #A68E69 #D3BC8F; Playfair Display (itálica en secciones) | filetes de oro viejo, editorial de arte · **solo oscuro** |
-| Survival | Dribbble «RE: Code Veronica» | carbón #040302, crimson #6F0108/#C42130 (REC/badges), oliva #545331, salvia #43594F/#6A8B68, menta #C4DDCD; Cormorant + JetBrains Mono HUD | REC parpadeante, scanlines + viñeta de vigilancia · **solo oscuro** |
+| Neumorphism | StyleKit Neumorphism | monocromo #e0e5ec, sombra #b8bcc2, brillo #ffffff, acento #5546E0 (oscurecido de #6d5dfc para pasar AA sobre la base); pesos ≤600 | hover reduce blur («la mano echa sombra»), press invierte a inset · **solo claro** |
+| Horror Neo | designmd.app «Horror/Gothic Dark» × Neumorphism (DD-13) | base monocroma #1A0000, brillo #3A0808 / sombra #050000 (luz arriba-izquierda), rojo sangre #FF5050 «ganado» solo en impacto, crimson #8B0000, marrón #800000; Pirata One (blackletter) en títulos + JetBrains Mono; grano .07 + viñeta | flicker tenue 9 s, hover scale 1.02 + glow, press a inset · **solo oscuro** |
 
-Regla R6: las estéticas de modo único desactivan el toggle claro/oscuro (la referencia manda; tensión con D-3 anotada en GUI-4 — la resuelve DD-8). «Gothic Art» NO es el antiguo tema «Gótico» (retirado, DD-12). Fuentes de las referencias vía Google Fonts solo en el mockup; en la app real se empaquetan offline (constitución #5).
+Regla R7: las estéticas de modo único desactivan el toggle claro/oscuro (la referencia manda; tensión con D-3 anotada en GUI-4 — la resuelve DD-8). Retiros acumulados: japonesa (DD-11), Gótico (DD-12), Liquid Glass/Flora/Gothic Art/Survival (DD-13). Nota de fusión: la referencia de Neumorphism prohíbe fondo oscuro; Horror Neo es excepción explícita del usuario con par de luces adaptado. Fuentes vía Google Fonts solo en mockup; en la app real se empaquetan offline (constitución #5).

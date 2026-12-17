@@ -38,13 +38,15 @@
 
 ## F6 — Diseño (gate humano; paralelizable con F1–F5)
 - [ ] T21 Presentar 3–4 mockups HTML de la GUI al usuario; registrar la elección como DD-8 (GUI-1, DD-5)
-  - Avance 17 dic (plan R4): lotes 4 y 5 presentados (`mockups-ui-4.html` y
-    `mockups-ui-5.html`); estéticas japonesa (DD-11) y Gótica (DD-12) retiradas a
-    petición del usuario — `docs/referencias-gotico.md` eliminado; mockup 5 rehecho
-    con **7 estéticas**: Aurora + Vaporwave, Liquid Glass, Neumorphism, Flora,
-    Gothic Art y Survival (verificado en navegador: 7/7 temas cambian, 45 imágenes
-    0 rotas, JS `node --check` OK, toggles de modo único correctos, texturas de
-    Vaporwave medidas por píxel). Falta: elección DD-8 del usuario.
+  - Avance 17 dic (plan R5): lotes 4 y 5 presentados (`mockups-ui-4.html` y
+    `mockups-ui-5.html`); retiros por petición del usuario: japonesa (DD-11),
+    Gótico (DD-12, `docs/referencias-gotico.md` eliminado) y Liquid Glass/Flora/
+    Gothic Art/Survival (DD-13); entra **Horror Neo** (fusión designmd
+    Horror/Gothic Dark × Neumorphism). Mockup 5 con **4 estéticas** (Aurora,
+    Vaporwave, Neumorphism, Horror Neo), verificado en navegador: 4/4 temas
+    cambian, 45 imágenes 0 rotas, JS `node --check` OK, toggles de modo único
+    correctos, guard de localStorage con temas retirados → Aurora, QA visual
+    aprobado (relieve y AA medidos). Falta: elección DD-8 del usuario.
 
 ## F7 — GUI
 - [ ] T22 GUI fina sobre la API del core (contrato de F4): hilos, cancelación, español, **toggle claro/oscuro persistido**, vistas de álbumes y etiquetas (GUI-2, GUI-3, GUI-4, D-3)

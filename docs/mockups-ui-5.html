@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <!-- Fuentes de las estéticas (solo mockup; en la app real se empaquetan offline — constitución #5) -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Playfair+Display:ital,wght@0,500;0,700;1,500&family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<title>VisionAI 3 · Mockup 5 — 7 estéticas (Aurora · Vaporwave · Liquid Glass · Neumorphism · Flora · Gothic Art · Survival)</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@400;500&family=Pirata+One&display=swap" rel="stylesheet">
+<title>VisionAI 3 · Mockup 5 — 4 estéticas (Aurora · Vaporwave · Neumorphism · Horror Neo)</title>
 <style>
 /* ============ TOKENS BASE — AURORA (extraídos del mockup de referencia Nuvora) ============ */
 *{box-sizing:border-box;margin:0;padding:0}
@@ -106,67 +106,6 @@ body[data-th=vaporwave] .dup img{border-radius:4px}
 body[data-th=vaporwave] .dialog{clip-path:polygon(0 0,100% 0,100% calc(100% - 2rem),calc(100% - 2rem) 100%,0 100%)}
 body[data-th=vaporwave] .app::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(1,205,254,.12) 0 1px,transparent 1px 4px),repeating-linear-gradient(90deg,rgba(255,113,206,.12) 0 1px,transparent 1px 40px)}
 body[data-th=vaporwave] .stage::after{content:"";position:absolute;left:-25%;right:-25%;bottom:-40px;height:150px;pointer-events:none;opacity:.62;background:repeating-linear-gradient(90deg,rgba(255,113,206,.55) 0 1px,transparent 1px 44px),repeating-linear-gradient(0deg,rgba(1,205,254,.50) 0 1px,transparent 1px 26px);transform:perspective(400px) rotateX(58deg);transform-origin:bottom}
-/* ============ TEMA LIQUID GLASS (stylekit «Liquid Glass» de Apple) ============
-   El cristal es capa de control: navegación/búsqueda/flotantes; la lectura va en
-   superficies sólidas. Glint 1 px dirección-luz, cápsulas 999 px, spring ~420 ms
-   al soltar y compresión 0.96 en ~110 ms al pulsar. Claro (papel #F3F2ED) y
-   oscuro (escena mar profundo #25414A). Sin neón ni bordes arcoíris. */
-body[data-th=liquid].light{
-  --page:#F3F2ED; --app-bg:#EFEEE9;
-  --mesh:radial-gradient(900px 620px at 18% 12%, rgba(160,205,208,.75) 0%, transparent 62%),
-         radial-gradient(820px 560px at 86% 22%, rgba(228,239,235,.90) 0%, transparent 60%),
-         radial-gradient(760px 540px at 66% 92%, rgba(37,65,74,.22) 0%, transparent 62%),
-         radial-gradient(520px 380px at 44% 46%, rgba(85,123,121,.18) 0%, transparent 60%);
-  --glass:rgba(255,255,255,.38); --glass-strong:rgba(252,252,250,.82); --glass-soft:rgba(239,245,242,.55);
-  --bd:rgba(255,255,255,.78); --bd-soft:rgba(32,41,41,.10); --inset:rgba(255,255,255,.92);
-  --tx:#202929; --mu:#5C6664; --ic:#3A4443; --ph:#8A9290;
-  --acc1:#557B79; --acc2:#25414A; --link:#25414A; --acc-ink:#FFFFFF;
-  --pill1:rgba(228,239,235,.92); --pill2:rgba(199,228,229,.55);
-  --warmc:rgba(228,239,235,.55); --track:rgba(32,41,41,.10);
-  --sb:rgba(32,41,41,.24); --sb-hi:rgba(85,123,121,.50);
-  --green:#4E9A78; --badge:#B2554F; --danger:#B2554F;
-  --sh-win:0 16px 40px rgba(19,37,41,.14), 0 4px 12px rgba(19,37,41,.08);
-  --sh-card:0 8px 24px rgba(19,37,41,.10);
-  --sh-acc:0 4px 14px rgba(85,123,121,.28);
-  --cap-hov:rgba(32,41,41,.06);
-}
-body[data-th=liquid]:not(.light){
-  --page:#101C22; --app-bg:#14242B;
-  --mesh:radial-gradient(900px 620px at 16% 10%, rgba(72,128,138,.95) 0%, transparent 62%),
-         radial-gradient(780px 540px at 86% 18%, rgba(135,190,186,.55) 0%, transparent 60%),
-         radial-gradient(840px 560px at 68% 92%, rgba(24,44,52,.92) 0%, transparent 62%),
-         radial-gradient(520px 380px at 42% 48%, rgba(199,228,229,.22) 0%, transparent 60%);
-  --glass:rgba(255,255,255,.14); --glass-strong:rgba(23,40,47,.84); --glass-soft:rgba(255,255,255,.09);
-  --bd:rgba(255,255,255,.20); --bd-soft:rgba(255,255,255,.10); --inset:rgba(255,255,255,.30);
-  --tx:#EAF2F0; --mu:#A7B8B5; --ic:#CFDEDB; --ph:#7E918E;
-  --acc1:#8FB8B4; --acc2:#5E8A87; --link:#9CC5C0; --acc-ink:#0E1A1E;
-  --pill1:rgba(199,228,229,.16); --pill2:rgba(143,184,180,.12);
-  --warmc:rgba(199,228,229,.08); --track:rgba(234,242,240,.14);
-  --sb:rgba(234,242,240,.26); --sb-hi:rgba(156,197,192,.50);
-  --green:#6FCF97; --badge:#D98878; --danger:#C96A5E;
-  --sh-win:0 24px 60px rgba(0,0,0,.50), 0 8px 20px rgba(0,0,0,.40);
-  --sh-card:0 10px 28px rgba(0,0,0,.30);
-  --sh-acc:0 4px 14px rgba(0,0,0,.40);
-  --cap-hov:rgba(255,255,255,.08);
-}
-body[data-th=liquid] .glass{border-radius:24px;backdrop-filter:blur(24px) saturate(160%);-webkit-backdrop-filter:blur(24px) saturate(160%);box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 10px 28px rgba(19,37,41,.16)}
-body[data-th=liquid]:not(.light) .glass{box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 18px 44px rgba(0,0,0,.55)}
-body[data-th=liquid] .search,body[data-th=liquid] .pill,body[data-th=liquid] .chip,body[data-th=liquid] .mini,body[data-th=liquid] .btn,body[data-th=liquid] nav a,body[data-th=liquid] .icon-btn{border-radius:999px}
-body[data-th=liquid] .act{border-radius:24px;transition:transform .42s cubic-bezier(.2,.9,.3,1.35),box-shadow .42s}
-body[data-th=liquid] .act:hover{transform:translateY(-2px)}
-body[data-th=liquid] .act:active,body[data-th=liquid] .btn:active,body[data-th=liquid] .chip:active{transform:scale(.96);transition-duration:.11s}
-body[data-th=liquid] .dialog{border-radius:28px}
-body[data-th=liquid] #toast{border-radius:16px}
-body[data-th=liquid] .ph{border-radius:18px}
-body[data-th=liquid] .dup img{border-radius:18px}
-body[data-th=liquid] .win{border-radius:20px}
-body[data-th=liquid] .tbar{backdrop-filter:blur(24px) saturate(160%);-webkit-backdrop-filter:blur(24px) saturate(160%)}
-body[data-th=liquid] .orb{background:radial-gradient(circle at 32% 28%, #FFFFFF 0%, #C7E4E5 42%, #557B79 78%, #25414A 100%);box-shadow:0 2px 10px rgba(37,65,74,.30)}
-body[data-th=liquid] .orb::after{border-color:rgba(255,255,255,.75)}
-body[data-th=liquid]:not(.light) .orb::after{border-color:rgba(199,228,229,.50)}
-body[data-th=liquid] .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #FFFFFF 0%, #C7E4E5 48%, #557B79 100%)}
-body[data-th=liquid] .app::before{animation-duration:52s}
-body[data-th=liquid] :focus-visible{outline:2px solid var(--acc1);outline-offset:3px}
 /* ============ TEMA NEUMORPHISM (stylekit «Neumorphism» — SOLO claro) ============
    Monocromo #e0e5ec: cada elemento comparte el color del fondo; una única luz
    arriba-izquierda (brillo #ffffff, sombra #b8bcc2 abajo-derecha). Convexo =
@@ -218,120 +157,76 @@ body[data-th=neu] .badge{border-radius:999px;box-shadow:2px 2px 4px #b8bcc2,-2px
 body[data-th=neu] .orb{background:radial-gradient(circle at 32% 28%, #FFFFFF 0%, #EEF0F4 55%, #C6CCD6 100%);box-shadow:3px 3px 6px #b8bcc2,-3px -3px 6px #ffffff}
 body[data-th=neu] .orb::after{border-color:rgba(109,93,252,.45)}
 body[data-th=neu] .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #FFFFFF 0%, #DFE3EA 60%, #B8BCC2 100%)}
-/* ============ TEMA FLORA (Dribbble «Flora Branch» — editorial botánico) ============
-   #040302 / #FAFAF9 / #512618 / #946553 / #D1BAB1 / #A29F9E. Cormorant
-   Garamond en títulos, hairlines finas, grano .05, mucho aire. SOLO oscuro. */
-body[data-th=flora]{
-  --page:#040302; --app-bg:#0B0908;
-  --mesh:radial-gradient(760px 520px at 12% 8%, rgba(81,38,24,.50) 0%, transparent 60%),
-         radial-gradient(640px 460px at 88% 14%, rgba(148,101,83,.22) 0%, transparent 58%),
-         radial-gradient(700px 500px at 75% 92%, rgba(81,38,24,.35) 0%, transparent 62%),
-         radial-gradient(500px 380px at 45% 45%, rgba(209,186,177,.06) 0%, transparent 60%);
-  --glass:rgba(18,14,12,.72); --glass-strong:rgba(22,17,14,.94); --glass-soft:rgba(18,14,12,.50);
-  --bd:rgba(209,186,177,.18); --bd-soft:rgba(209,186,177,.10); --inset:rgba(250,250,249,.06);
-  --tx:#FAFAF9; --mu:#A29F9E; --ic:#D1BAB1; --ph:#7A736E;
-  --acc1:#C89B84; --acc2:#946553; --link:#D1BAB1; --acc-ink:#1A0F0A;
-  --pill1:rgba(148,101,83,.22); --pill2:rgba(81,38,24,.28);
-  --warmc:rgba(148,101,83,.12); --track:rgba(250,250,249,.10);
-  --sb:rgba(209,186,177,.28); --sb-hi:rgba(200,155,132,.50);
-  --green:#8FA98A; --badge:#B2442B; --danger:#B2442B;
-  --sh-win:0 30px 70px rgba(0,0,0,.70), 0 8px 24px rgba(0,0,0,.50);
-  --sh-card:0 6px 18px rgba(0,0,0,.40);
-  --sh-acc:0 4px 14px rgba(148,101,83,.35);
-  --cap-hov:rgba(209,186,177,.08);
+/* ============ TEMA HORROR NEO (R7 — fusión de «Horror / Gothic Dark»
+   (designmd.app/library/horror-gothic-dark) con Neumorphism, a petición del
+   usuario 17 dic 2026) ============
+   Base monocroma #1A0000 «deep blood»: cada elemento comparte el color del fondo
+   y una única luz arriba-izquierda modela el relieve (brillo #2A0404, sombra
+   #0A0000). Blackletter Pirata One en títulos (nunca sans limpia), JetBrains Mono
+   en labels y cuerpo. Grano .07 + viñeta; rojo sangre #FF5050 «ganado» solo en
+   momentos de impacto (activo, badges, focus); crimson #8B0000 y marrón #800000
+   de apoyo. Flicker tenue de 9 s en el titular. SOLO oscuro (designmd: ✗/✓).
+   NOTA: la referencia de Neumorphism prohíbe fondo oscuro («no hay luz que
+   modelar») — esta fusión es decisión explícita del usuario (DD-13). */
+body[data-th=hneu]{
+  --page:#1A0000; --app-bg:#1A0000;
+  --mesh:radial-gradient(120% 100% at 50% 28%, rgba(51,0,0,.40) 0%, transparent 58%),
+         radial-gradient(95% 85% at 50% 50%, transparent 48%, rgba(0,0,0,.62) 100%);
+  --glass:#1A0000; --glass-strong:#1C0202; --glass-soft:#1A0000;
+  --bd:rgba(26,0,0,0); --bd-soft:rgba(8,0,0,.55); --inset:rgba(255,80,80,.05);
+  --tx:#EEDFDF; --mu:#B59A9A; --ic:#D2B2B2; --ph:#7A6060;
+  --acc1:#FF5050; --acc2:#C0392B; --link:#FF6A6A; --acc-ink:#1A0000;
+  --pill1:#1E0202; --pill2:#1E0202;
+  --warmc:rgba(139,0,0,.10); --track:rgba(6,0,0,.65);
+  --sb:rgba(139,0,0,.50); --sb-hi:rgba(255,80,80,.55);
+  --green:#9E3B3B; --badge:#FF5050; --danger:#FF5050;
+  --sh-win:18px 18px 44px #040000,-18px -18px 44px #3A0808;
+  --sh-card:10px 10px 22px #050000,-10px -10px 22px #3A0808;
+  --sh-acc:5px 5px 12px #050000,-5px -5px 12px #320707;
+  --cap-hov:rgba(255,80,80,.08);
 }
-body[data-th=flora] .logo,body[data-th=flora] .greet h1,body[data-th=flora] .sec-head h2{font-family:'Cormorant Garamond',Georgia,serif}
-body[data-th=flora] .greet h1{font-weight:600;font-size:33px;letter-spacing:.015em}
-body[data-th=flora] .sec-head h2{font-size:20px;font-weight:600;letter-spacing:.02em}
-body[data-th=flora] .sec-head{border-bottom:1px solid var(--bd-soft);padding-bottom:9px}
-body[data-th=flora] .card h3{text-transform:uppercase;letter-spacing:.15em;font-size:10.5px}
-body[data-th=flora] .logo{font-size:20px;font-weight:600;letter-spacing:.05em}
-body[data-th=flora] .glass{border-radius:8px}
-body[data-th=flora] .ph{border-radius:8px}
-body[data-th=flora] .dup img{border-radius:8px}
-body[data-th=flora] nav a.on{background:linear-gradient(135deg,var(--pill1),transparent);border-color:var(--bd)}
-body[data-th=flora] .orb{background:radial-gradient(circle at 32% 28%, #EAD9CC 0%, #C89B84 36%, #946553 70%, #512618 100%);box-shadow:0 2px 10px rgba(81,38,24,.55)}
-body[data-th=flora] .orb::after{border-color:rgba(200,155,132,.55)}
-body[data-th=flora] .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #EAD9CC 0%, #C89B84 45%, #512618 100%)}
-body[data-th=flora] .app::after{content:"";position:absolute;inset:0;background:url(mockups-textures/grain.jpg) center/320px;opacity:.03;mix-blend-mode:overlay;pointer-events:none}
-/* ============ TEMA GOTHIC ART (Dribbble «Gothic Art» — Blacklead Studio) ============
-   #050404 / #3E403D / #4E2519 / #B2442B / #A68E69 / #D3BC8F. Editorial de
-   arte: Playfair Display, óxido como acento, oro viejo en filetes, hormigón
-   .10. SOLO oscuro. (No es el antiguo tema Gótico — retirado, DD-12.) */
-body[data-th=gart]{
-  --page:#050404; --app-bg:#0C0A09;
-  --mesh:radial-gradient(720px 500px at 15% 10%, rgba(78,37,25,.55) 0%, transparent 62%),
-         radial-gradient(600px 440px at 88% 12%, rgba(178,68,43,.18) 0%, transparent 58%),
-         radial-gradient(680px 500px at 72% 92%, rgba(166,142,105,.14) 0%, transparent 60%),
-         radial-gradient(520px 400px at 45% 40%, rgba(62,64,61,.35) 0%, transparent 62%);
-  --glass:rgba(16,13,11,.70); --glass-strong:rgba(20,16,13,.94); --glass-soft:rgba(16,13,11,.48);
-  --bd:rgba(166,142,105,.36); --bd-soft:rgba(166,142,105,.18); --inset:rgba(211,188,143,.10);
-  --tx:#EDE6DA; --mu:#A68E69; --ic:#D3BC8F; --ph:#7C7365;
-  --acc1:#B2442B; --acc2:#8F3520; --link:#D3BC8F; --acc-ink:#FFF4EA;
-  --pill1:rgba(178,68,43,.20); --pill2:rgba(166,142,105,.10);
-  --warmc:rgba(178,68,43,.12); --track:rgba(237,230,218,.10);
-  --sb:rgba(178,68,43,.40); --sb-hi:rgba(211,188,143,.55);
-  --green:#7A8A6A; --badge:#B2442B; --danger:#B2442B;
-  --sh-win:0 30px 70px rgba(0,0,0,.75), 0 8px 24px rgba(0,0,0,.55);
-  --sh-card:0 6px 18px rgba(0,0,0,.45);
-  --sh-acc:0 4px 14px rgba(178,68,43,.40);
-  --cap-hov:rgba(211,188,143,.08);
-}
-body[data-th=gart] .logo,body[data-th=gart] .greet h1,body[data-th=gart] .sec-head h2{font-family:'Playfair Display',Georgia,serif}
-body[data-th=gart] .greet h1{font-weight:700;font-size:31px;letter-spacing:-.005em}
-body[data-th=gart] .sec-head h2{font-size:19px;font-weight:700;font-style:italic}
-body[data-th=gart] .sec-head{border-bottom:1px solid var(--bd);padding-bottom:9px}
-body[data-th=gart] .card h3{text-transform:uppercase;letter-spacing:.17em;font-size:10px}
-body[data-th=gart] .glass{border-radius:4px}
-body[data-th=gart] .ph{border-radius:3px}
-body[data-th=gart] .dup img{border-radius:3px}
-body[data-th=gart] nav a.on{background:linear-gradient(135deg,var(--pill1),transparent);border-color:var(--bd);box-shadow:none}
-body[data-th=gart] .orb{background:radial-gradient(circle at 32% 28%, #F4E6CA 0%, #D3BC8F 30%, #B2442B 66%, #4E2519 100%);box-shadow:0 2px 12px rgba(178,68,43,.50)}
-body[data-th=gart] .orb::after{border-color:rgba(211,188,143,.60)}
-body[data-th=gart] .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #F4E6CA 0%, #B2442B 58%, #4E2519 100%)}
-body[data-th=gart] .bar i{background:linear-gradient(90deg,#B2442B,#8F3520)}
-body[data-th=gart] .app::after{content:"";position:absolute;inset:0;background:url(mockups-textures/concrete_dark.jpg) center/340px;opacity:.10;mix-blend-mode:overlay;pointer-events:none}
-/* ============ TEMA SURVIVAL (Dribbble «Resident Evil: Code Veronica» — HUD) ============
-   Carbón #040302 + crimson #6F0108 + oliva #545331 + salvia #43594F/#6A8B68 +
-   menta pálida #C4DDCD. Serif gótica (Cormorant) + mono HUD (JetBrains Mono),
-   indicador REC, scanlines suaves y viñeta de vigilancia. SOLO oscuro. */
-body[data-th=surv]{
-  --page:#040302; --app-bg:#0A0B0A;
-  --mesh:radial-gradient(700px 500px at 14% 10%, rgba(111,1,8,.30) 0%, transparent 62%),
-         radial-gradient(620px 460px at 86% 12%, rgba(67,89,79,.30) 0%, transparent 58%),
-         radial-gradient(680px 500px at 72% 92%, rgba(84,83,49,.22) 0%, transparent 62%),
-         radial-gradient(520px 400px at 45% 45%, rgba(196,221,205,.05) 0%, transparent 60%);
-  --glass:rgba(10,12,11,.78); --glass-strong:rgba(12,14,13,.95); --glass-soft:rgba(10,12,11,.55);
-  --bd:rgba(106,139,104,.30); --bd-soft:rgba(106,139,104,.15); --inset:rgba(196,221,205,.08);
-  --tx:#C4DDCD; --mu:#7E8F80; --ic:#A8C0AC; --ph:#5D6B60;
-  --acc1:#A31220; --acc2:#6F0108; --link:#8FB08E; --acc-ink:#F4E9E4;
-  --pill1:rgba(111,1,8,.22); --pill2:rgba(67,89,79,.18);
-  --warmc:rgba(163,18,32,.10); --track:rgba(196,221,205,.12);
-  --sb:rgba(163,18,32,.40); --sb-hi:rgba(143,176,142,.55);
-  --green:#6A8B68; --badge:#C42130; --danger:#A31220;
-  --sh-win:0 30px 70px rgba(0,0,0,.80), 0 0 30px rgba(111,1,8,.12);
-  --sh-card:0 6px 18px rgba(0,0,0,.50);
-  --sh-acc:0 4px 14px rgba(111,1,8,.45);
-  --cap-hov:rgba(196,221,205,.07);
-}
-body[data-th=surv] .logo,body[data-th=surv] .greet h1,body[data-th=surv] .sec-head h2{font-family:'Cormorant Garamond',Georgia,serif}
-body[data-th=surv] .greet h1{font-weight:600;font-size:29px;text-transform:uppercase;letter-spacing:.09em}
-body[data-th=surv] .sec-head h2{font-size:18px;font-weight:600;letter-spacing:.05em;text-transform:uppercase}
-body[data-th=surv] nav a,body[data-th=surv] .chip,body[data-th=surv] .mini,body[data-th=surv] .btn,body[data-th=surv] .card h3,body[data-th=surv] .pill,body[data-th=surv] .tlab,body[data-th=surv] .kbd,body[data-th=surv] .dup-row .pct{font-family:'JetBrains Mono',ui-monospace,'Cascadia Mono','Courier New',monospace;text-transform:uppercase;letter-spacing:.10em}
-body[data-th=surv] .card h3{font-size:10px;letter-spacing:.16em}
-body[data-th=surv] .glass{border-radius:3px}
-body[data-th=surv] .win{border-radius:3px}
-body[data-th=surv] .ph{border-radius:3px}
-body[data-th=surv] .dup img{border-radius:3px}
-body[data-th=surv] .tbar .ttl::before{content:"REC ●";color:#D6303C;text-shadow:0 0 8px rgba(214,48,60,.8);font-family:'JetBrains Mono',ui-monospace,'Courier New',monospace;font-size:10px;letter-spacing:.14em;margin-right:10px;animation:surv-blink 2.2s steps(1,end) infinite}
-@keyframes surv-blink{0%,55%{opacity:1}56%,100%{opacity:.18}}
-body[data-th=surv] .orb{background:radial-gradient(circle at 32% 28%, #DCEAE0 0%, #6A8B68 42%, #43594F 74%, #141A16 100%);box-shadow:0 0 12px rgba(111,1,8,.40)}
-body[data-th=surv] .orb::after{border-color:rgba(163,18,32,.65)}
-body[data-th=surv] .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #DCEAE0 0%, #6A8B68 52%, #6F0108 100%)}
-body[data-th=surv] .app::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(196,221,205,.028) 0 1px,transparent 1px 3px),radial-gradient(125% 95% at 50% 42%,transparent 52%,rgba(0,0,0,.55) 100%)}
-body[data-th=surv] .bar i{background:linear-gradient(90deg,#6A8B68,#43594F)}
-body[data-th=surv] nav a.on{background:linear-gradient(135deg,var(--pill1),transparent);border-color:rgba(163,18,32,.50);box-shadow:inset 0 0 14px rgba(111,1,8,.18)}
-body[data-th=surv] .act.warm{background:rgba(163,18,32,.06)}
+body[data-th=hneu]{font-family:'JetBrains Mono',ui-monospace,'Cascadia Mono','Courier New',monospace}
+body[data-th=hneu] .logo,body[data-th=hneu] .greet h1,body[data-th=hneu] .sec-head h2{font-family:'Pirata One','UnifrakturMaguntia',Georgia,serif;font-weight:400}
+body[data-th=hneu] .greet h1{font-size:34px;letter-spacing:.02em;color:#F2E4E4;text-shadow:0 0 10px rgba(255,0,0,.45),0 0 26px rgba(139,0,0,.35);animation:hneu-flicker 9s linear infinite}
+@keyframes hneu-flicker{0%,91%,100%{opacity:1}92%{opacity:.5}93%{opacity:.92}94.5%{opacity:.4}96%{opacity:1}}
+body[data-th=hneu] .sec-head h2{font-size:22px;letter-spacing:.03em}
+body[data-th=hneu] .logo{font-size:22px;letter-spacing:.04em}
+body[data-th=hneu] .card h3{text-transform:uppercase;letter-spacing:.16em;font-size:10px}
+body[data-th=hneu] .glass{background:#1A0000;border:none;backdrop-filter:none;-webkit-backdrop-filter:none;border-radius:16px;box-shadow:10px 10px 22px #050000,-10px -10px 22px #3A0808;transition:box-shadow .2s ease-out,transform .2s ease-out}
+body[data-th=hneu] .win{border:none;border-radius:20px}
+body[data-th=hneu] .tbar{background:#1A0000;border-bottom:none;box-shadow:0 6px 14px -6px #000}
+body[data-th=hneu] .search{background:#1A0000;border:none;border-radius:999px;box-shadow:inset 5px 5px 11px #050000,inset -5px -5px 11px #3A0808}
+body[data-th=hneu] .search:focus-within{box-shadow:inset 5px 5px 11px #050000,inset -5px -5px 11px #3A0808,0 0 0 2px #FF5050}
+body[data-th=hneu] .act{background:#1A0000;border:none;border-radius:16px;box-shadow:10px 10px 22px #050000,-10px -10px 22px #3A0808}
+body[data-th=hneu] .act:hover{transform:scale(1.02);box-shadow:8px 8px 20px #080000,-8px -8px 20px #2E0505,0 0 18px rgba(255,80,80,.14)}
+body[data-th=hneu] .act:active{transform:none;box-shadow:inset 6px 6px 13px #050000,inset -6px -6px 13px #3A0808}
+body[data-th=hneu] .act.warm{border-left:4px solid #8B0000}
+body[data-th=hneu] nav a{border:none;border-radius:999px}
+body[data-th=hneu] nav a.on{background:#1A0000;border:none;box-shadow:inset 4px 4px 9px #050000,inset -4px -4px 9px #3A0808;color:#FF5050;text-shadow:0 0 10px rgba(255,0,0,.40)}
+body[data-th=hneu] .chip,body[data-th=hneu] .mini,body[data-th=hneu] .btn,body[data-th=hneu] .pill,body[data-th=hneu] .icon-btn{border:none;border-radius:999px;background:#1A0000;box-shadow:5px 5px 12px #050000,-5px -5px 12px #320707}
+body[data-th=hneu] .chip.on,body[data-th=hneu] .mini.on,body[data-th=hneu] .tabs button.on{background:#1A0000;color:#FF5050;box-shadow:inset 4px 4px 9px #050000,inset -4px -4px 9px #3A0808;text-shadow:0 0 8px rgba(255,0,0,.35)}
+body[data-th=hneu] .btn.danger{background:#1A0000;color:#FF5050;box-shadow:5px 5px 12px #050000,-5px -5px 12px #320707,0 0 12px rgba(255,80,80,.15)}
+body[data-th=hneu] .mini.danger:hover{background:#1A0000;color:#FF5050}
+body[data-th=hneu] #dlgOk{background:linear-gradient(180deg,#A31220,#8B0000);color:#FFE9E9;border:none;border-radius:999px;box-shadow:5px 5px 12px #050000,-5px -5px 12px #320707,0 0 16px rgba(255,80,80,.25);font-weight:700;text-shadow:0 1px 2px rgba(0,0,0,.5)}
+body[data-th=hneu] #dlgOk:hover{background:linear-gradient(180deg,#B21626,#960000);box-shadow:6px 6px 16px #050000,-6px -6px 16px #3A0808,0 0 22px rgba(255,80,80,.35)}
+body[data-th=hneu] #dlgCancel{background:#1A0000;color:#EEDFDF;border:none;border-radius:999px;box-shadow:5px 5px 12px #050000,-5px -5px 12px #320707;font-weight:600}
+body[data-th=hneu] .d-ic{border:none;box-shadow:inset 2px 2px 5px #050000,inset -2px -2px 5px #340707}
+body[data-th=hneu] .bar{background:#1A0000;box-shadow:inset 3px 3px 8px #050000,inset -3px -3px 8px #340707}
+body[data-th=hneu] .bar i{background:linear-gradient(90deg,#800000,#C0392B);box-shadow:0 0 8px rgba(139,0,0,.60)}
+body[data-th=hneu] .badge{background:#FF5050;color:#1A0000;border-radius:999px;box-shadow:2px 2px 5px #080000,-2px -2px 5px #2A0404;font-weight:700}
+body[data-th=hneu] .ph{border-radius:12px;box-shadow:7px 7px 16px #050000,-7px -7px 16px #340707;border:none}
+body[data-th=hneu] .ph:hover{box-shadow:6px 6px 16px #080000,-6px -6px 16px #2E0505,0 0 16px rgba(255,80,80,.12);transform:scale(1.02)}
+body[data-th=hneu] .ph img{filter:saturate(.72) contrast(1.12) brightness(.88)}
+body[data-th=hneu] .dup img{border-radius:12px;box-shadow:none}
+body[data-th=hneu] .dialog{background:#1C0202;border:none;border-radius:20px;box-shadow:14px 14px 30px #060000,-14px -14px 30px #2A0404}
+body[data-th=hneu] #toast{background:#1C0202;border:none;border-radius:16px;box-shadow:10px 10px 22px #060000,-10px -10px 22px #2A0404}
+body[data-th=hneu] .scrim{background:rgba(6,0,0,.72)}
+body[data-th=hneu] .user{background:#1A0000;border:none;border-radius:999px;box-shadow:inset 3px 3px 8px #050000,inset -3px -3px 8px #340707}
+body[data-th=hneu] .orb{background:radial-gradient(circle at 32% 28%, #FF8A8A 0%, #FF5050 26%, #8B0000 62%, #330000 88%, #1A0000 100%);box-shadow:6px 6px 14px #050000,-6px -6px 14px #3A0808,0 0 18px rgba(255,80,80,.40)}
+body[data-th=hneu] .orb::after{border-color:rgba(255,80,80,.40)}
+body[data-th=hneu] .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #FF8A8A 0%, #C0392B 45%, #330000 100%)}
+body[data-th=hneu] .app::after{content:"";position:absolute;inset:0;background:url(mockups-textures/grain.jpg) center/300px;opacity:.07;mix-blend-mode:overlay;pointer-events:none}
+body[data-th=hneu] :focus-visible{outline:2px solid #FF5050;outline-offset:2px}
 /* ============ CHROME DE PÁGINA ============ */
 header{position:sticky;top:0;z-index:50;background:color-mix(in srgb,var(--page) 86%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--bd-soft);padding:10px 18px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 header h1{font-size:14px;letter-spacing:.02em;font-weight:600}
@@ -563,8 +458,8 @@ figure.dup{margin:0;min-width:0}
 
 <header>
   <div>
-    <h1>VisionAI 3 · Mockup 5 — 7 estéticas</h1>
-    <div class="sub">la app de fotos · base «Nuvora» + chrome Windows · Aurora, Vaporwave, Liquid Glass, Neumorphism, Flora, Gothic Art, Survival · dic 2026</div>
+    <h1>VisionAI 3 · Mockup 5 — 4 estéticas</h1>
+    <div class="sub">la app de fotos · base «Nuvora» + chrome Windows · Aurora, Vaporwave, Neumorphism, Horror Neo · dic 2026</div>
   </div>
   <span class="tlab">Pantalla</span>
   <div class="tabs" role="tablist" aria-label="Pantalla">
@@ -577,11 +472,8 @@ figure.dup{margin:0;min-width:0}
   <div class="tabs aesth" role="tablist" aria-label="Estética">
     <button data-th="aurora" class="on">Aurora</button>
     <button data-th="vaporwave">Vaporwave</button>
-    <button data-th="liquid">Liquid Glass</button>
     <button data-th="neu">Neumorphism</button>
-    <button data-th="flora">Flora</button>
-    <button data-th="gart">Gothic Art</button>
-    <button data-th="surv">Survival</button>
+    <button data-th="hneu">Horror Neo</button>
   </div>
   <button id="tgl" aria-label="Cambiar tema claro/oscuro"><svg class="ic"><use href="#i-sun"/></svg><span class="lbl">Claro</span></button>
 </header>
@@ -590,9 +482,9 @@ figure.dup{margin:0;min-width:0}
 <div class="note">
   <b>Referencia aplicada:</b> mockup «Nuvora» (17 dic) → glassmorphism + aurora pastel. Tokens: malla <code>#E9D8F2 · #F7DAE1 · #FBE4CF · #DCE7F6 · #F4F0E7</code>, cristal <code>blur(20px) saturate(140%)</code>, acento lila <code>#CBB6EA→#B79FE0</code>, radios 16–20 px, proporción ≈ 20/55/25.<br>
   <b>Base Windows:</b> barra de título con caption buttons (minimizar/maximizar/cerrar), esquinas 12 px, tipografía Segoe UI Variable, atajo Ctrl K y scrollbars finos teñidos por tema (ya no desentonan).<br>
-  <b>Siete estéticas</b> sobre la misma base Windows. El 17 dic el usuario retiró la japonesa (DD-11) y el antiguo tema «Gótico» («ese diseño es pesimo», DD-12 — fuera también <code>docs/referencias-gotico.md</code>). «Gothic Art» NO es el tema retirado: es una estética nueva tomada de la referencia Blacklead del usuario. Nuevas, de sus referencias: <b>Vaporwave</b> (Neon Retro — <code>#ff71ce #01cdfe #0d0221</code>, Space Grotesk + JetBrains Mono, glow fantasma a dos colores, scanlines + grid en perspectiva, radios 4 px, drift 600 ms, glitch 2 px al pulsar), <b>Liquid Glass</b> (Apple — cristal solo en controles flotantes, glint 1 px, cápsulas, spring 420 ms / press 0.96 en 110 ms; claro papel <code>#F3F2ED</code> y oscuro mar <code>#25414A</code>), <b>Neumorphism</b> (monocromo <code>#e0e5ec</code>, luz dual arriba-izquierda, convexo/cóncavo, acento <code>#6d5dfc</code>; solo claro), <b>Flora</b> (Flora Branch — <code>#040302 #FAFAF9 #946553 #D1BAB1</code>, Cormorant Garamond, grano .05), <b>Gothic Art</b> (Blacklead — <code>#050404 #B2442B #A68E69 #D3BC8F</code>, Playfair Display, oro viejo) y <b>Survival</b> (RE Code Veronica — carbón + crimson <code>#6F0108</code>, salvia <code>#6A8B68</code>, HUD mono, REC parpadeante, viñeta). Los temas de modo único desactivan el toggle claro/oscuro: la referencia manda.<br>
-  <b>Cambios de esta revisión (R6):</b> fuera Gótico y Japonés; entran las 6 estéticas de arriba; las fuentes de las referencias se cargan desde Google Fonts (en la app real se empaquetarán offline — constitución #5).<br>
-  <b>Assets:</b> 16 miniaturas procedurales en <code>docs/mockups-fotos/</code> (manifest.json) + texturas de <code>mockups-textures/</code> (grano para Flora, hormigón para Gothic Art).<br>
+  <b>Cuatro estéticas</b> sobre la misma base Windows: <b>Aurora</b> (Nuvora — malla pastel + cristal), <b>Vaporwave</b> (Neon Retro — <code>#ff71ce #01cdfe #0d0221</code>, Space Grotesk + JetBrains Mono, glow fantasma a dos colores, scanlines + grid, radios 4 px, drift 600 ms, glitch 2 px al pulsar), <b>Neumorphism</b> (monocromo <code>#e0e5ec</code>, luz dual arriba-izquierda, convexo/cóncavo, acento <code>#5546E0</code> AA; solo claro) y <b>Horror Neo</b> (R7 — fusión de <b>Horror/Gothic Dark</b> de designmd.app con <b>Neumorphism</b>: base monocroma <code>#1A0000</code>, sombras duales con luz arriba-izquierda, relieve convexo/cóncavo sin bordes, blackletter <b>Pirata One</b> en títulos, JetBrains Mono en labels, grano .07 + viñeta, rojo sangre <code>#FF5050</code> «ganado» solo en impacto y flicker tenue de 9 s; solo oscuro). Historial de retiros: japonesa (DD-11), Gótico antiguo (DD-12) y —esta revisión— Liquid Glass, Flora, Gothic Art y Survival (DD-13, petición del usuario). Los temas de modo único desactivan el toggle claro/oscuro: la referencia manda.<br>
+    <b>Cambios de esta revisión (R7):</b> fuera Liquid Glass, Flora, Gothic Art y Survival; entra Horror Neo (fusión designmd Horror/Gothic Dark + Neumorphism); las fuentes de las referencias se cargan desde Google Fonts solo en el mockup (en la app real se empaquetan offline — constitución #5).<br>
+    <b>Assets:</b> 16 miniaturas procedurales en <code>docs/mockups-fotos/</code> (manifest.json) + textura de <code>mockups-textures/</code> (grano para Horror Neo).<br>
   <span class="refs">Reglas: rejilla 8 px · ≤2 familias por tema · iconos SVG (cero emoji) · motion con intención y prefers-reduced-motion · contraste AA en texto secundario.</span>
 </div>
 
@@ -914,7 +806,7 @@ figure.dup{margin:0;min-width:0}
   });
 
   /* ---- estética: 7 temas; MODES marca cuáles permiten toggle claro/oscuro ---- */
-  var MODES={aurora:'both',liquid:'both',vaporwave:'dark',neu:'light',flora:'dark',gart:'dark',surv:'dark'};
+  var MODES={aurora:'both',vaporwave:'dark',neu:'light',hneu:'dark'};
   var aesthKey='v3-m5-aesth';
   function setAesth(v){
     document.body.dataset.th=v;

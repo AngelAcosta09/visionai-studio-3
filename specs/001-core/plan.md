@@ -1,12 +1,13 @@
-# Plan 001 — Núcleo VisionAI Studio 3 (R4)
+# Plan 001 — Núcleo VisionAI Studio 3 (R5)
 
-Spec: `spec.md` (R6). Constitución: `memory/constitution.md` (enmienda E1).
+Spec: `spec.md` (R7). Constitución: `memory/constitution.md` (enmienda E1).
 R2 = enmiendas del análisis de diseño del 2026-12-13 (apéndice de evidencias al final).
 R3 = 17 dic 2026: avance de F6 (lotes 4 y 5 de mockups), retiro de la estética
 japonesa (DD-11) y referencias góticas curadas.
 R4 = 17 dic 2026: DD-12 — retirado el tema Gótico del mockup 5 (rechazado por el
-usuario) y eliminado `docs/referencias-gotico.md`; entran 6 estéticas nuevas de sus
-referencias (Vaporwave, Liquid Glass, Neumorphism, Flora, Gothic Art, Survival).
+usuario) y eliminado `docs/referencias-gotico.md`; entran 6 estéticas nuevas.
+R5 = 17 dic 2026: DD-13 — retiradas Liquid Glass, Flora, Gothic Art y Survival;
+entra **Horror Neo** (fusión «Horror/Gothic Dark» de designmd.app × Neumorphism).
 
 ## Stack
 
@@ -94,8 +95,9 @@ visionai_v3/
   versión clara y obscura en `docs/mockups-ui-3.html`; lote 4: 7 temas en
   `docs/mockups-ui-4.html`; lote 5: `docs/mockups-ui-5.html` — base
   glassmorphism «Nuvora» con chrome Windows 11 (esquinas 12 px, caption
-  buttons), **7 estéticas** (R6: Aurora + Vaporwave + Liquid Glass + Neumorphism
-  + Flora + Gothic Art + Survival; el antiguo tema Gótico retirado, DD-12),
+  buttons), **4 estéticas** (R7: Aurora + Vaporwave + Neumorphism + Horror Neo;
+  antes retirados la japonesa (DD-11), el Gótico (DD-12) y Liquid Glass/Flora/
+  Gothic Art/Survival (DD-13)),
   scrollbars teñidas por tema y borrado masivo de duplicados con confirmación),
   el usuario elige; la elección se registra como DD-8. **Paralelizable
   con F1–F5** (los mockups no dependen de los engines); el gate sigue siendo
@@ -152,6 +154,19 @@ visionai_v3/
   Survival/RE Code Veronica), cada una fiel a los tokens y motion de su fuente.
   Las de modo único desactivan el toggle claro/oscuro (tensión con D-3 anotada en
   GUI-4; la resuelve DD-8).
+- **DD-13 (F6, R7)**: segunda poda de estéticas por petición explícita del usuario
+  (17 dic 2026): fuera Liquid Glass, Flora, Gothic Art y Survival; entra **Horror
+  Neo** = fusión de «Horror/Gothic Dark» (designmd.app/library/horror-gothic-dark)
+  con Neumorphism. El mockup 5 queda con 4 estéticas (Aurora, Vaporwave,
+  Neumorphism, Horror Neo). Notas de la fusión: la referencia de Neumorphism
+  prohíbe fondo oscuro («no hay luz que modelar») — el usuario pide la fusión
+  explícitamente, así que se adapta el par de luces (brillo #3A0808 arriba-
+  izquierda / sombra #050000 abajo-derecha sobre base #1A0000) y se documenta la
+  excepción; el rojo sangre #FF5050 se reserva a momentos de impacto (activo,
+  badge, focus, confirmación destructiva) según designmd («blood red is earned»);
+  blackletter Pirata One en títulos (Google Fonts solo en mockup; en la app real
+  empaquetada — constitución #5). QA visual aprobado (relieve percibido, AA del
+  secundario medido, modal sin ambigüedad).
 
 ## Apéndice — Evidencia de sondas (2026-12-13)
 
