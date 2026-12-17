@@ -3,7 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>VisionAI 3 · Mockup 5 — Aurora · Gótico (ref. Nuvora, base Windows)</title>
+<!-- Fuentes de las estéticas (solo mockup; en la app real se empaquetan offline — constitución #5) -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Playfair+Display:ital,wght@0,500;0,700;1,500&family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<title>VisionAI 3 · Mockup 5 — 7 estéticas (Aurora · Vaporwave · Liquid Glass · Neumorphism · Flora · Gothic Art · Survival)</title>
 <style>
 /* ============ TOKENS BASE — AURORA (extraídos del mockup de referencia Nuvora) ============ */
 *{box-sizing:border-box;margin:0;padding:0}
@@ -51,64 +54,284 @@ body.light{
   --sh-card:0 6px 16px rgba(40,30,60,.08);
   --cap-hov:rgba(0,0,0,.06);
 }
-/* ============ TEMA GÓTICO (guía parte 2 · IV — catálogo axial) ============ */
-body[data-th=gothic]:not(.light){
-  --page:#120B1A; --app-bg:#1D1229;
-  --mesh:radial-gradient(700px 500px at 15% 12%, rgba(72,44,120,.60) 0%, transparent 62%),
-         radial-gradient(600px 460px at 85% 8%, rgba(120,32,48,.42) 0%, transparent 58%),
-         radial-gradient(700px 520px at 75% 92%, rgba(160,110,40,.32) 0%, transparent 60%),
-         radial-gradient(560px 420px at 20% 90%, rgba(50,30,90,.50) 0%, transparent 58%),
-         radial-gradient(500px 400px at 50% 40%, rgba(90,50,130,.30) 0%, transparent 62%);
-  --glass:rgba(26,17,38,.66); --glass-strong:rgba(30,20,44,.9); --glass-soft:rgba(26,17,38,.46);
-  --bd:rgba(201,162,39,.32); --bd-soft:rgba(201,162,39,.16); --inset:rgba(201,162,39,.12);
-  --tx:#EDE4D0; --mu:#B3A483; --ic:#D8C9A4; --ph:#8E8168;
-  --acc1:#D4AF37; --acc2:#9A7B1F; --link:#D9B84A; --acc-ink:#241A08;
-  --pill1:rgba(201,162,39,.18); --pill2:rgba(201,162,39,.06);
-  --warmc:rgba(139,26,26,.18); --track:rgba(237,228,208,.13);
-  --sb:rgba(201,162,39,.32); --sb-hi:rgba(201,162,39,.52);
-  --green:#7FA65A; --badge:#8B1A1A; --danger:#A32828;
-  --sh-win:0 24px 60px rgba(0,0,0,.6), 0 8px 20px rgba(0,0,0,.45);
-  --sh-card:0 4px 14px rgba(0,0,0,.35);
-  --sh-acc:0 4px 12px rgba(160,120,30,.3);
+/* ============ TEMA VAPORWAVE (stylekit «Neon Retro» — 17 dic 2026) ============
+   #ff71ce/#01cdfe/#0d0221 + mint #05ffa1 + violeta #b967ff + sunlight #fffb96.
+   Space Grotesk (display) + JetBrains Mono (cuerpo/labels mayúsculas 0.24em).
+   Glow fantasma a dos colores, scanlines + grid, radios 4 px, drift 600 ms,
+   glitch 2 px al pulsar. SOLO oscuro (el tema de la referencia es dark). */
+body[data-th=vaporwave]{
+  --page:#0d0221; --app-bg:#0d0221;
+  --mesh:radial-gradient(700px 500px at 14% 8%, rgba(255,113,206,.30) 0%, transparent 62%),
+         radial-gradient(640px 480px at 86% 10%, rgba(1,205,254,.22) 0%, transparent 58%),
+         radial-gradient(720px 520px at 70% 92%, rgba(185,103,255,.28) 0%, transparent 60%),
+         radial-gradient(560px 420px at 24% 86%, rgba(5,255,161,.10) 0%, transparent 58%);
+  --glass:rgba(255,113,206,.06); --glass-strong:rgba(23,7,46,.94); --glass-soft:rgba(255,113,206,.05);
+  --bd:rgba(1,205,254,.30); --bd-soft:rgba(1,205,254,.15); --inset:rgba(255,113,206,.10);
+  --tx:#F5E9F7; --mu:#C9A8D8; --ic:#E8B4D8; --ph:#9A7FB0;
+  --acc1:#ff71ce; --acc2:#b967ff; --link:#01cdfe; --acc-ink:#160530;
+  --pill1:rgba(255,113,206,.16); --pill2:rgba(1,205,254,.12);
+  --warmc:rgba(255,251,150,.08); --track:rgba(255,113,206,.16);
+  --sb:rgba(255,113,206,.38); --sb-hi:rgba(1,205,254,.55);
+  --green:#05ffa1; --badge:#ff71ce; --danger:#ff3860;
+  --sh-win:0 30px 70px rgba(0,0,0,.65), 0 0 46px rgba(255,113,206,.14);
+  --sh-card:0 0 0 rgba(0,0,0,0);
+  --sh-acc:0 0 18px rgba(255,113,206,.45);
+  --cap-hov:rgba(255,113,206,.14);
 }
-body[data-th=gothic].light{
-  --page:#DCD5C4; --app-bg:#F3EAD8;
-  --mesh:radial-gradient(640px 460px at 14% 12%, rgba(201,162,39,.22) 0%, transparent 62%),
-         radial-gradient(560px 420px at 86% 10%, rgba(139,26,26,.12) 0%, transparent 58%),
-         radial-gradient(640px 480px at 74% 90%, rgba(160,130,70,.18) 0%, transparent 60%),
-         radial-gradient(520px 400px at 48% 40%, rgba(201,162,39,.16) 0%, transparent 62%);
-  --glass:rgba(255,251,240,.74); --glass-strong:rgba(255,252,243,.92); --glass-soft:rgba(255,251,240,.5);
-  --bd:rgba(165,133,31,.42); --bd-soft:rgba(165,133,31,.22); --inset:rgba(255,255,255,.55);
-  --tx:#2A2118; --mu:#6E6046; --ic:#4A3E28; --ph:#94856A;
-  --acc1:#B08D22; --acc2:#8A6D1A; --link:#7A5E14; --acc-ink:#FFF9EC;
-  --pill1:rgba(201,162,39,.2); --pill2:rgba(201,162,39,.08);
-  --warmc:rgba(139,26,26,.08); --track:rgba(42,33,24,.13);
-  --sb:rgba(138,109,26,.35); --sb-hi:rgba(138,109,26,.55);
-  --green:#5A7A3A; --badge:#8B1A1A; --danger:#8B1A1A;
-  --sh-win:0 24px 50px rgba(60,45,20,.25), 0 8px 20px rgba(60,45,20,.12);
-  --sh-card:0 4px 12px rgba(60,45,20,.12);
-  --sh-acc:0 4px 12px rgba(138,109,26,.3);
+body[data-th=vaporwave]{font-family:'JetBrains Mono',ui-monospace,'Cascadia Mono','Courier New',monospace}
+body[data-th=vaporwave] .logo,body[data-th=vaporwave] .greet h1,body[data-th=vaporwave] .sec-head h2,body[data-th=vaporwave] .card h3{font-family:'Space Grotesk','Segoe UI',system-ui,sans-serif}
+body[data-th=vaporwave] nav a,body[data-th=vaporwave] .chip,body[data-th=vaporwave] .mini,body[data-th=vaporwave] .btn,body[data-th=vaporwave] .pill,body[data-th=vaporwave] .tlab,body[data-th=vaporwave] .kbd{text-transform:uppercase;letter-spacing:.18em}
+body[data-th=vaporwave] .card h3{font-size:10.5px;letter-spacing:.24em}
+body[data-th=vaporwave] nav a{font-size:12px}
+body[data-th=vaporwave] .greet h1{font-weight:700;letter-spacing:.02em;background:linear-gradient(90deg,#ff71ce 0%,#b967ff 48%,#01cdfe 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 10px rgba(255,113,206,.55)) drop-shadow(0 0 20px rgba(1,205,254,.35))}
+body[data-th=vaporwave] .sec-head h2,body[data-th=vaporwave] .logo{text-shadow:0 0 10px rgba(255,113,206,.6),0 0 20px rgba(1,205,254,.4)}
+body[data-th=vaporwave] .glass{border-radius:4px;backdrop-filter:blur(8px) saturate(130%);-webkit-backdrop-filter:blur(8px) saturate(130%);box-shadow:3px 3px 0 rgba(1,205,254,.50),-3px -3px 0 rgba(255,113,206,.40)}
+body[data-th=vaporwave] .search,body[data-th=vaporwave] .act,body[data-th=vaporwave] .dialog,body[data-th=vaporwave] #toast,body[data-th=vaporwave] nav a,body[data-th=vaporwave] .chip,body[data-th=vaporwave] .mini,body[data-th=vaporwave] .btn{border-radius:4px}
+body[data-th=vaporwave] .act,body[data-th=vaporwave] .btn{border:1px solid var(--acc1);color:var(--acc1);background:transparent;text-shadow:0 0 10px rgba(255,113,206,.6),0 0 20px rgba(1,205,254,.4);box-shadow:2px 2px 0 rgba(1,205,254,.5),-2px -2px 0 rgba(255,113,206,.3)}
+body[data-th=vaporwave] .act:hover,body[data-th=vaporwave] .btn:hover{background:rgba(255,113,206,.12);transform:translateY(-4px);box-shadow:0 0 24px rgba(255,113,206,.5),3px 3px 0 rgba(1,205,254,.55),-3px -3px 0 rgba(255,113,206,.45)}
+body[data-th=vaporwave] .act:active,body[data-th=vaporwave] .btn:active{animation:vw-glitch .12s steps(2,end) 1}
+@keyframes vw-glitch{0%{transform:translate(0,0)}50%{transform:translate(2px,-2px)}100%{transform:translate(0,0)}}
+body[data-th=vaporwave] .act,body[data-th=vaporwave] .btn,body[data-th=vaporwave] .chip,body[data-th=vaporwave] .mini,body[data-th=vaporwave] .glass{transition-duration:.6s;transition-timing-function:ease-out}
+body[data-th=vaporwave] .chip.on,body[data-th=vaporwave] .mini.on,body[data-th=vaporwave] .tabs button.on{background:rgba(255,113,206,.16);color:#FFD9F2;border:1px solid var(--acc1);box-shadow:0 0 14px rgba(255,113,206,.45);text-shadow:0 0 8px rgba(255,113,206,.5)}
+body[data-th=vaporwave] nav a.on{background:rgba(255,113,206,.14);border:1px solid rgba(255,113,206,.55);box-shadow:0 0 16px rgba(255,113,206,.35),inset 0 0 12px rgba(1,205,254,.10);color:#FFD9F2}
+body[data-th=vaporwave] .bar i{background:linear-gradient(90deg,#ff71ce,#b967ff 50%,#01cdfe);box-shadow:0 0 8px rgba(255,113,206,.6)}
+body[data-th=vaporwave] .sim{background:transparent;border:1px solid #fffb96;color:#fffb96;box-shadow:0 0 14px rgba(255,251,150,.4);text-shadow:0 0 8px rgba(255,251,150,.5)}
+body[data-th=vaporwave] .orb{background:radial-gradient(circle at 32% 28%, #FFFFFF 0%, #ff71ce 38%, #b967ff 66%, #01cdfe 100%);box-shadow:0 0 14px rgba(255,113,206,.7)}
+body[data-th=vaporwave] .orb::after{border-color:rgba(1,205,254,.85)}
+body[data-th=vaporwave] .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #FFFFFF 0%, #ff71ce 42%, #01cdfe 100%)}
+body[data-th=vaporwave] .ph{border-radius:4px;border:1px solid rgba(1,205,254,.22);box-shadow:none}
+body[data-th=vaporwave] .ph:hover{box-shadow:0 0 18px rgba(255,113,206,.45)}
+body[data-th=vaporwave] .ph img{filter:saturate(1.25) contrast(1.06)}
+body[data-th=vaporwave] .dup img{border-radius:4px}
+body[data-th=vaporwave] .dialog{clip-path:polygon(0 0,100% 0,100% calc(100% - 2rem),calc(100% - 2rem) 100%,0 100%)}
+body[data-th=vaporwave] .app::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(1,205,254,.12) 0 1px,transparent 1px 4px),repeating-linear-gradient(90deg,rgba(255,113,206,.12) 0 1px,transparent 1px 40px)}
+body[data-th=vaporwave] .stage::after{content:"";position:absolute;left:-25%;right:-25%;bottom:-40px;height:150px;pointer-events:none;opacity:.62;background:repeating-linear-gradient(90deg,rgba(255,113,206,.55) 0 1px,transparent 1px 44px),repeating-linear-gradient(0deg,rgba(1,205,254,.50) 0 1px,transparent 1px 26px);transform:perspective(400px) rotateX(58deg);transform-origin:bottom}
+/* ============ TEMA LIQUID GLASS (stylekit «Liquid Glass» de Apple) ============
+   El cristal es capa de control: navegación/búsqueda/flotantes; la lectura va en
+   superficies sólidas. Glint 1 px dirección-luz, cápsulas 999 px, spring ~420 ms
+   al soltar y compresión 0.96 en ~110 ms al pulsar. Claro (papel #F3F2ED) y
+   oscuro (escena mar profundo #25414A). Sin neón ni bordes arcoíris. */
+body[data-th=liquid].light{
+  --page:#F3F2ED; --app-bg:#EFEEE9;
+  --mesh:radial-gradient(900px 620px at 18% 12%, rgba(160,205,208,.75) 0%, transparent 62%),
+         radial-gradient(820px 560px at 86% 22%, rgba(228,239,235,.90) 0%, transparent 60%),
+         radial-gradient(760px 540px at 66% 92%, rgba(37,65,74,.22) 0%, transparent 62%),
+         radial-gradient(520px 380px at 44% 46%, rgba(85,123,121,.18) 0%, transparent 60%);
+  --glass:rgba(255,255,255,.38); --glass-strong:rgba(252,252,250,.82); --glass-soft:rgba(239,245,242,.55);
+  --bd:rgba(255,255,255,.78); --bd-soft:rgba(32,41,41,.10); --inset:rgba(255,255,255,.92);
+  --tx:#202929; --mu:#5C6664; --ic:#3A4443; --ph:#8A9290;
+  --acc1:#557B79; --acc2:#25414A; --link:#25414A; --acc-ink:#FFFFFF;
+  --pill1:rgba(228,239,235,.92); --pill2:rgba(199,228,229,.55);
+  --warmc:rgba(228,239,235,.55); --track:rgba(32,41,41,.10);
+  --sb:rgba(32,41,41,.24); --sb-hi:rgba(85,123,121,.50);
+  --green:#4E9A78; --badge:#B2554F; --danger:#B2554F;
+  --sh-win:0 16px 40px rgba(19,37,41,.14), 0 4px 12px rgba(19,37,41,.08);
+  --sh-card:0 8px 24px rgba(19,37,41,.10);
+  --sh-acc:0 4px 14px rgba(85,123,121,.28);
+  --cap-hov:rgba(32,41,41,.06);
 }
-body[data-th=gothic]{font-family:'Palatino Linotype',Palatino,'Book Antiqua',Georgia,serif}
-body[data-th=gothic] .greet h1{font-variant:small-caps;letter-spacing:.03em}
-body[data-th=gothic] .card h3,body[data-th=gothic] .sec-head h2{font-variant:small-caps;letter-spacing:.05em}
-body[data-th=gothic] .sec-head h2::after{content:" ❦";color:var(--acc1);font-size:.9em}
-body[data-th=gothic] .glass{border-radius:8px}
-body[data-th=gothic] .search,body[data-th=gothic] .act,body[data-th=gothic] .dialog{border-radius:8px}
-body[data-th=gothic] .chip,body[data-th=gothic] .pill,body[data-th=gothic] nav a,body[data-th=gothic] .mini,body[data-th=gothic] .btn{border-radius:5px}
-body[data-th=gothic] nav a.on{background:linear-gradient(135deg,var(--pill1),var(--pill2));box-shadow:none;border-color:var(--bd)}
-body[data-th=gothic] .ph{border-radius:4px;border:1px solid var(--bd)}
-body[data-th=gothic] .masonry{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;column-gap:10px}
-body[data-th=gothic] .ph{margin:0}
-body[data-th=gothic] .ph img{aspect-ratio:4/3;object-fit:cover;height:auto}
-body[data-th=gothic] .orb{background:radial-gradient(circle at 32% 28%, #FFF8E0 0%, #E8CE7A 30%, #C9A227 62%, #8A6D1A 88%);box-shadow:0 2px 6px rgba(160,120,30,.4)}
-body[data-th=gothic] .orb::after{border-color:rgba(201,162,39,.75)}
-body[data-th=gothic] .chip.on,body[data-th=gothic] .tabs button.on,body[data-th=gothic] .mini.on,body[data-th=gothic] .sim,body[data-th=gothic] .act .n{color:var(--acc-ink)}
-body[data-th=gothic] .act,body[data-th=gothic] .chip,body[data-th=gothic] nav a,body[data-th=gothic] .ph img{transition-duration:.55s}
-body[data-th=gothic]:not(.light) .app::after{content:"";position:absolute;inset:0;background:url(mockups-textures/stone_dark.jpg) center/280px;opacity:.18;mix-blend-mode:overlay;pointer-events:none}
-body[data-th=gothic].light .app::after{content:"";position:absolute;inset:0;background:url(mockups-textures/paper_parchment.jpg) center/300px;opacity:.35;mix-blend-mode:multiply;pointer-events:none}
-body[data-th=gothic].light .win{outline:1px solid rgba(138,109,26,.8);outline-offset:6px}
-body[data-th=gothic].light .stage{box-shadow:inset 0 0 0 1px rgba(165,133,31,.3)}
+body[data-th=liquid]:not(.light){
+  --page:#101C22; --app-bg:#14242B;
+  --mesh:radial-gradient(900px 620px at 16% 10%, rgba(72,128,138,.95) 0%, transparent 62%),
+         radial-gradient(780px 540px at 86% 18%, rgba(135,190,186,.55) 0%, transparent 60%),
+         radial-gradient(840px 560px at 68% 92%, rgba(24,44,52,.92) 0%, transparent 62%),
+         radial-gradient(520px 380px at 42% 48%, rgba(199,228,229,.22) 0%, transparent 60%);
+  --glass:rgba(255,255,255,.14); --glass-strong:rgba(23,40,47,.84); --glass-soft:rgba(255,255,255,.09);
+  --bd:rgba(255,255,255,.20); --bd-soft:rgba(255,255,255,.10); --inset:rgba(255,255,255,.30);
+  --tx:#EAF2F0; --mu:#A7B8B5; --ic:#CFDEDB; --ph:#7E918E;
+  --acc1:#8FB8B4; --acc2:#5E8A87; --link:#9CC5C0; --acc-ink:#0E1A1E;
+  --pill1:rgba(199,228,229,.16); --pill2:rgba(143,184,180,.12);
+  --warmc:rgba(199,228,229,.08); --track:rgba(234,242,240,.14);
+  --sb:rgba(234,242,240,.26); --sb-hi:rgba(156,197,192,.50);
+  --green:#6FCF97; --badge:#D98878; --danger:#C96A5E;
+  --sh-win:0 24px 60px rgba(0,0,0,.50), 0 8px 20px rgba(0,0,0,.40);
+  --sh-card:0 10px 28px rgba(0,0,0,.30);
+  --sh-acc:0 4px 14px rgba(0,0,0,.40);
+  --cap-hov:rgba(255,255,255,.08);
+}
+body[data-th=liquid] .glass{border-radius:24px;backdrop-filter:blur(24px) saturate(160%);-webkit-backdrop-filter:blur(24px) saturate(160%);box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 10px 28px rgba(19,37,41,.16)}
+body[data-th=liquid]:not(.light) .glass{box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 18px 44px rgba(0,0,0,.55)}
+body[data-th=liquid] .search,body[data-th=liquid] .pill,body[data-th=liquid] .chip,body[data-th=liquid] .mini,body[data-th=liquid] .btn,body[data-th=liquid] nav a,body[data-th=liquid] .icon-btn{border-radius:999px}
+body[data-th=liquid] .act{border-radius:24px;transition:transform .42s cubic-bezier(.2,.9,.3,1.35),box-shadow .42s}
+body[data-th=liquid] .act:hover{transform:translateY(-2px)}
+body[data-th=liquid] .act:active,body[data-th=liquid] .btn:active,body[data-th=liquid] .chip:active{transform:scale(.96);transition-duration:.11s}
+body[data-th=liquid] .dialog{border-radius:28px}
+body[data-th=liquid] #toast{border-radius:16px}
+body[data-th=liquid] .ph{border-radius:18px}
+body[data-th=liquid] .dup img{border-radius:18px}
+body[data-th=liquid] .win{border-radius:20px}
+body[data-th=liquid] .tbar{backdrop-filter:blur(24px) saturate(160%);-webkit-backdrop-filter:blur(24px) saturate(160%)}
+body[data-th=liquid] .orb{background:radial-gradient(circle at 32% 28%, #FFFFFF 0%, #C7E4E5 42%, #557B79 78%, #25414A 100%);box-shadow:0 2px 10px rgba(37,65,74,.30)}
+body[data-th=liquid] .orb::after{border-color:rgba(255,255,255,.75)}
+body[data-th=liquid]:not(.light) .orb::after{border-color:rgba(199,228,229,.50)}
+body[data-th=liquid] .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #FFFFFF 0%, #C7E4E5 48%, #557B79 100%)}
+body[data-th=liquid] .app::before{animation-duration:52s}
+body[data-th=liquid] :focus-visible{outline:2px solid var(--acc1);outline-offset:3px}
+/* ============ TEMA NEUMORPHISM (stylekit «Neumorphism» — SOLO claro) ============
+   Monocromo #e0e5ec: cada elemento comparte el color del fondo; una única luz
+   arriba-izquierda (brillo #ffffff, sombra #b8bcc2 abajo-derecha). Convexo =
+   elevado/clicable, cóncavo = pulsado/contenido. Sin bordes, sin degradados en
+   elementos, radio ≥16 px. Acento violeta #6d5dfc solo en texto o filete.
+   Segoe UI como sustituto de Inter (pesos ≤600). La referencia prohíbe fondo
+   oscuro → el toggle claro/oscuro se desactiva en este tema. */
+body[data-th=neu]{
+  --page:#e0e5ec; --app-bg:#e0e5ec;
+  --mesh:none;
+  --glass:#e0e5ec; --glass-strong:#e0e5ec; --glass-soft:#e0e5ec;
+  --bd:rgba(224,229,236,0); --bd-soft:rgba(184,188,194,.22); --inset:rgba(255,255,255,.90);
+  --tx:#414652; --mu:#6F7581; --ic:#565C69; --ph:#9AA0AC;
+  --acc1:#5546E0; --acc2:#4436C8; --link:#5546E0; --acc-ink:#FFFFFF;
+  --pill1:#e0e5ec; --pill2:#e0e5ec;
+  --warmc:#e0e5ec; --track:#d3d8e0;
+  --sb:rgba(109,93,252,.35); --sb-hi:rgba(109,93,252,.60);
+  --green:#3AA79E; --badge:#ff6b6b; --danger:#E05555;
+  --sh-win:12px 12px 24px #b8bcc2,-12px -12px 24px #ffffff;
+  --sh-card:8px 8px 16px #b8bcc2,-8px -8px 16px #ffffff;
+  --sh-acc:4px 4px 10px #b8bcc2,-4px -4px 10px #ffffff;
+  --cap-hov:rgba(184,188,194,.28);
+}
+body[data-th=neu] .app{background:#e0e5ec}
+body[data-th=neu] .app::before{display:none}
+body[data-th=neu] .glass{background:#e0e5ec;border:none;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:8px 8px 16px #b8bcc2,-8px -8px 16px #ffffff;border-radius:24px;transition:box-shadow .3s ease-in-out}
+body[data-th=neu] .win{border:none;border-radius:20px}
+body[data-th=neu] .tbar{background:#e0e5ec;border-bottom:none}
+body[data-th=neu] .search{background:#e0e5ec;border:none;box-shadow:inset 4px 4px 8px #b8bcc2,inset -4px -4px 8px #ffffff;border-radius:999px}
+body[data-th=neu] .act{background:#e0e5ec;border:none;border-radius:16px;box-shadow:8px 8px 16px #b8bcc2,-8px -8px 16px #ffffff;transition:box-shadow .3s ease-in-out,transform .3s}
+body[data-th=neu] .act:hover{transform:none;box-shadow:4px 4px 8px #b8bcc2,-4px -4px 8px #ffffff}
+body[data-th=neu] .act:active{transform:none;box-shadow:inset 4px 4px 8px #b8bcc2,inset -4px -4px 8px #ffffff}
+body[data-th=neu] .act.warm{border-left:4px solid #5546E0}
+body[data-th=neu] nav a{border:none;border-radius:999px}
+body[data-th=neu] nav a.on{background:#e0e5ec;border:none;box-shadow:inset 3px 3px 6px #b8bcc2,inset -3px -3px 6px #ffffff;color:#5546E0}
+body[data-th=neu] .chip,body[data-th=neu] .mini,body[data-th=neu] .btn,body[data-th=neu] .pill,body[data-th=neu] .icon-btn{border:none;border-radius:999px;background:#e0e5ec;box-shadow:4px 4px 8px #b8bcc2,-4px -4px 8px #ffffff}
+body[data-th=neu] .chip.on,body[data-th=neu] .mini.on,body[data-th=neu] .tabs button.on{background:#e0e5ec;color:#5546E0;box-shadow:inset 3px 3px 6px #b8bcc2,inset -3px -3px 6px #ffffff}
+body[data-th=neu] .btn.danger{background:#e0e5ec;color:#ff6b6b;box-shadow:4px 4px 8px #b8bcc2,-4px -4px 8px #ffffff}
+body[data-th=neu] .mini.danger:hover{background:#e0e5ec;color:#ff6b6b}
+body[data-th=neu] .bar{background:#e0e5ec;box-shadow:inset 2px 2px 5px #b8bcc2,inset -2px -2px 5px #ffffff}
+body[data-th=neu] .bar i{background:rgba(85,70,224,.85)}
+body[data-th=neu] .ph{border-radius:16px;box-shadow:6px 6px 12px #b8bcc2,-6px -6px 12px #ffffff}
+body[data-th=neu] .dup img{border-radius:16px;box-shadow:none}
+body[data-th=neu] .dialog{background:#e0e5ec;border:none;border-radius:24px;box-shadow:12px 12px 24px #b8bcc2,-12px -12px 24px #ffffff}
+body[data-th=neu] #toast{background:#e0e5ec;border:none;box-shadow:8px 8px 16px #b8bcc2,-8px -8px 16px #ffffff}
+body[data-th=neu] .scrim{background:rgba(65,70,82,.35)}
+body[data-th=neu] .user{background:#e0e5ec;border:none;box-shadow:inset 2px 2px 5px #b8bcc2,inset -2px -2px 5px #ffffff}
+body[data-th=neu] .badge{border-radius:999px;box-shadow:2px 2px 4px #b8bcc2,-2px -2px 4px #ffffff}
+body[data-th=neu] .orb{background:radial-gradient(circle at 32% 28%, #FFFFFF 0%, #EEF0F4 55%, #C6CCD6 100%);box-shadow:3px 3px 6px #b8bcc2,-3px -3px 6px #ffffff}
+body[data-th=neu] .orb::after{border-color:rgba(109,93,252,.45)}
+body[data-th=neu] .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #FFFFFF 0%, #DFE3EA 60%, #B8BCC2 100%)}
+/* ============ TEMA FLORA (Dribbble «Flora Branch» — editorial botánico) ============
+   #040302 / #FAFAF9 / #512618 / #946553 / #D1BAB1 / #A29F9E. Cormorant
+   Garamond en títulos, hairlines finas, grano .05, mucho aire. SOLO oscuro. */
+body[data-th=flora]{
+  --page:#040302; --app-bg:#0B0908;
+  --mesh:radial-gradient(760px 520px at 12% 8%, rgba(81,38,24,.50) 0%, transparent 60%),
+         radial-gradient(640px 460px at 88% 14%, rgba(148,101,83,.22) 0%, transparent 58%),
+         radial-gradient(700px 500px at 75% 92%, rgba(81,38,24,.35) 0%, transparent 62%),
+         radial-gradient(500px 380px at 45% 45%, rgba(209,186,177,.06) 0%, transparent 60%);
+  --glass:rgba(18,14,12,.72); --glass-strong:rgba(22,17,14,.94); --glass-soft:rgba(18,14,12,.50);
+  --bd:rgba(209,186,177,.18); --bd-soft:rgba(209,186,177,.10); --inset:rgba(250,250,249,.06);
+  --tx:#FAFAF9; --mu:#A29F9E; --ic:#D1BAB1; --ph:#7A736E;
+  --acc1:#C89B84; --acc2:#946553; --link:#D1BAB1; --acc-ink:#1A0F0A;
+  --pill1:rgba(148,101,83,.22); --pill2:rgba(81,38,24,.28);
+  --warmc:rgba(148,101,83,.12); --track:rgba(250,250,249,.10);
+  --sb:rgba(209,186,177,.28); --sb-hi:rgba(200,155,132,.50);
+  --green:#8FA98A; --badge:#B2442B; --danger:#B2442B;
+  --sh-win:0 30px 70px rgba(0,0,0,.70), 0 8px 24px rgba(0,0,0,.50);
+  --sh-card:0 6px 18px rgba(0,0,0,.40);
+  --sh-acc:0 4px 14px rgba(148,101,83,.35);
+  --cap-hov:rgba(209,186,177,.08);
+}
+body[data-th=flora] .logo,body[data-th=flora] .greet h1,body[data-th=flora] .sec-head h2{font-family:'Cormorant Garamond',Georgia,serif}
+body[data-th=flora] .greet h1{font-weight:600;font-size:33px;letter-spacing:.015em}
+body[data-th=flora] .sec-head h2{font-size:20px;font-weight:600;letter-spacing:.02em}
+body[data-th=flora] .sec-head{border-bottom:1px solid var(--bd-soft);padding-bottom:9px}
+body[data-th=flora] .card h3{text-transform:uppercase;letter-spacing:.15em;font-size:10.5px}
+body[data-th=flora] .logo{font-size:20px;font-weight:600;letter-spacing:.05em}
+body[data-th=flora] .glass{border-radius:8px}
+body[data-th=flora] .ph{border-radius:8px}
+body[data-th=flora] .dup img{border-radius:8px}
+body[data-th=flora] nav a.on{background:linear-gradient(135deg,var(--pill1),transparent);border-color:var(--bd)}
+body[data-th=flora] .orb{background:radial-gradient(circle at 32% 28%, #EAD9CC 0%, #C89B84 36%, #946553 70%, #512618 100%);box-shadow:0 2px 10px rgba(81,38,24,.55)}
+body[data-th=flora] .orb::after{border-color:rgba(200,155,132,.55)}
+body[data-th=flora] .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #EAD9CC 0%, #C89B84 45%, #512618 100%)}
+body[data-th=flora] .app::after{content:"";position:absolute;inset:0;background:url(mockups-textures/grain.jpg) center/320px;opacity:.03;mix-blend-mode:overlay;pointer-events:none}
+/* ============ TEMA GOTHIC ART (Dribbble «Gothic Art» — Blacklead Studio) ============
+   #050404 / #3E403D / #4E2519 / #B2442B / #A68E69 / #D3BC8F. Editorial de
+   arte: Playfair Display, óxido como acento, oro viejo en filetes, hormigón
+   .10. SOLO oscuro. (No es el antiguo tema Gótico — retirado, DD-12.) */
+body[data-th=gart]{
+  --page:#050404; --app-bg:#0C0A09;
+  --mesh:radial-gradient(720px 500px at 15% 10%, rgba(78,37,25,.55) 0%, transparent 62%),
+         radial-gradient(600px 440px at 88% 12%, rgba(178,68,43,.18) 0%, transparent 58%),
+         radial-gradient(680px 500px at 72% 92%, rgba(166,142,105,.14) 0%, transparent 60%),
+         radial-gradient(520px 400px at 45% 40%, rgba(62,64,61,.35) 0%, transparent 62%);
+  --glass:rgba(16,13,11,.70); --glass-strong:rgba(20,16,13,.94); --glass-soft:rgba(16,13,11,.48);
+  --bd:rgba(166,142,105,.36); --bd-soft:rgba(166,142,105,.18); --inset:rgba(211,188,143,.10);
+  --tx:#EDE6DA; --mu:#A68E69; --ic:#D3BC8F; --ph:#7C7365;
+  --acc1:#B2442B; --acc2:#8F3520; --link:#D3BC8F; --acc-ink:#FFF4EA;
+  --pill1:rgba(178,68,43,.20); --pill2:rgba(166,142,105,.10);
+  --warmc:rgba(178,68,43,.12); --track:rgba(237,230,218,.10);
+  --sb:rgba(178,68,43,.40); --sb-hi:rgba(211,188,143,.55);
+  --green:#7A8A6A; --badge:#B2442B; --danger:#B2442B;
+  --sh-win:0 30px 70px rgba(0,0,0,.75), 0 8px 24px rgba(0,0,0,.55);
+  --sh-card:0 6px 18px rgba(0,0,0,.45);
+  --sh-acc:0 4px 14px rgba(178,68,43,.40);
+  --cap-hov:rgba(211,188,143,.08);
+}
+body[data-th=gart] .logo,body[data-th=gart] .greet h1,body[data-th=gart] .sec-head h2{font-family:'Playfair Display',Georgia,serif}
+body[data-th=gart] .greet h1{font-weight:700;font-size:31px;letter-spacing:-.005em}
+body[data-th=gart] .sec-head h2{font-size:19px;font-weight:700;font-style:italic}
+body[data-th=gart] .sec-head{border-bottom:1px solid var(--bd);padding-bottom:9px}
+body[data-th=gart] .card h3{text-transform:uppercase;letter-spacing:.17em;font-size:10px}
+body[data-th=gart] .glass{border-radius:4px}
+body[data-th=gart] .ph{border-radius:3px}
+body[data-th=gart] .dup img{border-radius:3px}
+body[data-th=gart] nav a.on{background:linear-gradient(135deg,var(--pill1),transparent);border-color:var(--bd);box-shadow:none}
+body[data-th=gart] .orb{background:radial-gradient(circle at 32% 28%, #F4E6CA 0%, #D3BC8F 30%, #B2442B 66%, #4E2519 100%);box-shadow:0 2px 12px rgba(178,68,43,.50)}
+body[data-th=gart] .orb::after{border-color:rgba(211,188,143,.60)}
+body[data-th=gart] .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #F4E6CA 0%, #B2442B 58%, #4E2519 100%)}
+body[data-th=gart] .bar i{background:linear-gradient(90deg,#B2442B,#8F3520)}
+body[data-th=gart] .app::after{content:"";position:absolute;inset:0;background:url(mockups-textures/concrete_dark.jpg) center/340px;opacity:.10;mix-blend-mode:overlay;pointer-events:none}
+/* ============ TEMA SURVIVAL (Dribbble «Resident Evil: Code Veronica» — HUD) ============
+   Carbón #040302 + crimson #6F0108 + oliva #545331 + salvia #43594F/#6A8B68 +
+   menta pálida #C4DDCD. Serif gótica (Cormorant) + mono HUD (JetBrains Mono),
+   indicador REC, scanlines suaves y viñeta de vigilancia. SOLO oscuro. */
+body[data-th=surv]{
+  --page:#040302; --app-bg:#0A0B0A;
+  --mesh:radial-gradient(700px 500px at 14% 10%, rgba(111,1,8,.30) 0%, transparent 62%),
+         radial-gradient(620px 460px at 86% 12%, rgba(67,89,79,.30) 0%, transparent 58%),
+         radial-gradient(680px 500px at 72% 92%, rgba(84,83,49,.22) 0%, transparent 62%),
+         radial-gradient(520px 400px at 45% 45%, rgba(196,221,205,.05) 0%, transparent 60%);
+  --glass:rgba(10,12,11,.78); --glass-strong:rgba(12,14,13,.95); --glass-soft:rgba(10,12,11,.55);
+  --bd:rgba(106,139,104,.30); --bd-soft:rgba(106,139,104,.15); --inset:rgba(196,221,205,.08);
+  --tx:#C4DDCD; --mu:#7E8F80; --ic:#A8C0AC; --ph:#5D6B60;
+  --acc1:#A31220; --acc2:#6F0108; --link:#8FB08E; --acc-ink:#F4E9E4;
+  --pill1:rgba(111,1,8,.22); --pill2:rgba(67,89,79,.18);
+  --warmc:rgba(163,18,32,.10); --track:rgba(196,221,205,.12);
+  --sb:rgba(163,18,32,.40); --sb-hi:rgba(143,176,142,.55);
+  --green:#6A8B68; --badge:#C42130; --danger:#A31220;
+  --sh-win:0 30px 70px rgba(0,0,0,.80), 0 0 30px rgba(111,1,8,.12);
+  --sh-card:0 6px 18px rgba(0,0,0,.50);
+  --sh-acc:0 4px 14px rgba(111,1,8,.45);
+  --cap-hov:rgba(196,221,205,.07);
+}
+body[data-th=surv] .logo,body[data-th=surv] .greet h1,body[data-th=surv] .sec-head h2{font-family:'Cormorant Garamond',Georgia,serif}
+body[data-th=surv] .greet h1{font-weight:600;font-size:29px;text-transform:uppercase;letter-spacing:.09em}
+body[data-th=surv] .sec-head h2{font-size:18px;font-weight:600;letter-spacing:.05em;text-transform:uppercase}
+body[data-th=surv] nav a,body[data-th=surv] .chip,body[data-th=surv] .mini,body[data-th=surv] .btn,body[data-th=surv] .card h3,body[data-th=surv] .pill,body[data-th=surv] .tlab,body[data-th=surv] .kbd,body[data-th=surv] .dup-row .pct{font-family:'JetBrains Mono',ui-monospace,'Cascadia Mono','Courier New',monospace;text-transform:uppercase;letter-spacing:.10em}
+body[data-th=surv] .card h3{font-size:10px;letter-spacing:.16em}
+body[data-th=surv] .glass{border-radius:3px}
+body[data-th=surv] .win{border-radius:3px}
+body[data-th=surv] .ph{border-radius:3px}
+body[data-th=surv] .dup img{border-radius:3px}
+body[data-th=surv] .tbar .ttl::before{content:"REC ●";color:#D6303C;text-shadow:0 0 8px rgba(214,48,60,.8);font-family:'JetBrains Mono',ui-monospace,'Courier New',monospace;font-size:10px;letter-spacing:.14em;margin-right:10px;animation:surv-blink 2.2s steps(1,end) infinite}
+@keyframes surv-blink{0%,55%{opacity:1}56%,100%{opacity:.18}}
+body[data-th=surv] .orb{background:radial-gradient(circle at 32% 28%, #DCEAE0 0%, #6A8B68 42%, #43594F 74%, #141A16 100%);box-shadow:0 0 12px rgba(111,1,8,.40)}
+body[data-th=surv] .orb::after{border-color:rgba(163,18,32,.65)}
+body[data-th=surv] .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #DCEAE0 0%, #6A8B68 52%, #6F0108 100%)}
+body[data-th=surv] .app::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(196,221,205,.028) 0 1px,transparent 1px 3px),radial-gradient(125% 95% at 50% 42%,transparent 52%,rgba(0,0,0,.55) 100%)}
+body[data-th=surv] .bar i{background:linear-gradient(90deg,#6A8B68,#43594F)}
+body[data-th=surv] nav a.on{background:linear-gradient(135deg,var(--pill1),transparent);border-color:rgba(163,18,32,.50);box-shadow:inset 0 0 14px rgba(111,1,8,.18)}
+body[data-th=surv] .act.warm{background:rgba(163,18,32,.06)}
 /* ============ CHROME DE PÁGINA ============ */
 header{position:sticky;top:0;z-index:50;background:color-mix(in srgb,var(--page) 86%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--bd-soft);padding:10px 18px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 header h1{font-size:14px;letter-spacing:.02em;font-weight:600}
@@ -131,7 +354,6 @@ svg{display:block}
 .win{border:1px solid var(--bd);border-radius:12px;overflow:hidden;box-shadow:var(--sh-win);background:var(--app-bg)}
 .tbar{display:flex;align-items:center;gap:9px;height:40px;padding:0 0 0 14px;border-bottom:1px solid var(--bd-soft);font-size:12px;color:var(--mu);background:var(--glass-soft);backdrop-filter:blur(14px)}
 .tbar .orb-sm{width:15px;height:15px;border-radius:50%;flex:none;position:relative;background:radial-gradient(circle at 32% 28%, #FFF6FB 0%, #F3C9E2 26%, #C9B6F2 58%, #A9C6EE 82%, #FBE0C0 100%)}
-body[data-th=gothic] .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #FFF8E0 0%, #E8CE7A 35%, #C9A227 70%, #8A6D1A 100%)}
 .tbar .ttl{font-weight:500;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tbar .kbd{margin-left:auto;font-size:10.5px;color:var(--mu);border:1px solid var(--bd);border-radius:5px;padding:2px 8px;background:var(--glass-soft);white-space:nowrap}
 .caps{display:flex;margin-left:10px;flex:none}
@@ -259,7 +481,6 @@ body.light nav a.on .ic{color:var(--tx)}
 .dup-pair{display:grid;grid-template-columns:minmax(0,1fr) 92px minmax(0,1fr);align-items:center}
 figure.dup{margin:0;min-width:0}
 .dup img{width:100%;height:186px;object-fit:cover;border-radius:12px;display:block;box-shadow:0 2px 8px rgba(40,30,60,.14)}
-body[data-th=gothic] .dup img{border-radius:4px}
 .dup figcaption{margin-top:9px;font-size:11px;color:var(--mu)}
 .dup figcaption b{display:block;font-size:11.5px;color:var(--tx);font-weight:600;margin-bottom:2px;word-break:break-all}
 .dup-btns{display:flex;gap:6px;margin-top:8px}
@@ -315,7 +536,7 @@ body[data-th=gothic] .dup img{border-radius:4px}
 .empty span{font-size:12px}
 /* ============ RESPONSIVE ============ */
 @media (max-width:1080px){.app{grid-template-columns:200px minmax(0,1fr)}.col-right{display:none}}
-@media (max-width:820px){.app{grid-template-columns:minmax(0,1fr)}.col-side{display:none}.masonry{columns:2}body[data-th=gothic] .masonry{grid-template-columns:repeat(2,1fr)}}
+@media (max-width:820px){.app{grid-template-columns:minmax(0,1fr)}.col-side{display:none}.masonry{columns:2}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -342,8 +563,8 @@ body[data-th=gothic] .dup img{border-radius:4px}
 
 <header>
   <div>
-    <h1>VisionAI 3 · Mockup 5 — Aurora · Gótico</h1>
-    <div class="sub">la app de fotos con la referencia «Nuvora» · chrome Windows · dic 2026</div>
+    <h1>VisionAI 3 · Mockup 5 — 7 estéticas</h1>
+    <div class="sub">la app de fotos · base «Nuvora» + chrome Windows · Aurora, Vaporwave, Liquid Glass, Neumorphism, Flora, Gothic Art, Survival · dic 2026</div>
   </div>
   <span class="tlab">Pantalla</span>
   <div class="tabs" role="tablist" aria-label="Pantalla">
@@ -355,7 +576,12 @@ body[data-th=gothic] .dup img{border-radius:4px}
   <span class="tlab">Estética</span>
   <div class="tabs aesth" role="tablist" aria-label="Estética">
     <button data-th="aurora" class="on">Aurora</button>
-    <button data-th="gothic">Gótico</button>
+    <button data-th="vaporwave">Vaporwave</button>
+    <button data-th="liquid">Liquid Glass</button>
+    <button data-th="neu">Neumorphism</button>
+    <button data-th="flora">Flora</button>
+    <button data-th="gart">Gothic Art</button>
+    <button data-th="surv">Survival</button>
   </div>
   <button id="tgl" aria-label="Cambiar tema claro/oscuro"><svg class="ic"><use href="#i-sun"/></svg><span class="lbl">Claro</span></button>
 </header>
@@ -364,9 +590,9 @@ body[data-th=gothic] .dup img{border-radius:4px}
 <div class="note">
   <b>Referencia aplicada:</b> mockup «Nuvora» (17 dic) → glassmorphism + aurora pastel. Tokens: malla <code>#E9D8F2 · #F7DAE1 · #FBE4CF · #DCE7F6 · #F4F0E7</code>, cristal <code>blur(20px) saturate(140%)</code>, acento lila <code>#CBB6EA→#B79FE0</code>, radios 16–20 px, proporción ≈ 20/55/25.<br>
   <b>Base Windows:</b> barra de título con caption buttons (minimizar/maximizar/cerrar), esquinas 12 px, tipografía Segoe UI Variable, atajo Ctrl K y scrollbars finos teñidos por tema (ya no desentonan).<br>
-  <b>Dos estéticas × claro/oscuro</b> sobre la misma base (guía-diseno.md parte 2): <b>Gótico</b> = serifa Palatino small-caps, filetes de oro <code>#c9a227</code>, grid estricto con marco dorado, textura de piedra/pergamino, ❦ en secciones, vela 550 ms, sangre <code>#8b1a1a</code> para peligro; claro = manuscrito iluminado con doble filete. Referencias góticas curadas en <code>docs/referencias-gotico.md</code>; la estética japonesa se retiró por decisión del usuario (17 dic 2026).<br>
-  <b>Cambios de esta revisión:</b> botón «Eliminar todos» en Duplicados con <b>modal de confirmación</b> (E2: papelera 30 días, toast de resultado), sin suscripción (fuera «Pro»), scrollbars sutiles.<br>
-  <b>Assets:</b> 16 miniaturas procedurales en <code>docs/mockups-fotos/</code> (manifest.json) + texturas reutilizadas de <code>mockups-textures/</code> (piedra, pergamino).<br>
+  <b>Siete estéticas</b> sobre la misma base Windows. El 17 dic el usuario retiró la japonesa (DD-11) y el antiguo tema «Gótico» («ese diseño es pesimo», DD-12 — fuera también <code>docs/referencias-gotico.md</code>). «Gothic Art» NO es el tema retirado: es una estética nueva tomada de la referencia Blacklead del usuario. Nuevas, de sus referencias: <b>Vaporwave</b> (Neon Retro — <code>#ff71ce #01cdfe #0d0221</code>, Space Grotesk + JetBrains Mono, glow fantasma a dos colores, scanlines + grid en perspectiva, radios 4 px, drift 600 ms, glitch 2 px al pulsar), <b>Liquid Glass</b> (Apple — cristal solo en controles flotantes, glint 1 px, cápsulas, spring 420 ms / press 0.96 en 110 ms; claro papel <code>#F3F2ED</code> y oscuro mar <code>#25414A</code>), <b>Neumorphism</b> (monocromo <code>#e0e5ec</code>, luz dual arriba-izquierda, convexo/cóncavo, acento <code>#6d5dfc</code>; solo claro), <b>Flora</b> (Flora Branch — <code>#040302 #FAFAF9 #946553 #D1BAB1</code>, Cormorant Garamond, grano .05), <b>Gothic Art</b> (Blacklead — <code>#050404 #B2442B #A68E69 #D3BC8F</code>, Playfair Display, oro viejo) y <b>Survival</b> (RE Code Veronica — carbón + crimson <code>#6F0108</code>, salvia <code>#6A8B68</code>, HUD mono, REC parpadeante, viñeta). Los temas de modo único desactivan el toggle claro/oscuro: la referencia manda.<br>
+  <b>Cambios de esta revisión (R6):</b> fuera Gótico y Japonés; entran las 6 estéticas de arriba; las fuentes de las referencias se cargan desde Google Fonts (en la app real se empaquetarán offline — constitución #5).<br>
+  <b>Assets:</b> 16 miniaturas procedurales en <code>docs/mockups-fotos/</code> (manifest.json) + texturas de <code>mockups-textures/</code> (grano para Flora, hormigón para Gothic Art).<br>
   <span class="refs">Reglas: rejilla 8 px · ≤2 familias por tema · iconos SVG (cero emoji) · motion con intención y prefers-reduced-motion · contraste AA en texto secundario.</span>
 </div>
 
@@ -687,7 +913,8 @@ body[data-th=gothic] .dup img{border-radius:4px}
     el.addEventListener('click',function(e){e.preventDefault();show(el.dataset.screen)});
   });
 
-  /* ---- estética: aurora / gótico / japonés ---- */
+  /* ---- estética: 7 temas; MODES marca cuáles permiten toggle claro/oscuro ---- */
+  var MODES={aurora:'both',liquid:'both',vaporwave:'dark',neu:'light',flora:'dark',gart:'dark',surv:'dark'};
   var aesthKey='v3-m5-aesth';
   function setAesth(v){
     document.body.dataset.th=v;
@@ -696,25 +923,40 @@ body[data-th=gothic] .dup img{border-radius:4px}
   $$('.aesth button').forEach(function(b){
     b.addEventListener('click',function(){
       setAesth(b.dataset.th);
+      applyMode(b.dataset.th);
       try{window['local'+'Storage'].setItem(aesthKey,b.dataset.th);}catch(e){}
     });
   });
-  try{var a=window['local'+'Storage'].getItem(aesthKey); if(a&&(a==='aurora'||a==='gothic'))setAesth(a);}catch(e){}
 
-  /* ---- tema claro/oscuro (D-3) ---- */
+  /* ---- tema claro/oscuro (D-3) — los temas de modo único siguen a su referencia ---- */
   var tgl=$('#tgl');
   function paint(){
     var L=document.body.classList.contains('light');
     tgl.querySelector('.lbl').textContent=L?'Claro':'Oscuro';
     tgl.querySelector('use').setAttribute('href',L?'#i-sun':'#i-moon');
   }
+  function applyMode(v){
+    var m=MODES[v]||'both';
+    if(m==='both'){
+      tgl.disabled=false;tgl.style.opacity='';tgl.style.cursor='';tgl.title='';
+    }else{
+      document.body.classList.toggle('light',m==='light');
+      tgl.disabled=true;tgl.style.opacity='.45';tgl.style.cursor='not-allowed';
+      tgl.title=(m==='light'?'Neumorphism':'Este tema')+' es de modo único en su referencia';
+    }
+    try{window['local'+'Storage'].setItem('v3-m5-theme',document.body.classList.contains('light')?'light':'dark');}catch(e){}
+    paint();
+  }
   try{var t=window['local'+'Storage'].getItem('v3-m5-theme'); if(t)document.body.classList.toggle('light',t==='light');}catch(e){}
   tgl.addEventListener('click',function(){
+    if(tgl.disabled)return;
     var L=document.body.classList.toggle('light');
     try{window['local'+'Storage'].setItem('v3-m5-theme',L?'light':'dark');}catch(e){}
     paint();
   });
   paint();
+  var a0=null;try{a0=window['local'+'Storage'].getItem(aesthKey);}catch(e){}
+  if(a0&&MODES[a0]){setAesth(a0);applyMode(a0);}else{applyMode(document.body.dataset.th||'aurora');}
 
   /* ---- demo: selección conservar/papelera por grupo ---- */
   $$('.dup-btns').forEach(function(g){

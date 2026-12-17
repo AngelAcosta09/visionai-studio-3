@@ -51,7 +51,7 @@ Fuentes investigadas (dic 2026): Akilima layer-game-ui, StyleKit (JRPG/Gothic/Ja
 - **Motion**: deriva lenta, degrade VHS, loop de atardecer; nunca bouncy rápido.
 - Referencias: musicalbee design-ontology/vaporwave · digitalheroesco · daisyUI vaporwave · designmd vaporwave-45 · Omoro · vocab.design.
 
-### IV · Gótica (catálogo axial)
+### IV · Gótica (catálogo axial) — RETIRADO el 17 dic 2026 (DD-12; el usuario lo rechazó: «ese diseño es pesimo»)
 - **Layout**: composición axial alta y **simétrica bilateral**: masthead centrado (rosetón + título small-caps + lema latino), nav horizontal con hairlines doradas, página enmarcada por **borde de manuscrito** (doble filete + outline offset), secciones con divisor ornamental ❦, colofón al pie.
 - **Verticalidad drives jerarquía**; apilar alto y estrecho; nada de expansión horizontal (StyleKit gothic).
 - **Ornamento estructural**: tracery/filetes refuerzan grid y contención, nunca flotan (designmd). Simetría formal en headers y navs (chrislemke).
@@ -97,7 +97,7 @@ Fuentes investigadas (dic 2026): Akilima layer-game-ui, StyleKit (JRPG/Gothic/Ja
 | I Caballero | Sesión TUI full-bleed (estado arriba/abajo, árbol con números de línea, salida `##`) | video inverso en selección, cursor ▌, medidor segmentado ▮▮▮▯ |
 | II Cyberpunk | Centro de mando asimétrico (command bar + riel de iconos + viewport + telemetría derecha + ticker) | L-brackets, clip 45°, barras segmentadas, glitch raro, 3 niveles de señal |
 | III Vaporwave | Escritorio retro (menú + toolbar + contenido DENTRO de ventanas biseladas) | sol a rayas + grid, katakana, REC ●, dialog Win95, chrome text |
-| IV Gótica | Catálogo axial simétrico (masthead rosetón + nav horizontal + página-borde de manuscrito + colofón) | lancets de vidriera, ❦, drop cap en claro, lema latino, vela |
+| IV Gótica (retirado, DD-12) | Catálogo axial simétrico (masthead rosetón + nav horizontal + página-borde de manuscrito + colofón) | lancets de vidriera, ❦, drop cap en claro, lema latino, vela |
 | V Anime | Diario de stickers (app bar con mascota + tira «Hoy» + masonry stickers + FAB) | sombra dura caramelo, tinta única #4a3550, sparkles ≤3, bounce spring |
 | VI Japonesa | Libro zōsho (header washi + nav vertical derecha + páginas con ma + hanko de mes) | seigaiha estructural, shoji, kintsugi, kanji reales, sombras <1 px |
 | VII Fantasía | Códice de juego (menú hierro con remaches + main pergamino con title band) | ◆ selección 18% oro, ranuras de inventario, medidor segmentado, sello de cera, rareza por borde |
@@ -113,3 +113,19 @@ Fuentes investigadas (dic 2026): Akilima layer-game-ui, StyleKit (JRPG/Gothic/Ja
 6. Movimiento aleatorio → timings con intención por tema (regla 12).
 
 **Regla de oro de la skill ui-ux-pro-max**: «buen diseño no es apilar特效, es resolver problemas. Primero usabilidad, después belleza» — y «consistencia > innovación».
+
+---
+
+## Parte 4 · Mockup 5 (R6): 7 estéticas sobre base «Nuvora» + chrome Windows
+
+| Estética | Referencia | Tokens clave | Motion firma / modo |
+|---|---|---|---|
+| Aurora | Nuvora (usuario) | malla pastel #E9D8F2…#F4F0E7, cristal blur(20px) saturate(140%), acento #CBB6EA→#B79FE0 | drift 36 s · claro y oscuro |
+| Vaporwave | StyleKit «Neon Retro» | #ff71ce #01cdfe #0d0221, mint #05ffa1, violeta #b967ff, sunlight #fffb96; Space Grotesk + JetBrains Mono; radios 4 px; labels mayúsculas 0.24em | glow fantasma a 2 colores (3 px), drift 600 ms, glitch 2 px al pulsar, scanlines + grid · **solo oscuro** |
+| Liquid Glass | StyleKit Apple Liquid Glass | papel #F3F2ED / mar #25414A, tinta #202929, sage #557B79; cápsulas 999 px, radios 24–28 px; cristal solo en controles flotantes, glint 1 px | spring 420 ms, press 0.96 en 110 ms · **claro y oscuro** |
+| Neumorphism | StyleKit Neumorphism | monocromo #e0e5ec, sombra #b8bcc2, brillo #ffffff, acento #5546E0 (oscurecido de #6d5dfc para pasar AA sobre el base); pesos ≤600 | hover reduce blur («la mano echa sombra»), press invierte a inset · **solo claro** |
+| Flora | Dribbble «Flora Branch» | #040302 #FAFAF9 #512618 #946553 #D1BAB1 #A29F9E; Cormorant Garamond solo display | hairlines finas, grano .03 · **solo oscuro** |
+| Gothic Art | Dribbble «Gothic Art» (Blacklead Studio) | #050404 #3E403D #4E2519 #B2442B #A68E69 #D3BC8F; Playfair Display (itálica en secciones) | filetes de oro viejo, editorial de arte · **solo oscuro** |
+| Survival | Dribbble «RE: Code Veronica» | carbón #040302, crimson #6F0108/#C42130 (REC/badges), oliva #545331, salvia #43594F/#6A8B68, menta #C4DDCD; Cormorant + JetBrains Mono HUD | REC parpadeante, scanlines + viñeta de vigilancia · **solo oscuro** |
+
+Regla R6: las estéticas de modo único desactivan el toggle claro/oscuro (la referencia manda; tensión con D-3 anotada en GUI-4 — la resuelve DD-8). «Gothic Art» NO es el antiguo tema «Gótico» (retirado, DD-12). Fuentes de las referencias vía Google Fonts solo en el mockup; en la app real se empaquetan offline (constitución #5).

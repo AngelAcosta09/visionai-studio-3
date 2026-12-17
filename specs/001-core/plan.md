@@ -1,9 +1,12 @@
-# Plan 001 — Núcleo VisionAI Studio 3 (R3)
+# Plan 001 — Núcleo VisionAI Studio 3 (R4)
 
-Spec: `spec.md` (R5). Constitución: `memory/constitution.md` (enmienda E1).
+Spec: `spec.md` (R6). Constitución: `memory/constitution.md` (enmienda E1).
 R2 = enmiendas del análisis de diseño del 2026-12-13 (apéndice de evidencias al final).
 R3 = 17 dic 2026: avance de F6 (lotes 4 y 5 de mockups), retiro de la estética
-japonesa (DD-11) y referencias góticas curadas (`docs/referencias-gotico.md`).
+japonesa (DD-11) y referencias góticas curadas.
+R4 = 17 dic 2026: DD-12 — retirado el tema Gótico del mockup 5 (rechazado por el
+usuario) y eliminado `docs/referencias-gotico.md`; entran 6 estéticas nuevas de sus
+referencias (Vaporwave, Liquid Glass, Neumorphism, Flora, Gothic Art, Survival).
 
 ## Stack
 
@@ -91,9 +94,10 @@ visionai_v3/
   versión clara y obscura en `docs/mockups-ui-3.html`; lote 4: 7 temas en
   `docs/mockups-ui-4.html`; lote 5: `docs/mockups-ui-5.html` — base
   glassmorphism «Nuvora» con chrome Windows 11 (esquinas 12 px, caption
-  buttons), estéticas Aurora y Gótica, scrollbars teñidas por tema y borrado
-  masivo de duplicados con confirmación), el usuario elige; la elección se
-  registra como DD-8. **Paralelizable
+  buttons), **7 estéticas** (R6: Aurora + Vaporwave + Liquid Glass + Neumorphism
+  + Flora + Gothic Art + Survival; el antiguo tema Gótico retirado, DD-12),
+  scrollbars teñidas por tema y borrado masivo de duplicados con confirmación),
+  el usuario elige; la elección se registra como DD-8. **Paralelizable
   con F1–F5** (los mockups no dependen de los engines); el gate sigue siendo
   previo a F7. Done: aprobación explícita del usuario. Cero código de GUI antes.
 - **F7 GUI**: capa fina sobre la API del core (contrato congelado en F4).
@@ -139,6 +143,15 @@ visionai_v3/
   Aplicado en mockup 5: fuera botón, CSS del tema, sello hanko 写真 y banda
   seigaiha; el guard de `localStorage` ignora el valor obsoleto `'jp'` y cae a
   Aurora. El lote 3 (tema VI) queda como archivo histórico, sin tocar.
+- **DD-12 (F6, R6)**: retiro del tema «Gótico» del mockup 5 y de sus referencias.
+  Evidencia: decisión explícita del usuario, 17 dic 2026 («borra el tema gotico
+  que hiciste y borra las referencias con la que lo hiciste ese diseño es pesimo»).
+  Aplicado: fuera CSS/botón/JS del tema y `docs/referencias-gotico.md` (git rm);
+  en su lugar 6 estéticas nuevas de referencias del usuario (Vaporwave/Neon Retro,
+  Liquid Glass/Apple, Neumorphism, Flora/Flora Branch, Gothic Art/Blacklead,
+  Survival/RE Code Veronica), cada una fiel a los tokens y motion de su fuente.
+  Las de modo único desactivan el toggle claro/oscuro (tensión con D-3 anotada en
+  GUI-4; la resuelve DD-8).
 
 ## Apéndice — Evidencia de sondas (2026-12-13)
 
