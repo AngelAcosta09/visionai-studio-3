@@ -1,0 +1,104 @@
+[
+ {
+  "file": "atardecer_mar.jpg",
+  "w": 480,
+  "h": 360,
+  "scene": "atardecer mar, sol, reflejo"
+ },
+ {
+  "file": "montanas_lavanda.jpg",
+  "w": 480,
+  "h": 360,
+  "scene": "cordillera en capas lila, bruma"
+ },
+ {
+  "file": "noche_estrellada.jpg",
+  "w": 400,
+  "h": 520,
+  "scene": "cielo estrellado, luna, aurora tenue"
+ },
+ {
+  "file": "bosque_niebla.jpg",
+  "w": 480,
+  "h": 360,
+  "scene": "bosque de coníferas, niebla por capas"
+ },
+ {
+  "file": "dunas_desierto.jpg",
+  "w": 480,
+  "h": 360,
+  "scene": "dunas aprisco, luz cálida"
+ },
+ {
+  "file": "ciudad_amanecer.jpg",
+  "w": 480,
+  "h": 360,
+  "scene": "skyline amanecer, ventanas encendidas"
+ },
+ {
+  "file": "campo_flores.jpg",
+  "w": 480,
+  "h": 360,
+  "scene": "pradera flores, día claro"
+ },
+ {
+  "file": "lago_reflejo.jpg",
+  "w": 480,
+  "h": 360,
+  "scene": "montaña reflejada en lago, calma"
+ },
+ {
+  "file": "nubes_pastel.jpg",
+  "w": 480,
+  "h": 360,
+  "scene": "nubes suaves, cielo pastel"
+ },
+ {
+  "file": "monte_nevado.jpg",
+  "w": 480,
+  "h": 360,
+  "scene": "picos nevados, alpenglow rosa"
+ },
+ {
+  "file": "atardecer_rosa.jpg",
+  "w": 400,
+  "h": 520,
+  "scene": "atardecer rosa, pájaros, mar"
+ },
+ {
+  "file": "ciudad_bokeh.jpg",
+  "w": 480,
+  "h": 360,
+  "scene": "luces desenfocadas ciudad noche"
+ },
+ {
+  "file": "aurora_abstracta.jpg",
+  "w": 400,
+  "h": 520,
+  "scene": "aurora verde/rosa sobre cerro"
+ },
+ {
+  "file": "playa_manana.jpg",
+  "w": 480,
+  "h": 360,
+  "scene": "playa calma, espuma, arena clara"
+ },
+ {
+  "file": "atardecer_mar.jpg",
+  "w": 480,
+  "h": 360,
+  "scene": "duplicado A (original) — para par de duplicados"
+ },
+ {
+  "file": "duplicado_b.jpg",
+  "w": 480,
+  "h": 360,
+  "scene": "duplicado de atardecer_mar.jpg (recorte+brillo)"
+ },
+ {
+  "file": "avatar_alex.jpg",
+  "w": 128,
+  "h": 128,
+  "scene": "avatar abstracto pastel con inicial"
+ }
+]

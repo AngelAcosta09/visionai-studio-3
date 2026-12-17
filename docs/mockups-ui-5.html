@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VisionAI 3 · Mockup 5 — Glass Aurora (ref. Nuvora)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* ============ TOKENS (extraídos del mockup de referencia Nuvora) ============ */
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+  --page:#0B0B12; --app-bg:#1A1626;
+  --mesh:radial-gradient(680px 480px at 12% 18%, rgba(122,92,205,.72) 0%, transparent 62%),
+         radial-gradient(620px 460px at 88% 10%, rgba(198,98,146,.60) 0%, transparent 58%),
+         radial-gradient(740px 520px at 74% 90%, rgba(196,136,84,.48) 0%, transparent 60%),
+         radial-gradient(620px 460px at 20% 92%, rgba(76,112,200,.60) 0%, transparent 58%),
+         radial-gradient(560px 420px at 48% 34%, rgba(122,92,205,.45) 0%, transparent 62%),
+         radial-gradient(520px 400px at 62% 78%, rgba(198,98,146,.35) 0%, transparent 60%);
+  --glass:rgba(31,28,50,.52); --glass-strong:rgba(40,36,62,.68); --glass-soft:rgba(31,28,50,.36);
+  --bd:var(--bd-hi); --bd-soft:rgba(255,255,255,.09); --inset:rgba(255,255,255,.07);
+  --tx:#ECEAF6; --mu:#ADA8C4; --ic:#C6C2D8; --ph:#7C7890;
+  --acc1:#B79FE0; --acc2:#9F86D6; --link:#C4AEEA;
+  --pill1:rgba(255,255,255,.14); --pill2:rgba(183,159,224,.22);
+  --warmc:rgba(240,200,160,.12); --track:rgba(255,255,255,.17);
+  --green:#3ECF6A; --badge:#EE86A6; --danger:#D06A62;
+  --sh-win:0 30px 60px rgba(0,0,0,.55), 0 8px 20px rgba(0,0,0,.4);
+  --sh-card:0 6px 16px rgba(0,0,0,.28);
+  --sh-acc:0 4px 12px rgba(150,120,210,.35);
+  --bd-hi:rgba(255,255,255,.14);
+  background:var(--page); color:var(--tx);
+  font-family:'Inter',system-ui,'Segoe UI',sans-serif; min-height:100vh;
+  -webkit-font-smoothing:antialiased;
+}
+body.light{
+  --page:#D7D9DC; --app-bg:#F4F0E7;
+  --mesh:radial-gradient(620px 440px at 12% 18%, #E9D8F2 0%, transparent 62%),
+         radial-gradient(560px 420px at 88% 10%, #F7DAE1 0%, transparent 58%),
+         radial-gradient(680px 480px at 74% 90%, #FBE4CF 0%, transparent 60%),
+         radial-gradient(560px 420px at 20% 92%, #DCE7F6 0%, transparent 58%),
+         radial-gradient(620px 460px at 48% 34%, rgba(233,216,242,.85) 0%, transparent 62%),
+         radial-gradient(520px 400px at 62% 78%, rgba(251,228,207,.75) 0%, transparent 60%);
+  --glass:rgba(255,255,255,.55); --glass-strong:rgba(255,255,255,.72); --glass-soft:rgba(255,255,255,.38);
+  --bd:rgba(255,255,255,.65); --bd-soft:rgba(255,255,255,.45); --inset:rgba(255,255,255,.6);
+  --tx:#1C1C1E; --mu:#62656C; --ic:#4A4D52; --ph:#9AA0A6;
+  --acc1:#CBB6EA; --acc2:#B79FE0; --link:#8A6FC8;
+  --pill1:#FFFFFF; --pill2:#F1EAFB;
+  --warmc:rgba(253,244,236,.75); --track:rgba(28,24,40,.09);
+  --green:#34C759; --badge:#EE86A6; --danger:#C2554F;
+  --sh-win:0 30px 60px rgba(15,20,35,.18), 0 8px 20px rgba(15,20,35,.10);
+  --sh-card:0 6px 16px rgba(40,30,60,.08);
+}
+/* ============ CHROME DE PÁGINA ============ */
+header{position:sticky;top:0;z-index:50;background:color-mix(in srgb,var(--page) 86%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--bd-soft);padding:10px 18px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+header h1{font-size:14px;letter-spacing:.02em;font-weight:600}
+header .sub{font-size:11px;color:var(--mu)}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+.tabs button{background:var(--glass-soft);border:1px solid var(--bd);color:var(--mu);border-radius:999px;padding:5px 13px;font-size:12px;font-weight:500;cursor:pointer;font-family:inherit;backdrop-filter:blur(8px)}
+.tabs button.on{background:linear-gradient(135deg,var(--acc1),var(--acc2));border-color:transparent;color:#fff;font-weight:600;box-shadow:var(--sh-acc)}
+#tgl{margin-left:auto;background:var(--glass-soft);border:1px solid var(--bd);color:var(--tx);border-radius:999px;padding:5px 14px;font-size:12px;font-weight:500;cursor:pointer;font-family:inherit;display:flex;align-items:center;gap:7px;backdrop-filter:blur(8px)}
+#tgl .ic{width:14px;height:14px}
+main{max-width:1280px;margin:0 auto;padding:20px 18px 80px}
+.note{background:var(--glass-soft);border:1px solid var(--bd);border-radius:16px;padding:14px 18px;margin-bottom:22px;font-size:12.5px;line-height:1.65;color:var(--mu);backdrop-filter:blur(12px)}
+.note b{color:var(--tx)}
+.note code{background:var(--track);padding:1px 6px;border-radius:5px;font-size:11px}
+.note .refs{margin-top:6px;font-size:11px;opacity:.85}
+svg{display:block}
+.ic{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+/* ============ VENTANA ============ */
+.win{border:1px solid var(--bd);border-radius:20px;overflow:hidden;box-shadow:var(--sh-win);background:var(--app-bg)}
+.tbar{display:flex;align-items:center;gap:8px;padding:9px 16px;border-bottom:1px solid var(--bd-soft);font-size:11.5px;color:var(--mu);background:var(--glass-soft);backdrop-filter:blur(14px)}
+.tbar .dots{display:flex;gap:6px}
+.tbar .dots i{width:10px;height:10px;border-radius:50%;display:block}
+.tbar .dots i:nth-child(1){background:#FF5F57}.tbar .dots i:nth-child(2){background:#FEBC2E}.tbar .dots i:nth-child(3){background:#28C840}
+.tbar .ttl{margin-left:8px;font-weight:500}
+.tbar .kbd{margin-left:auto;font-size:10.5px;color:var(--mu);border:1px solid var(--bd);border-radius:6px;padding:2px 8px;background:var(--glass-soft)}
+.stage{height:700px;position:relative;overflow:hidden}
+.slot{position:absolute;inset:0;display:none}
+.slot.on{display:block}
+/* ============ SHELL AURORA ============ */
+.app{position:relative;height:100%;display:grid;grid-template-columns:224px minmax(0,1fr) 284px;gap:18px;padding:20px;background:var(--app-bg)}
+.app::before{content:"";position:absolute;inset:0;background-image:var(--mesh);background-size:100% 100%;background-position:center;transform-origin:50% 50%;animation:drift 36s ease-in-out infinite alternate;pointer-events:none}
+.app>*{position:relative;z-index:1}
+@keyframes drift{from{transform:scale(1)}to{transform:scale(1.14)}}
+.glass{background:var(--glass);backdrop-filter:blur(20px) saturate(140%);-webkit-backdrop-filter:blur(20px) saturate(140%);border:1px solid var(--bd);box-shadow:inset 0 1px 0 var(--inset), var(--sh-card);border-radius:16px}
+/* ---- sidebar ---- */
+.col-side{display:flex;flex-direction:column;padding:16px 13px;min-height:0}
+.logo{display:flex;align-items:center;gap:10px;font-size:15.5px;font-weight:700;letter-spacing:-.01em;padding:2px 8px 14px}
+.orb{width:22px;height:22px;border-radius:50%;flex:none;position:relative;background:radial-gradient(circle at 32% 28%, #FFF6FB 0%, #F3C9E2 26%, #C9B6F2 58%, #A9C6EE 82%, #FBE0C0 100%);box-shadow:0 2px 6px rgba(120,90,160,.35)}
+.orb::after{content:"";position:absolute;left:-8px;right:-8px;top:50%;height:9px;margin-top:-4.5px;border:1.5px solid rgba(201,182,242,.9);border-radius:50%;transform:rotate(-18deg)}
+body.light .orb::after{border-color:rgba(160,130,215,.65)}
+nav{display:flex;flex-direction:column;gap:2px;overflow-y:auto;min-height:0}
+nav a{display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:12px;font-size:13px;font-weight:500;color:var(--tx);text-decoration:none;border:1px solid transparent;transition:background .15s}
+nav a .ic{width:17px;height:17px;color:var(--ic)}
+nav a .cnt{margin-left:auto;font-size:10.5px;color:var(--mu);font-weight:500}
+nav a .badge{margin-left:auto;font-size:9.5px;font-weight:700;color:#fff;background:var(--badge);border-radius:999px;padding:2px 7px}
+nav a:hover{background:var(--glass-soft)}
+nav a.on{background:linear-gradient(135deg,var(--pill1),var(--pill2));border-color:var(--bd-soft);font-weight:600;box-shadow:0 2px 8px rgba(80,60,120,.12)}
+body.light nav a.on .ic{color:var(--tx)}
+.user{margin-top:auto;display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:14px;background:var(--glass-soft);border:1px solid var(--bd-soft)}
+.user img{width:34px;height:34px;border-radius:50%;object-fit:cover;flex:none}
+.user b{display:block;font-size:12.5px}
+.user span{display:block;font-size:10.5px;color:var(--mu)}
+.user .pro{margin-left:auto;font-size:9px;font-weight:700;letter-spacing:.07em;padding:3px 8px;border-radius:999px;background:linear-gradient(135deg,var(--acc1),var(--acc2));color:#fff}
+/* ---- columna central ---- */
+.col-mid{display:flex;flex-direction:column;min-height:0;min-width:0}
+.mid-scroll{flex:1;overflow-y:auto;min-height:0;padding:2px 6px 8px 2px;scrollbar-width:thin}
+.mid-scroll::-webkit-scrollbar,.col-right::-webkit-scrollbar{width:8px}
+.mid-scroll::-webkit-scrollbar-thumb,.col-right::-webkit-scrollbar-thumb{background:var(--track);border-radius:99px}
+.search{display:flex;align-items:center;gap:10px;padding:0 16px;height:44px;border-radius:999px;flex:none}
+.search .ic{color:var(--ph)}
+.search input{flex:1;background:none;border:none;outline:none;font:inherit;font-size:13.5px;color:var(--tx);min-width:0}
+.search input::placeholder{color:var(--ph)}
+.greet{margin:22px 4px 0}
+.greet h1{font-size:28px;font-weight:600;letter-spacing:-.015em;line-height:1.15}
+.greet p{font-size:13px;color:var(--mu);margin-top:5px}
+.actions{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:20px 2px 0}
+.act{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;height:96px;border-radius:16px;cursor:pointer;font-family:inherit;transition:transform .15s, box-shadow .15s}
+.act:hover{transform:translateY(-2px)}
+.act .ic{width:22px;height:22px;color:var(--ic)}
+.act span{font-size:13px;font-weight:600;color:var(--tx)}
+.act.warm{background:var(--warmc)}
+.act .n{position:absolute;top:9px;right:11px;font-size:9.5px;font-weight:700;color:#fff;background:var(--badge);border-radius:999px;padding:2px 6px}
+.sec-head{display:flex;align-items:baseline;gap:12px;margin:26px 4px 12px}
+.sec-head h2{font-size:15px;font-weight:600;letter-spacing:-.01em}
+.sec-head .mu{font-size:11.5px;color:var(--mu)}
+.sec-head a{margin-left:auto;display:flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:var(--link);text-decoration:none;cursor:pointer}
+.sec-head a .ic{width:13px;height:13px}
+/* ---- masonry ---- */
+.masonry{columns:3;column-gap:10px}
+.ph{break-inside:avoid;margin:0 0 10px;position:relative;border-radius:14px;overflow:hidden;cursor:pointer;box-shadow:0 2px 8px rgba(40,30,60,.12);outline:none}
+.ph img{width:100%;display:block;transition:transform .3s}
+.ph:hover img,.ph:focus-visible img{transform:scale(1.035)}
+.ph:focus-visible{box-shadow:0 0 0 2px var(--acc2), 0 2px 8px rgba(40,30,60,.12)}
+.ph .ov{position:absolute;inset:0;opacity:0;transition:opacity .18s;background:linear-gradient(180deg,rgba(20,16,34,0) 42%,rgba(20,16,34,.62))}
+.ph:hover .ov,.ph:focus-visible .ov{opacity:1}
+.ph .ia{position:absolute;top:8px;left:8px;display:flex;align-items:center;gap:4px;font-size:9.5px;font-weight:700;letter-spacing:.04em;color:#fff;background:rgba(15,12,26,.62);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.3);border-radius:999px;padding:3px 8px}
+.ph .ia .ic{width:11px;height:11px}
+.ph .dupb{position:absolute;top:8px;right:8px;width:24px;height:24px;border-radius:50%;background:rgba(15,12,26,.68);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.32);display:flex;align-items:center;justify-content:center;color:#fff}
+.ph .dupb .ic{width:12px;height:12px}
+.ph .tags{position:absolute;left:8px;right:8px;bottom:8px;display:flex;gap:5px;flex-wrap:wrap}
+.ph .tg{background:rgba(255,255,255,.22);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.25);color:#fff;font-size:10px;font-weight:600;padding:3px 8px;border-radius:999px}
+/* ---- panel derecho ---- */
+.col-right{display:flex;flex-direction:column;gap:14px;min-height:0;overflow-y:auto;padding:2px 2px 8px;scrollbar-width:thin}
+.r-head{display:flex;align-items:center;gap:8px;flex:none}
+.icon-btn{position:relative;width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--ic);font-family:inherit}
+.icon-btn .ic{width:16px;height:16px}
+.icon-btn .ndot{position:absolute;top:7px;right:8px;width:6px;height:6px;border-radius:50%;background:var(--badge);box-shadow:0 0 0 2px var(--app-bg)}
+.pill{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;padding:6px 11px;border-radius:999px;color:var(--tx)}
+.pill .gdot{width:6px;height:6px;border-radius:50%;background:var(--green);box-shadow:0 0 6px var(--green)}
+.r-head img{width:30px;height:30px;border-radius:50%;object-fit:cover;margin-left:auto;border:1px solid var(--bd)}
+.card{padding:15px 16px}
+.card h3{font-size:12.5px;font-weight:600;color:var(--mu);letter-spacing:.01em;margin-bottom:11px}
+.act-row{display:flex;gap:10px;align-items:center;padding:6px 0}
+.act-row+.act-row{border-top:1px solid var(--bd-soft)}
+.act-row img{width:40px;height:40px;border-radius:10px;object-fit:cover;flex:none}
+.act-row b{display:block;font-size:12.5px;font-weight:600;line-height:1.3}
+.act-row span{display:block;font-size:11px;color:var(--mu);margin-top:1px}
+.bar{height:8px;border-radius:999px;background:var(--track);overflow:hidden}
+.bar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--acc1),var(--acc2))}
+.card p.mu{font-size:11px;color:var(--mu);margin-top:8px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip-t{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:500;color:var(--tx);background:var(--glass-soft);border:1px solid var(--bd-soft);border-radius:999px;padding:4px 10px;cursor:pointer}
+.chip-t b{font-size:10px;color:var(--mu);font-weight:600}
+.tag-row{display:flex;align-items:center;gap:9px;padding:5px 0;font-size:12px}
+.tag-row+.tag-row{border-top:1px solid var(--bd-soft)}
+.tag-row .nm{width:86px;font-weight:500;flex:none}
+.tag-row .bar{flex:1}
+.tag-row .ct{width:30px;text-align:right;font-size:10.5px;color:var(--mu);flex:none}
+.alb-row{display:flex;align-items:center;gap:10px;padding:6px 0;cursor:pointer}
+.alb-row+.alb-row{border-top:1px solid var(--bd-soft)}
+.alb-row .stack{display:flex;flex:none}
+.alb-row .stack img{width:24px;height:24px;border-radius:7px;object-fit:cover;border:1.5px solid var(--app-bg)}
+.alb-row .stack img+img{margin-left:-9px}
+.alb-row b{font-size:12.5px;font-weight:600}
+.alb-row span{margin-left:auto;font-size:10.5px;color:var(--mu)}
+/* ---- filtros galería ---- */
+.filtros{display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin:2px 2px 14px}
+.chip{background:var(--glass-soft);backdrop-filter:blur(10px);border:1px solid var(--bd);color:var(--tx);border-radius:999px;padding:6px 13px;font-size:12px;font-weight:500;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;gap:5px}
+.chip .ic{width:13px;height:13px;color:var(--mu)}
+.chip.on{background:linear-gradient(135deg,var(--acc1),var(--acc2));border-color:transparent;color:#fff;font-weight:600;box-shadow:var(--sh-acc)}
+.chip.sort{margin-left:auto}
+/* ---- duplicados ---- */
+.dup-card{padding:16px;margin-bottom:14px}
+.dup-pair{display:grid;grid-template-columns:minmax(0,1fr) 92px minmax(0,1fr);align-items:center}
+figure.dup{margin:0;min-width:0}
+.dup img{width:100%;height:186px;object-fit:cover;border-radius:12px;display:block;box-shadow:0 2px 8px rgba(40,30,60,.14)}
+.dup figcaption{margin-top:9px;font-size:11px;color:var(--mu)}
+.dup figcaption b{display:block;font-size:11.5px;color:var(--tx);font-weight:600;margin-bottom:2px;word-break:break-all}
+.dup-btns{display:flex;gap:6px;margin-top:8px}
+.mini{border:1px solid var(--bd);background:var(--glass-soft);border-radius:999px;padding:4px 11px;font-size:11px;font-weight:600;color:var(--tx);cursor:pointer;font-family:inherit;display:inline-flex;gap:5px;align-items:center;transition:all .15s}
+.mini .ic{width:12px;height:12px}
+.mini.on{background:linear-gradient(135deg,var(--acc1),var(--acc2));color:#fff;border-color:transparent;box-shadow:var(--sh-acc)}
+.mini.danger:hover{color:#fff;background:var(--danger);border-color:transparent}
+.sim{justify-self:center;text-align:center;background:linear-gradient(135deg,var(--acc1),var(--acc2));color:#fff;border-radius:999px;padding:9px 13px;font-weight:700;font-size:15px;box-shadow:var(--sh-acc)}
+.sim span{display:block;font-size:9px;font-weight:600;opacity:.85;letter-spacing:.06em;margin-top:1px}
+.dup-row{display:flex;align-items:center;gap:10px;padding:11px 2px;border-top:1px solid var(--bd-soft)}
+.dup-row .thumbs{display:flex;flex:none}
+.dup-row .thumbs img{width:58px;height:42px;object-fit:cover;border-radius:8px;box-shadow:0 1px 4px rgba(40,30,60,.15)}
+.dup-row .thumbs img+img{margin-left:-14px;border:1.5px solid var(--app-bg)}
+.dup-row .pct{font-size:11px;font-weight:700;color:var(--link);background:var(--glass-soft);border:1px solid var(--bd-soft);border-radius:999px;padding:3px 9px;flex:none}
+.dup-row .meta{min-width:0}
+.dup-row .meta b{display:block;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dup-row .meta span{display:block;font-size:10.5px;color:var(--mu)}
+.dup-row .dup-btns{margin:0 0 0 auto;flex:none}
+.trash-note{display:flex;gap:8px;align-items:flex-start;font-size:11.5px;color:var(--mu);margin-top:14px;line-height:1.5}
+.trash-note .ic{width:14px;height:14px;margin-top:1px}
+.trash-hero{display:flex;align-items:center;gap:12px;margin-bottom:10px}
+.trash-hero .big{width:42px;height:42px;border-radius:12px;background:var(--glass-soft);border:1px solid var(--bd-soft);display:flex;align-items:center;justify-content:center;color:var(--ic);flex:none}
+.trash-hero b{display:block;font-size:13px}
+.trash-hero span{display:block;font-size:11px;color:var(--mu)}
+.how-row{display:flex;gap:9px;align-items:flex-start;padding:6px 0;font-size:11.5px;color:var(--mu);line-height:1.45}
+.how-row+.how-row{border-top:1px solid var(--bd-soft)}
+.how-row .ic{width:14px;height:14px;color:var(--ic);margin-top:1px}
+.how-row b{color:var(--tx);font-weight:600}
+.btn-wide{width:100%;justify-content:center;margin-top:10px;padding:7px 12px}
+/* ============ RESPONSIVE ============ */
+@media (max-width:1080px){.app{grid-template-columns:200px minmax(0,1fr)}.col-right{display:none}}
+@media (max-width:820px){.app{grid-template-columns:minmax(0,1fr)}.col-side{display:none}.masonry{columns:2}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body class="light">
+<!-- sprite de iconos (24×24, trazo 1.7, currentColor) -->
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+<symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.6 12 3.2l9 7.4"/><path d="M5.4 9.6V20a1 1 0 0 0 1 1h3.2v-5.6h4.8V21h3.2a1 1 0 0 0 1-1V9.6"/></symbol>
+<symbol id="i-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.4.6l1.3 1.4h6.4a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
+<symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 11V4a1 1 0 0 1 1-1h7l10 10-8 8z"/><circle cx="7.8" cy="7.8" r="1.6"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11.5" height="11.5" rx="2.2"/><path d="M5.5 15H4.8A1.8 1.8 0 0 1 3 13.2V4.8A1.8 1.8 0 0 1 4.8 3h8.4A1.8 1.8 0 0 1 15 4.8v.7"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path d="M3.8 6h16.4"/><path d="M8.5 6V4.6a1.6 1.6 0 0 1 1.6-1.6h3.8a1.6 1.6 0 0 1 1.6 1.6V6"/><path d="M5.8 6.5 6.7 19a2 2 0 0 0 2 1.9h6.6a2 2 0 0 0 2-1.9l.9-12.5"/><path d="M10.2 10.5v6M13.8 10.5v6"/></symbol>
+<symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 20v-6M4 10V4M12 20v-9M12 7V4M20 20v-4M20 12V4"/><path d="M1.8 14h4.4M9.8 7h4.4M17.8 16h4.4"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7.2"/><path d="m21 21-4.5-4.5"/></symbol>
+<symbol id="i-bell" viewBox="0 0 24 24"><path d="M6.3 9a5.7 5.7 0 0 1 11.4 0c0 5.1 2.2 6.6 2.2 6.6H4.1S6.3 14.1 6.3 9"/><path d="M10.4 19.5a1.9 1.9 0 0 0 3.2 0"/></symbol>
+<symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15.5V4.2m0 0 4.6 4.6M12 4.2 7.4 8.8"/><path d="M4.5 15v3.3a1.7 1.7 0 0 0 1.7 1.7h11.6a1.7 1.7 0 0 0 1.7-1.7V15"/></symbol>
+<symbol id="i-sparkles" viewBox="0 0 24 24"><path d="m12 3.6 1.8 4.8 4.8 1.8-4.8 1.8L12 16.8l-1.8-4.8-4.8-1.8 4.8-1.8z"/><path d="m18.8 14.6.9 2.2 2.2.9-2.2.9-.9 2.2-.9-2.2-2.2-.9 2.2-.9z"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.2v2M12 19.8v2M4.6 4.6 6 6M18 18l1.4 1.4M2.2 12h2M19.8 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.8 13.6A8.8 8.8 0 1 1 10.4 3.2a6.9 6.9 0 0 0 10.4 10.4z"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="m6.5 9.5 5.5 5.5 5.5-5.5"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="m4.8 12.4 4.8 4.8L19.2 7.2"/></symbol>
+<symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4.5 12h15m-6.5-6.5L19.5 12l-6.5 6.5"/></symbol>
+</svg>
+
+<header>
+  <div>
+    <h1>VisionAI 3 · Mockup 5 — Glass Aurora</h1>
+    <div class="sub">la app de fotos con el lenguaje visual de la referencia «Nuvora» · dic 2026</div>
+  </div>
+  <div class="tabs">
+    <button data-screen="inicio" class="on">Inicio</button>
+    <button data-screen="galeria">Galería</button>
+    <button data-screen="duplicados">Duplicados</button>
+  </div>
+  <button id="tgl" aria-label="Cambiar tema"><svg class="ic"><use href="#i-sun"/></svg><span class="lbl">Claro</span></button>
+</header>
+
+<main>
+<div class="note">
+  <b>Referencia aplicada:</b> mockup «Nuvora» (17 dic) → glassmorphism + aurora pastel. Tokens extraídos: malla <code>#E9D8F2 · #F7DAE1 · #FBE4CF · #DCE7F6 · #F4F0E7</code>, cristal <code>rgba(255,255,255,.55) blur(20px) saturate(140%)</code> (oscuro: <code>rgba(31,28,50,.52)</code> sobre malla índigo/rosa), acento lila <code>#CBB6EA→#B79FE0</code>, tinta <code>#1C1C1E</code>, radios 16–20 px / píldoras 999 px, proporción 3 columnas ≈ 20/55/25, Inter 400–700.<br>
+  <b>Adaptación a la app de fotos:</b> superficie <b>Explore</b> (la cuadrícula de fotos es la composición; el planeta de la referencia se reduce al orbe del logo). Las 3 tarjetas de acción se conservan como acciones rápidas; el panel derecho mantiene actividad + añade almacenamiento y etiquetas. Pantallas: <b>Inicio</b>, <b>Galería</b> (filtros + masonry con etiquetas IA al hover) y <b>Duplicados</b> (E2: comparación + papelera 30 días). Toggle <b>Claro/Oscuro</b> (D-3) con la misma lengua de cristal sobre malla nocturna.<br>
+  <b>Assets:</b> 16 miniaturas procedurales en <code>docs/mockups-fotos/</code> (Pillow, manifest.json); el par de duplicados es un recorte real + brillo de la misma escena.<br>
+  <span class="refs">Reglas de guia-diseno.md: rejilla 8 px · 1 familia tipográfica · iconos SVG (cero emoji) · ≤5 colores por tema + semánticos · motion con intención (deriva 36 s, transiciones 150 ms) · prefers-reduced-motion.</span>
+</div>
+
+<div class="win">
+  <div class="tbar">
+    <div class="dots"><i></i><i></i><i></i></div>
+    <span class="ttl">VisionAI — Biblioteca de Alex</span>
+    <span class="kbd">⌘K&nbsp;&nbsp;Buscar</span>
+  </div>
+  <div class="stage">
+
+    <!-- ============ PANTALLA 1 · INICIO ============ -->
+    <section class="slot on" id="slot-inicio">
+      <div class="app">
+        <aside class="col-side glass">
+          <div class="logo"><span class="orb"></span>VisionAI</div>
+          <nav>
+            <a class="on" data-screen="inicio" href="#"><svg class="ic"><use href="#i-home"/></svg>Inicio</a>
+            <a data-screen="galeria" href="#"><svg class="ic"><use href="#i-grid"/></svg>Galería<span class="cnt">2.481</span></a>
+            <a href="#" title="Pantalla fuera del alcance de este mockup"><svg class="ic"><use href="#i-folder"/></svg>Álbumes<span class="cnt">34</span></a>
+            <a href="#" title="Pantalla fuera del alcance de este mockup"><svg class="ic"><use href="#i-tag"/></svg>Etiquetas IA</a>
+            <a data-screen="duplicados" href="#"><svg class="ic"><use href="#i-copy"/></svg>Duplicados<span class="badge">3</span></a>
+            <a href="#" title="Pantalla fuera del alcance de este mockup"><svg class="ic"><use href="#i-trash"/></svg>Papelera<span class="cnt">4</span></a>
+            <a href="#" title="Pantalla fuera del alcance de este mockup"><svg class="ic"><use href="#i-sliders"/></svg>Ajustes</a>
+          </nav>
+          <div class="user">
+            <img src="mockups-fotos/avatar_alex.jpg" alt="Avatar de Alex">
+            <div><b>Alex</b><span>2.481 fotos</span></div>
+            <span class="pro">PRO</span>
+          </div>
+        </aside>
+
+        <div class="col-mid">
+          <div class="search glass">
+            <svg class="ic"><use href="#i-search"/></svg>
+            <input type="text" placeholder="Buscar fotos, etiquetas, lugares…" aria-label="Buscar">
+          </div>
+          <div class="mid-scroll">
+            <div class="greet">
+              <h1>Buenos días, Alex</h1>
+              <p>12 etiquetas nuevas · 3 duplicados detectados · 240 fotos esta semana</p>
+            </div>
+            <div class="actions">
+              <button class="act glass"><svg class="ic"><use href="#i-upload"/></svg><span>Subir fotos</span></button>
+              <button class="act glass"><svg class="ic"><use href="#i-sparkles"/></svg><span>Buscar con IA</span></button>
+              <button class="act glass warm" data-screen="duplicados"><svg class="ic"><use href="#i-copy"/></svg><span>Ver duplicados</span><em class="n">3</em></button>
+            </div>
+            <div class="sec-head">
+              <h2>Fotos recientes</h2>
+              <a data-screen="galeria" href="#">Ver todo<svg class="ic"><use href="#i-arrow"/></svg></a>
+            </div>
+            <div class="masonry" data-g="inicio"></div>
+          </div>
+        </div>
+
+        <div class="col-right">
+          <div class="r-head">
+            <button class="icon-btn glass" aria-label="Notificaciones"><svg class="ic"><use href="#i-bell"/></svg><i class="ndot"></i></button>
+            <span class="pill glass"><i class="gdot"></i>IA activa</span>
+            <img src="mockups-fotos/avatar_alex.jpg" alt="">
+          </div>
+          <div class="card glass">
+            <h3>Actividad reciente</h3>
+            <div id="actividad"></div>
+          </div>
+          <div class="card glass">
+            <h3>Almacenamiento</h3>
+            <div class="bar"><i style="width:25%"></i></div>
+            <p class="mu">128,4 GB de 512 GB usados</p>
+          </div>
+          <div class="card glass">
+            <h3>Etiquetas frecuentes</h3>
+            <div class="chips" id="chips"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ PANTALLA 2 · GALERÍA ============ -->
+    <section class="slot" id="slot-galeria">
+      <div class="app">
+        <aside class="col-side glass">
+          <div class="logo"><span class="orb"></span>VisionAI</div>
+          <nav>
+            <a data-screen="inicio" href="#"><svg class="ic"><use href="#i-home"/></svg>Inicio</a>
+            <a class="on" data-screen="galeria" href="#"><svg class="ic"><use href="#i-grid"/></svg>Galería<span class="cnt">2.481</span></a>
+            <a href="#" title="Pantalla fuera del alcance de este mockup"><svg class="ic"><use href="#i-folder"/></svg>Álbumes<span class="cnt">34</span></a>
+            <a href="#" title="Pantalla fuera del alcance de este mockup"><svg class="ic"><use href="#i-tag"/></svg>Etiquetas IA</a>
+            <a data-screen="duplicados" href="#"><svg class="ic"><use href="#i-copy"/></svg>Duplicados<span class="badge">3</span></a>
+            <a href="#" title="Pantalla fuera del alcance de este mockup"><svg class="ic"><use href="#i-trash"/></svg>Papelera<span class="cnt">4</span></a>
+            <a href="#" title="Pantalla fuera del alcance de este mockup"><svg class="ic"><use href="#i-sliders"/></svg>Ajustes</a>
+          </nav>
+          <div class="user">
+            <img src="mockups-fotos/avatar_alex.jpg" alt="Avatar de Alex">
+            <div><b>Alex</b><span>2.481 fotos</span></div>
+            <span class="pro">PRO</span>
+          </div>
+        </aside>
+
+        <div class="col-mid">
+          <div class="search glass">
+            <svg class="ic"><use href="#i-search"/></svg>
+            <input type="text" placeholder="Buscar en 2.481 fotos…" aria-label="Buscar">
+          </div>
+          <div class="mid-scroll">
+            <div class="filtros">
+              <button class="chip on">Todas</button>
+              <button class="chip">Personas</button>
+              <button class="chip">Lugares</button>
+              <button class="chip">Comidas</button>
+              <button class="chip">Eventos</button>
+              <button class="chip sort">Recientes<svg class="ic"><use href="#i-chev"/></svg></button>
+            </div>
+            <div class="masonry" data-g="galeria"></div>
+          </div>
+        </div>
+
+        <div class="col-right">
+          <div class="card glass">
+            <h3>Etiquetas IA</h3>
+            <div id="tagstats"></div>
+          </div>
+          <div class="card glass">
+            <h3>Álbumes</h3>
+            <div id="albums"></div>
+          </div>
+          <div class="card glass">
+            <h3>Sugerencia</h3>
+            <div class="how-row"><svg class="ic"><use href="#i-sparkles"/></svg><span>La IA detectó <b>240 fotos nuevas</b> sin etiquetar esta semana. <b>Etiquetar todo →</b></span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ PANTALLA 3 · DUPLICADOS ============ -->
+    <section class="slot" id="slot-duplicados">
+      <div class="app">
+        <aside class="col-side glass">
+          <div class="logo"><span class="orb"></span>VisionAI</div>
+          <nav>
+            <a data-screen="inicio" href="#"><svg class="ic"><use href="#i-home"/></svg>Inicio</a>
+            <a data-screen="galeria" href="#"><svg class="ic"><use href="#i-grid"/></svg>Galería<span class="cnt">2.481</span></a>
+            <a href="#" title="Pantalla fuera del alcance de este mockup"><svg class="ic"><use href="#i-folder"/></svg>Álbumes<span class="cnt">34</span></a>
+            <a href="#" title="Pantalla fuera del alcance de este mockup"><svg class="ic"><use href="#i-tag"/></svg>Etiquetas IA</a>
+            <a class="on" data-screen="duplicados" href="#"><svg class="ic"><use href="#i-copy"/></svg>Duplicados<span class="badge">3</span></a>
+            <a href="#" title="Pantalla fuera del alcance de este mockup"><svg class="ic"><use href="#i-trash"/></svg>Papelera<span class="cnt">4</span></a>
+            <a href="#" title="Pantalla fuera del alcance de este mockup"><svg class="ic"><use href="#i-sliders"/></svg>Ajustes</a>
+          </nav>
+          <div class="user">
+            <img src="mockups-fotos/avatar_alex.jpg" alt="Avatar de Alex">
+            <div><b>Alex</b><span>2.481 fotos</span></div>
+            <span class="pro">PRO</span>
+          </div>
+        </aside>
+
+        <div class="col-mid">
+          <div class="search glass">
+            <svg class="ic"><use href="#i-search"/></svg>
+            <input type="text" placeholder="Buscar duplicados…" aria-label="Buscar">
+          </div>
+          <div class="mid-scroll">
+            <div class="sec-head" style="margin-top:4px">
+              <h2>Duplicados</h2><span class="mu">3 grupos · 8 fotos ocupan espacio repetido</span>
+            </div>
+            <div class="dup-card glass">
+              <div class="dup-pair">
+                <figure class="dup">
+                  <img src="mockups-fotos/atardecer_mar.jpg" alt="Atardecer sobre el mar">
+                  <figcaption><b>atardecer_mar.jpg</b>3,2 MB · 14 dic 2026 · 4032×3024
+                    <div class="dup-btns"><button class="mini on"><svg class="ic"><use href="#i-check"/></svg>Conservar</button><button class="mini danger"><svg class="ic"><use href="#i-trash"/></svg>Papelera</button></div>
+                  </figcaption>
+                </figure>
+                <div class="sim">98 %<span>SIMILAR</span></div>
+                <figure class="dup">
+                  <img src="mockups-fotos/duplicado_b.jpg" alt="Copia recortada del atardecer">
+                  <figcaption><b>IMG_2041.jpg · copia</b>3,1 MB · 14 dic 2026 · recorte 4 %
+                    <div class="dup-btns"><button class="mini"><svg class="ic"><use href="#i-check"/></svg>Conservar</button><button class="mini danger"><svg class="ic"><use href="#i-trash"/></svg>Papelera</button></div>
+                  </figcaption>
+                </figure>
+              </div>
+            </div>
+            <div class="dup-card glass">
+              <h3 style="font-size:12.5px;font-weight:600;color:var(--mu);margin-bottom:4px">Otros grupos</h3>
+              <div id="duprows"></div>
+            </div>
+            <p class="trash-note"><svg class="ic"><use href="#i-trash"/></svg>Las fotos que mandes a la papelera se eliminan automáticamente a los <b>30 días</b> (E2). Nada se borra de tu disco hasta entonces.</p>
+          </div>
+        </div>
+
+        <div class="col-right">
+          <div class="card glass">
+            <div class="trash-hero">
+              <span class="big"><svg class="ic" style="width:20px;height:20px"><use href="#i-trash"/></svg></span>
+              <div><b>Papelera</b><span>4 fotos · 18,6 MB</span></div>
+            </div>
+            <p class="mu" style="font-size:11px;color:var(--mu)">La más antigua entró hace 6 días; se vacía en 24 días.</p>
+            <button class="mini btn-wide"><svg class="ic"><use href="#i-trash"/></svg>Vaciar papelera</button>
+          </div>
+          <div class="card glass">
+            <h3>Cómo se detectan</h3>
+            <div class="how-row"><svg class="ic"><use href="#i-copy"/></svg><span><b>Hash perceptual</b> — igual contenido, distinto archivo.</span></div>
+            <div class="how-row"><svg class="ic"><use href="#i-grid"/></svg><span><b>Histograma + ETQ</b> — copias recortadas o re-comprimidas.</span></div>
+            <div class="how-row"><svg class="ic"><use href="#i-check"/></svg><span><b>100 % local</b> — la comparación nunca sale del equipo.</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+</div>
+</main>
+
+<noscript><p style="max-width:1280px;margin:0 auto;padding:0 18px;color:#8A8D93;font-size:12px">Este mockup usa JavaScript para renderizar las cuadrículas de fotos a partir del manifest.</p></noscript>
+
+<script>
+(function(){
+  var $=function(s){return document.querySelector(s)},$$=function(s){return Array.prototype.slice.call(document.querySelectorAll(s))};
+
+  /* ---- datos (espejo de docs/mockups-fotos/manifest.json) ---- */
+  var PH=[
+    {f:'atardecer_mar.jpg',   t:['mar','atardecer'],      a:'Atardecer sobre el mar', dup:2},
+    {f:'montanas_lavanda.jpg',t:['montaña','lavanda'],    a:'Montañas lavanda'},
+    {f:'noche_estrellada.jpg',t:['noche','estrellas'],    a:'Noche estrellada'},
+    {f:'bosque_niebla.jpg',   t:['bosque','niebla'],      a:'Bosque con niebla'},
+    {f:'dunas_desierto.jpg',  t:['desierto','dunas'],     a:'Dunas del desierto'},
+    {f:'ciudad_amanecer.jpg', t:['ciudad','amanecer'],    a:'Ciudad al amanecer'},
+    {f:'campo_flores.jpg',    t:['flores','pradera'],     a:'Campo de flores'},
+    {f:'lago_reflejo.jpg',    t:['lago','reflejo'],       a:'Lago con reflejo'},
+    {f:'nubes_pastel.jpg',    t:['cielo','nubes'],        a:'Nubes pastel'},
+    {f:'monte_nevado.jpg',    t:['nieve','cumbres'],      a:'Monte nevado'},
+    {f:'atardecer_rosa.jpg',  t:['atardecer','pájaros'],  a:'Atardecer rosa'},
+    {f:'ciudad_bokeh.jpg',    t:['ciudad','luces'],       a:'Ciudad de noche'},
+    {f:'aurora_abstracta.jpg',t:['aurora','noche'],       a:'Aurora abstracta'},
+    {f:'playa_manana.jpg',    t:['playa','mañana'],       a:'Playa por la mañana'}
+  ];
+  var RECENT=[0,2,1,3,6,5,7,10,13];
+  var ACT=[
+    {i:'campo_flores.jpg',   t:'240 fotos etiquetadas', w:'hace 14 min'},
+    {i:'montanas_lavanda.jpg',t:'Álbum «Verano» creado', w:'hace 2 h'},
+    {i:'atardecer_mar.jpg',  t:'3 duplicados detectados', w:'ayer'}
+  ];
+  var TAGS=[['atardecer',214],['playa',187],['montaña',156],['noche',142],['flores',98],['ciudad',87]];
+  var ALB=[
+    {n:'Verano', c:24, i:['playa_manana.jpg','campo_flores.jpg','atardecer_mar.jpg']},
+    {n:'Ciudad', c:18, i:['ciudad_amanecer.jpg','ciudad_bokeh.jpg','nubes_pastel.jpg']},
+    {n:'Noches', c:12, i:['noche_estrellada.jpg','aurora_abstracta.jpg','ciudad_bokeh.jpg']}
+  ];
+  var DROWS=[
+    {a:'noche_estrellada.jpg', b:'aurora_abstracta.jpg', p:81, t:'IMG_1874 / IMG_1875', s:'2,4 MB c/u · 3 dic'},
+    {a:'ciudad_amanecer.jpg',  b:'ciudad_bokeh.jpg',     p:76, t:'ciudad_2026 / copia',  s:'3,0 MB c/u · 28 nov'}
+  ];
+
+  /* innerHTML: seguro aquí — todo el contenido proviene de los arrays estáticos
+     de arriba (datos del propio mockup), nunca de entrada del usuario. */
+  function ph(i){
+    var p=PH[i];
+    var tags=p.t.map(function(t){return '<span class="tg">'+t+'</span>'}).join('');
+    var dup=p.dup?'<span class="dupb" title="'+p.dup+' copias"><svg class="ic"><use href="#i-copy"/></svg></span>':'';
+    return '<figure class="ph" tabindex="0"><img src="mockups-fotos/'+p.f+'" alt="'+p.a+'" loading="lazy">'+dup+
+      '<div class="ov"><span class="ia"><svg class="ic"><use href="#i-sparkles"/></svg>IA</span><div class="tags">'+tags+'</div></div></figure>';
+  }
+  $$('[data-g]').forEach(function(m){
+    m.innerHTML=(m.dataset.g==='inicio'?RECENT:PH.map(function(_,i){return i})).map(ph).join('');
+  });
+  $('#actividad').innerHTML=ACT.map(function(a){
+    return '<div class="act-row"><img src="mockups-fotos/'+a.i+'" alt=""><div><b>'+a.t+'</b><span>'+a.w+'</span></div></div>';
+  }).join('');
+  $('#chips').innerHTML=TAGS.map(function(t){
+    return '<span class="chip-t">'+t[0]+'<b>'+t[1]+'</b></span>';
+  }).join('');
+  $('#tagstats').innerHTML=TAGS.map(function(t){
+    return '<div class="tag-row"><span class="nm">'+t[0]+'</span><span class="bar"><i style="width:'+Math.round(t[1]/214*100)+'%"></i></span><span class="ct">'+t[1]+'</span></div>';
+  }).join('');
+  $('#albums').innerHTML=ALB.map(function(a){
+    return '<div class="alb-row"><span class="stack">'+a.i.map(function(x){return '<img src="mockups-fotos/'+x+'" alt="">'}).join('')+'</span><b>'+a.n+'</b><span>'+a.c+' fotos</span></div>';
+  }).join('');
+  $('#duprows').innerHTML=DROWS.map(function(d){
+    return '<div class="dup-row"><span class="thumbs"><img src="mockups-fotos/'+d.a+'" alt=""><img src="mockups-fotos/'+d.b+'" alt=""></span>'+
+      '<span class="pct">'+d.p+' %</span><span class="meta"><b>'+d.t+'</b><span>'+d.s+'</span></span>'+
+      '<span class="dup-btns"><button class="mini on"><svg class="ic"><use href="#i-check"/></svg>Conservar</button><button class="mini danger"><svg class="ic"><use href="#i-trash"/></svg>Papelera</button></span></div>';
+  }).join('');
+
+  /* ---- navegación entre pantallas ---- */
+  function show(id){
+    $$('.slot').forEach(function(s){s.classList.toggle('on',s.id==='slot-'+id)});
+    $$('[data-screen]').forEach(function(el){el.classList.toggle('on',el.dataset.screen===id)});
+  }
+  $$('[data-screen]').forEach(function(el){
+    el.addEventListener('click',function(e){e.preventDefault();show(el.dataset.screen)});
+  });
+
+  /* ---- tema claro/oscuro (D-3) ---- */
+  var tgl=$('#tgl');
+  function paint(){
+    var L=document.body.classList.contains('light');
+    tgl.querySelector('.lbl').textContent=L?'Claro':'Oscuro';
+    tgl.querySelector('use').setAttribute('href',L?'#i-sun':'#i-moon');
+  }
+  try{var t=localStorage.getItem('v3-m5-theme'); if(t)document.body.classList.toggle('light',t==='light');}catch(e){}
+  tgl.addEventListener('click',function(){
+    var L=document.body.classList.toggle('light');
+    try{localStorage.setItem('v3-m5-theme',L?'light':'dark');}catch(e){}
+    paint();
+  });
+  paint();
+
+  /* ---- demo: selección conservar/papelera ---- */
+  $$('.dup-btns').forEach(function(g){
+    Array.prototype.forEach.call(g.querySelectorAll('.mini'),function(b){
+      b.addEventListener('click',function(){
+        g.querySelectorAll('.mini').forEach(function(x){x.classList.remove('on')});
+        b.classList.add('on');
+      });
+    });
+  });
+})();
+</script>
+</body>
+</html>
