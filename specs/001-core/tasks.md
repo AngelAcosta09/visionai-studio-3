@@ -28,11 +28,11 @@
 ## F4 — Pipeline y CLI
 - [x] T16 `core/organize.py`: escanear → clasificar → rostros → decisiones → copiar (ORG-1..3, DEC-5) — **hecho**: `Pipeline` (escaneo, calidad, SigLIP 2, rostros, enrutado, dedup, exportación opcional solo-copia)
 - [x] T16b `manifest.json` por corrida + resume por hash (ORG-5, DD-10) — **hecho**: manifest por corrida + tabla `analyses` (resume por hash); test prueba que el resume reutiliza el análisis guardado
-- [ ] T16c Catálogo SQLite (`core/catalog.py`): índice de archivos, etiquetas auto + manuales, álbumes, favoritos, papelera y **vínculos faciales con estado aceptado/rechazado + registro de correcciones** (GAL-1, ETQ-2, ALB-1..3, FAC-5/6) — *módulo `core/catalog.py` ya implementado (F2); F4 integra el pipeline*
-- [ ] T17 `core/report.py`: informe final + cola de revisión, alimentado por el manifest (ORG-4, DEC-4)
-- [ ] T18 `cli.py` completo con `--json` estable y esquema documentado, incl. comandos de etiquetas y álbumes (`tag-add`, `album-create`, `face-assign`, `face-reject`, ...) (CLI-1, CLI-2, A6, ETQ, ALB)
-- [ ] T19 Verificación de no-modificación de originales por hashes, incl. rutas con acentos (A1, NFR-2)
-- [ ] T19b Congelar contrato de eventos core→GUI (prerequisito F7) (F4)
+- [x] T16c Catálogo SQLite (`core/catalog.py`): índice de archivos, etiquetas auto + manuales, álbumes, favoritos, papelera y **vínculos faciales con estado aceptado/rechazado + registro de correcciones** (GAL-1, ETQ-2, ALB-1..3, FAC-5/6) — **hecho** (F2 + tabla `analyses` para el resume del pipeline)
+- [x] T17 `core/report.py`: informe final + cola de revisión, alimentado por el manifest (ORG-4, DEC-4) — **hecho**: `build` + `render_text` (resumen, por categoría, cola de revisión con motivo, duplicados con "conservar"); 6 tests
+- [x] T18 `cli.py` completo con `--json` estable y esquema documentado, incl. comandos de etiquetas y álbumes (`tag-add`, `album-create`, `face-assign`, `face-reject`, ...) (CLI-1, CLI-2, A6, ETQ, ALB) — **hecho**: 18 comandos (indexar, informe, tag/album/person/face/favorite/trash/restore/undo); `--json`; 7 tests
+- [x] T19 Verificación de no-modificación de originales por hashes, incl. rutas con acentos (A1, NFR-2) — **hecho**: test sha256 antes/después de `run` con exportación y ruta con acentos (original inmutable)
+- [x] T19b Congelar contrato de eventos core→GUI (prerequisito F7) (F4) — **hecho**: callback `on_progress(hecho, total) -> bool` (False = cancelar); test de cancelación a mitad de corrida
 
 ## F5 — Endurecimiento
 - [ ] T20 Test E2E reproducible: lote → informe → revisión → manifest (A5, A8)

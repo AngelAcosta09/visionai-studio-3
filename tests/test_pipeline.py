@@ -202,3 +202,37 @@ def test_catalog_store_get_analysis(tmp_path):
     assert an["category"] == "gato"
     assert json.loads(an["top3"])[0][0] == "gato"
     cat.close()
+
+
+# --- cancelación (T19b: contrato de eventos core->GUI) ----------------------
+def test_run_cancela_via_on_progress(tmp_path):
+    carp = tmp_path / "lote"
+    carp.mkdir()
+    for i in range(3):
+        _ruido(carp / f"f{i}.jpg", seed=i)
+    pipe, cat = _pipeline(tmp_path)
+    vistos = []
+
+    def progreso(hecho, total):
+        vistos.append(hecho)
+        return hecho < 2  # cancelar tras el segundo archivo
+
+    man = pipe.run(carp, on_progress=progreso)
+    assert len(vistos) < 3  # se detuvo antes de procesar todos
+    assert man["total"] == len(vistos)
+    cat.close()
+
+
+# --- T19: originales inmutables por hash (rutas con acentos) -----------------
+def test_t19_originales_inmutables_por_hash(tmp_path):
+    import hashlib
+    carp = tmp_path / "lote"
+    sub = carp / "caña ñí"
+    sub.mkdir(parents=True)
+    img = _ruido(sub / "foto ó.jpg")
+    antes = hashlib.sha256(img.read_bytes()).hexdigest()
+    pipe, cat = _pipeline(tmp_path)
+    pipe.run(carp, export=True, output_dir=tmp_path / "salida")
+    despues = hashlib.sha256(img.read_bytes()).hexdigest()
+    assert antes == despues  # el original nunca se mueve/renueva/borra (const. #3)
+    cat.close()
