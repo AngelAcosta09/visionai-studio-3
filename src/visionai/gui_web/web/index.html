@@ -1,0 +1,157 @@
+<!doctype html>
+<!--
+  VisionAI Studio 3 — app real (GUI web)
+  Estética acordada: R8 / DD-8 / DD-14 — Aurora (Nuvora) como base +
+  Vaporwave, Neumorphism y Horror Neo, cada una en claro y oscuro (D-3).
+  Cero red en ejecución (const. #5): fuentes y texturas empaquetadas,
+  miniaturas servidas por el puente Python (api.py). Sin emoji (regla 11):
+  solo el sistema de iconos SVG de abajo. Los datos los provee el catálogo
+  SQLite a través de window.pywebview.api — nada de datos de relleno.
+-->
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VisionAI Studio 3</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body data-th="aurora">
+
+<!-- ============ SISTEMA DE ICONOS (24×24, trazo 1.7, currentColor) ============ -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5M5 9.5V21h14V9.5M9.5 21v-6h5v6"/></symbol>
+    <symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M4 12h16"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><path d="M20.6 13.4 12 22l-9-9V4a1 1 0 0 1 1-1h9l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.4"/></symbol>
+    <symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="7.5" r="3.2"/><path d="M3.5 19.5c.7-3.3 2.9-5 5.5-5s4.8 1.7 5.5 5"/><circle cx="17" cy="8" r="2.3"/><path d="M16.5 14.8c2.4.2 4.1 1.9 4.7 4.7"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2"/><path d="M15.5 8.5v-2a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6.5 7l.9 13a1 1 0 0 0 1 .9h7.2a1 1 0 0 0 1-.9l.9-13M10 11v6M14 11v6"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3.5 20.5h17M6.5 20.5v-6M11 20.5V7M15.5 20.5v-9M20 20.5V4.5"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h8M17 7h3M4 12h3M12 12h8M4 17h8M17 17h3"/><circle cx="14.5" cy="7" r="2.2"/><circle cx="9.5" cy="12" r="2.2"/><circle cx="14.5" cy="17" r="2.2"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></symbol>
+    <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M11 3.5 12.8 8 17.5 9.8 12.8 11.5 11 16 9.2 11.5 4.5 9.8 9.2 8z"/><path d="M18 14.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.8v2M12 19.2v2M2.8 12h2M19.2 12h2M5.2 5.2l1.4 1.4M17.4 17.4l1.4 1.4M18.8 5.2l-1.4 1.4M6.6 17.4l-1.4 1.4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.2A8.4 8.4 0 0 1 9.8 4 8.5 8.5 0 1 0 20 14.2z"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9.5 12 15.5 18 9.5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M4.5 12.5 9.5 17.5 19.5 6.5"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2"/><circle cx="8.5" cy="10" r="1.7"/><path d="M4.5 17.5 10 12.5 13.5 16 16 13.5 19.5 17"/></symbol>
+    <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.2v5.6l5-2.8z"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.3 4.7 13a4.55 4.55 0 0 1 6.4-6.4l.9.9.9-.9a4.55 4.55 0 1 1 6.4 6.4z"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/><path d="M14.5 5.5l3 3"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20.4 12a8.4 8.4 0 1 1-2.5-6"/><path d="M20.4 3.6V9h-5.4"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M5 19.5c1-3.4 3.6-5.2 7-5.2s6 1.8 7 5.2"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M4 10.5h9.5a5.5 5.5 0 0 1 0 11H10"/><path d="M4 10.5 8.5 6M4 10.5 8.5 15"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5 21.5 20h-19z"/><path d="M12 9.5V14M12 17h.01"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.8"/><path d="M12 11v5.5M12 7.6h.01"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5.2l3.2 1.9"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+    <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.7"/><path d="M4.5 5.5v13c0 1.5 3.4 2.7 7.5 2.7s7.5-1.2 7.5-2.7v-13"/><path d="M4.5 12c0 1.5 3.4 2.7 7.5 2.7s7.5-1.2 7.5-2.7"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M9.5 6.8v10.4l8.5-5.2z"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 5.8v5.4c0 4.4 2.9 7.6 7 9.3 4.1-1.7 7-4.9 7-9.3V5.8z"/><path d="M9 12l2.2 2.2L15.5 9.8"/></symbol>
+  </defs>
+</svg>
+
+<div class="app">
+  <!-- ============ BARRA LATERAL ============ -->
+  <aside class="col-side glass">
+    <div class="logo"><span class="orb"></span> VisionAI</div>
+    <nav id="nav" aria-label="Secciones">
+      <a href="#" data-vista="inicio" class="on"><svg class="ic"><use href="#i-home"/></svg> Inicio</a>
+      <a href="#" data-vista="indexar"><svg class="ic"><use href="#i-scan"/></svg> Indexar</a>
+      <a href="#" data-vista="galeria"><svg class="ic"><use href="#i-grid"/></svg> Galería <span class="cnt" id="cntGaleria"></span></a>
+      <a href="#" data-vista="albumes"><svg class="ic"><use href="#i-folder"/></svg> Álbumes <span class="cnt" id="cntAlbumes"></span></a>
+      <a href="#" data-vista="etiquetas"><svg class="ic"><use href="#i-tag"/></svg> Etiquetas <span class="cnt" id="cntEtiquetas"></span></a>
+      <a href="#" data-vista="personas"><svg class="ic"><use href="#i-people"/></svg> Personas <span class="cnt" id="cntPersonas"></span></a>
+      <a href="#" data-vista="duplicados"><svg class="ic"><use href="#i-copy"/></svg> Duplicados <span class="badge" id="badgeDups" hidden></span></a>
+      <a href="#" data-vista="papelera"><svg class="ic"><use href="#i-trash"/></svg> Papelera <span class="cnt" id="cntPapelera"></span></a>
+      <a href="#" data-vista="informe"><svg class="ic"><use href="#i-chart"/></svg> Informe</a>
+      <a href="#" data-vista="ajustes"><svg class="ic"><use href="#i-sliders"/></svg> Ajustes</a>
+    </nav>
+    <div class="user" id="bloqueBiblioteca" title="Biblioteca local">
+      <svg class="ic" style="width:20px;height:20px;color:var(--ic)"><use href="#i-db"/></svg>
+      <div style="min-width:0"><b>Biblioteca local</b><span id="bibliotecaResumen">—</span></div>
+    </div>
+  </aside>
+
+  <!-- ============ COLUMNA CENTRAL ============ -->
+  <div class="col-mid">
+    <div class="topbar glass">
+      <div class="search" style="flex:1;min-width:0">
+        <svg class="ic"><use href="#i-search"/></svg>
+        <input id="q" type="search" placeholder="Buscar por nombre, etiqueta, categoría…" autocomplete="off" spellcheck="false">
+        <span class="kbd">Ctrl+K</span>
+      </div>
+      <span class="pill" id="pillLocal" title="Todo el análisis ocurre en este equipo"><span class="gdot"></span> 100 % local</span>
+      <div class="dots" id="dotsTemas" role="group" aria-label="Estética">
+        <button class="dot-th on" data-tema="aurora" title="Aurora" aria-label="Aurora"></button>
+        <button class="dot-th" data-tema="vaporwave" title="Vaporwave" aria-label="Vaporwave"></button>
+        <button class="dot-th" data-tema="neu" title="Neumorphism" aria-label="Neumorphism"></button>
+        <button class="dot-th" data-tema="hneu" title="Horror Neo" aria-label="Horror Neo"></button>
+      </div>
+      <button class="icon-btn" id="tglModo" title="Cambiar modo claro/oscuro" aria-label="Cambiar modo">
+        <svg class="ic" id="icSol"><use href="#i-sun"/></svg>
+        <svg class="ic" id="icLuna" hidden><use href="#i-moon"/></svg>
+      </button>
+    </div>
+
+    <div class="mid-scroll" id="mid">
+      <section class="vista on" id="v-inicio" aria-label="Inicio"></section>
+      <section class="vista" id="v-indexar" aria-label="Indexar"></section>
+      <section class="vista" id="v-galeria" aria-label="Galería"></section>
+      <section class="vista" id="v-albumes" aria-label="Álbumes"></section>
+      <section class="vista" id="v-etiquetas" aria-label="Etiquetas"></section>
+      <section class="vista" id="v-personas" aria-label="Personas"></section>
+      <section class="vista" id="v-duplicados" aria-label="Duplicados"></section>
+      <section class="vista" id="v-papelera" aria-label="Papelera"></section>
+      <section class="vista" id="v-informe" aria-label="Informe"></section>
+      <section class="vista" id="v-ajustes" aria-label="Ajustes"></section>
+    </div>
+
+    <!-- barra de selección (aparece con fotos marcadas) -->
+    <div class="selbar glass" id="selbar" hidden>
+      <span class="sb-n" id="selN">0</span>
+      <button class="mini" data-accion="sel-todo"><svg class="ic"><use href="#i-check"/></svg> Todo</button>
+      <button class="mini" data-accion="tag-add"><svg class="ic"><use href="#i-plus"/></svg> Etiqueta</button>
+      <button class="mini" data-accion="tag-rm"><svg class="ic"><use href="#i-minus"/></svg> Quitar</button>
+      <button class="mini" data-accion="album-add"><svg class="ic"><use href="#i-folder"/></svg> Álbum</button>
+      <button class="mini" data-accion="fav"><svg class="ic"><use href="#i-heart"/></svg> Favorito</button>
+      <button class="mini" data-accion="cara-asignar"><svg class="ic"><use href="#i-user"/></svg> Rostros → persona</button>
+      <button class="mini" data-accion="cara-rechazar"><svg class="ic"><use href="#i-x"/></svg> No pertenece</button>
+      <button class="mini danger" data-accion="papelera"><svg class="ic"><use href="#i-trash"/></svg> Papelera</button>
+      <button class="mini" data-accion="deshacer" title="Deshacer la última corrección"><svg class="ic"><use href="#i-undo"/></svg></button>
+      <button class="mini" data-accion="sel-limpiar" title="Descartar selección"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+  </div>
+
+  <!-- ============ COLUMNA DERECHA (contextual) ============ -->
+  <div class="col-right" id="colRight"></div>
+</div>
+
+<!-- ============ VISOR DE DETALLE ============ -->
+<div class="scrim" id="visor" role="dialog" aria-modal="true" aria-label="Detalle de la foto"></div>
+
+<!-- ============ DIÁLOGOS GENÉRICOS ============ -->
+<div class="scrim" id="scrim" role="dialog" aria-modal="true"></div>
+
+<!-- ============ PROGRESO FLOTANTE ============ -->
+<div class="prog glass" id="prog" hidden>
+  <div class="prog-head">
+    <b id="progTit">Trabajando…</b>
+    <button class="mini danger" id="progCancel"><svg class="ic"><use href="#i-x"/></svg> Cancelar</button>
+  </div>
+  <div class="bar"><i id="progBar" style="width:0%"></i></div>
+  <span class="prog-msg" id="progMsg"></span>
+</div>
+
+<div id="toast" role="status"></div>
+<script src="app.js"></script>
+</body>
+</html>

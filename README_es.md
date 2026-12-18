@@ -15,8 +15,9 @@ ocurre en tu GPU/CPU y todos los datos viven en un catálogo SQLite local.
 - **Duplicados** casi-idénticos (phash + similitud) con señal de cuál conservar.
 - **Papelera reversible de 30 días**; el vaciado definitivo exige confirmación.
 - **Calidad**: borrosidad, exposición y resolución para enviar dudosos a revisión.
-- **GUI** (customtkinter) con 4 temas duales (Aurora, Vaporwave, Neumorphism,
-  Horror Neo) y modo claro/oscuro persistido.
+- **GUI de escritorio** (ventana nativa pywebview/WebView2, R8) con las 4 estéticas
+  acordadas (Aurora primario; Vaporwave, Neumorphism y Horror Neo como temas) y modo
+  claro/oscuro persistido; la GUI customtkinter queda como alternativa (`-m visionai.gui`).
 - **CLI** completa con salida `--json` estable.
 
 ## Seguridad de los datos
@@ -49,9 +50,16 @@ uv pip install -r requirements.txt
 ### GUI (recomendada)
 
 Doble clic en **`VisionAI_Studio.bat`** (o crea un acceso directo a ese archivo).
+Abre **VisionAI Studio 3**: ventana nativa con la estética acordada (Aurora como
+diseño primario + Vaporwave/Neumorphism/Horror Neo conmutables desde los puntos de
+la barra superior, cada una con modo claro/oscuro).
 Flujo típico: *Indexar* → elige carpeta y categorías → *Galería* para seleccionar,
 etiquetar por lotes, asociar rostros o mover a la papelera → *Informe* para ver la
 cola de revisión y los duplicados.
+
+> La interfaz necesita la ventana nativa: si la abres en un navegador normal te lo
+> dirá con un aviso honesto (no hay catálogo al que hablar). La GUI anterior en
+> customtkinter sigue disponible con `python -m visionai.gui`.
 
 ### CLI
 
@@ -74,6 +82,7 @@ src/visionai/
   config.py            rutas y umbrales
   engines/             classify (SigLIP 2), faces (buffalo_l), quality, dedup
   core/                catalog (SQLite), organize (pipeline), report
+  gui_web/             app (pywebview), api (puente js_api), thumbs, web/ (UI real)
   gui/                 app, themes, views, views_galeria, ajustes (customtkinter)
   cli.py               interfaz de línea de comandos
 salida/                catalog.db, manifest, ajustes (no se versiona)
@@ -98,5 +107,8 @@ Estas licencias afectan a los **pesos/modelos**, no al código de esta app.
 
 - **«No se encuentra el entorno virtual»**: ejecuta la instalación de arriba.
 - **La GUI no abre**: prueba la CLI (`--help`) para descartar problemas del venv.
+- **La ventana web sale en blanco o sin API**: asegúrate de tener el runtime
+  WebView2 de Windows (incluido en Windows 11); arranca con `VisionAI_Studio.bat` o
+  `set PYTHONPATH=src` + `python -m visionai.gui_web` (con `--debug` abre DevTools).
 - **Modelos faltantes**: los pesos de SigLIP 2 y buffalo_l deben estar en `models/`;
   la primera ejecución los prepara (descarga única con checksum).

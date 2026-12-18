@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
 rem ============================================================
-rem  VisionAI Studio 3 - lanzador de la GUI (F8 / T24)
+rem  VisionAI Studio 3 - lanzador de la app (F8 / T24, R8: GUI web)
 rem  Usa el venv del proyecto y apunta PYTHONPATH a src (const. #7).
 rem  100%% local: ninguna llamada de red en ejecucion (const. #5).
 rem ============================================================
@@ -21,7 +21,7 @@ if not exist "%PYEXE%" (
     exit /b 1
 )
 
-"%PYEXE%" -m visionai.gui
+"%PYEXE%" -m visionai.gui_web
 if errorlevel 1 (
     echo.
     echo [VisionAI] La GUI termino con errores.
