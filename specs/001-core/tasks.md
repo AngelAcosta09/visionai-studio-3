@@ -51,11 +51,11 @@
     + Vaporwave/Neumorphism/Horror Neo como temas adicionales con modo dual (DD-14).
 
 ## F7 — GUI
-- [ ] T22 GUI fina sobre la API del core (contrato de F4): hilos, cancelación, español, **toggle claro/oscuro persistido**, vistas de álbumes y etiquetas (GUI-2, GUI-3, GUI-4, D-3)
-- [ ] T22b **Selector de temas** (GUI-7, DD-14): Aurora por defecto + Vaporwave, Neumorphism y Horror Neo como temas adicionales; modo dual por tema; persistencia de tema y modo
-- [ ] T22c **Correcciones de rostros en GUI** (GUI-8, DD-15): selección múltiple, «asociar a persona…» y «no pertenece a esta persona», con alcance confirmado, progreso y deshacer (FAC-5/6)
-- [ ] T22d **Etiquetado por lotes en GUI** (GUI-9, DD-16): barra de acciones al seleccionar varias fotos («añadir etiqueta…», «quitar etiqueta»), alcance confirmado (GUI-5), progreso y deshacer; persiste en el catálogo y las manuales no se sobrescriben en rescans (ETQ-5, ETQ-2)
-- [ ] T23 E2E de GUI adaptado (A7)
+- [x] T22 GUI fina sobre la API del core (contrato de F4): hilos, cancelación, español, **toggle claro/oscuro persistido**, vistas de álbumes y etiquetas (GUI-2, GUI-3, GUI-4, D-3) — **hecho**: paquete `gui/` (customtkinter): indexado en hilo con progreso+cancelación, galería, informe, álbumes, etiquetas, personas, papelera; modo claro/oscuro persistido (`ajustes.py`)
+- [x] T22b **Selector de temas** (GUI-7, DD-14): Aurora por defecto + Vaporwave, Neumorphism y Horror Neo como temas adicionales; modo dual por tema; persistencia de tema y modo — **hecho**: `gui/themes.py` (4 temas × oscuro/claro) + selector en la barra lateral; persistencia en `gui_settings.json`
+- [x] T22c **Correcciones de rostros en GUI** (GUI-8, DD-15): selección múltiple, «asociar a persona…» y «no pertenece a esta persona», con alcance confirmado, progreso y deshacer (FAC-5/6) — **hecho**: en la galería (selección + `FaceGallery.assign_to_person`/`reject_from_person` con confirmación + deshacer)
+- [x] T22d **Etiquetado por lotes en GUI** (GUI-9, DD-16): barra de acciones al seleccionar varias fotos («añadir etiqueta…», «quitar etiqueta»), alcance confirmado (GUI-5), progreso y deshacer; persiste en el catálogo y las manuales no se sobrescriben en rescans (ETQ-5, ETQ-2) — **hecho**: barra de la galería (+/− etiqueta sobre la selección, confirmación + deshacer; persiste vía catálogo)
+- [x] T23 E2E de GUI adaptado (A7) — **hecho (con alcance)**: smoke de construcción (7 vistas + 4 temas + modo) sin errores + `test_gui.py` (paletas + importabilidad); el click-through interactivo completo queda para la validación del usuario
 
 ## F8 — Lanzador y docs
 - [ ] T24 `VisionAI_Studio.bat` + acceso directo + `README_es.md` (incl. nota de licencia buffalo_l: no-comercial/investigación)

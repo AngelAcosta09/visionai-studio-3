@@ -15,4 +15,6 @@ scikit-image==0.26.0
 # F2 rostros: buffalo_l (pesos del archivo v2, DD-2) + runtime ONNX (CPU)
 insightface==2.2
 onnxruntime==1.32.0
+# F7 GUI: interfaz de escritorio (customtkinter; temas duales + modo claro/oscuro)
+customtkinter==6.0.0
 pytest==9.2.0
