@@ -35,7 +35,7 @@
 - [x] T19b Congelar contrato de eventos core→GUI (prerequisito F7) (F4) — **hecho**: callback `on_progress(hecho, total) -> bool` (False = cancelar); test de cancelación a mitad de corrida
 
 ## F5 — Endurecimiento
-- [ ] T20 Test E2E reproducible: lote → informe → revisión → manifest (A5, A8)
+- [x] T20 Test E2E reproducible: lote → informe → revisión → manifest (A5, A8) — **hecho**: `test_e2e.py` (lote sintético con motores falsos → manifest → informe → cola de revisión + duplicados); reproducible y rápido
 
 ## F6 — Diseño (gate humano; paralelizable con F1–F5)
 - [x] T21 Presentar 3–4 mockups HTML de la GUI al usuario; registrar la elección como DD-8 (GUI-1, DD-5)
