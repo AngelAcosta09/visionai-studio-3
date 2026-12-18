@@ -58,4 +58,4 @@
 - [x] T23 E2E de GUI adaptado (A7) — **hecho (con alcance)**: smoke de construcción (7 vistas + 4 temas + modo) sin errores + `test_gui.py` (paletas + importabilidad); el click-through interactivo completo queda para la validación del usuario
 
 ## F8 — Lanzador y docs
-- [ ] T24 `VisionAI_Studio.bat` + acceso directo + `README_es.md` (incl. nota de licencia buffalo_l: no-comercial/investigación)
+- [x] T24 `VisionAI_Studio.bat` + acceso directo + `README_es.md` (incl. nota de licencia buffalo_l: no-comercial/investigación) — **hecho**: lanzador `.bat` (CRLF, `PYTHONPATH=src`, comprueba el venv y da pausa en errores) + acceso directo «VisionAI Studio 3» en el Escritorio + `README_es.md` con avisos de licencia (buffalo_l no-comercial/investigación, SigLIP 2/OpenCLIP, Pets CC BY-SA 4.0)
