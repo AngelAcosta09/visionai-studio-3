@@ -50,6 +50,7 @@ visionai_v3/
 │   ├── cli.py
 │   ├── gallery.py                  # galería con nombre (migra v2 si existe) + correcciones FAC-5/6 (asociar/rechazar por selección)
 │   ├── core/
+│   │   ├── catalog.py              # SQLite: archivos, etiquetas, álbumes, personas, face_links (estado), correcciones (undo) + caché de embeddings
 │   │   ├── organize.py             # escanear → clasificar → rostros → decidir → copiar → manifest
 │   │   └── report.py               # informe + cola de revisión
 │   ├── engines/
