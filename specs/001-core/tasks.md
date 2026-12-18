@@ -7,7 +7,7 @@
 - [x] T04 `.gitignore` (venv, models, salida, gallery, __pycache__) y commit (F0) — **verificado**: ya cubría .venv/, models/, salida/, gallery/, __pycache__/, .pytest_cache/
 
 ## F1 — Clasificación
-- [ ] T05 `engines/classify.py`: SigLIP 2, embeddings + cero-shot con etiquetas libres + **confianza calibrada o por margen** (CLS-1, CLS-3, DD-9); descarga única de pesos con checksum (E1)
+- [x] T05 `engines/classify.py`: SigLIP 2, embeddings + cero-shot con etiquetas libres + **confianza calibrada o por margen** (CLS-1, CLS-3, DD-9); descarga única de pesos con checksum (E1) — **hecho 2026-12-17**: motor + cero-shot/margen (DD-9) + descarga E1 + checksum + tokenizer offline
 - [ ] T05b Derivación de **etiquetas automáticas** (top-k calibrado, vocabulario configurable; imágenes y vídeos) (ETQ-1, ETQ-4)
 - [ ] T06 Set de benchmark fijo ≥50 imágenes con casos duros, etiquetadas a mano con el usuario + script de medición v2 (offline, caché HF) vs v3 con img/s (A2, NFR-3)
 - [ ] T07 Tests del motor de clasificación con fixtures sintéticos, **incl. rutas con acentos/ñ** (F1, NFR-2)

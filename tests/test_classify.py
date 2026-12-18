@@ -111,7 +111,7 @@ def test_classifier_load_y_embeddings_normalizados(clf, tmp_path):
     Image.new("RGB", (64, 64), (30, 30, 200)).save(b)
     emb = clf.embed_images([a, b])
     assert emb.shape[0] == 2
-    assert torch.allclose(emb.norm(dim=-1), torch.ones(2), atol=1e-4)
+    assert torch.allclose(emb.norm(dim=-1), torch.ones(2, device=emb.device), atol=1e-4)
 
 
 @requires_pesos

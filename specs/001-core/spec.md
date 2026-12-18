@@ -1,6 +1,8 @@
 # Spec 001 — Núcleo VisionAI Studio 3
 
-Estado: **borrador R9 para revisión del usuario** (gate humano antes de construir).
+Estado: **borrador R10 para revisión del usuario** (gate humano antes de construir).
+Revisión **R10** (DD-16): etiquetado por lotes en la app (ETQ-5/GUI-9) para curar sets desde
+la propia galería; benchmark A2 sobre dataset externo **Oxford-IIIT Pets** (CC BY-SA 4.0).
 Fecha: 2026-12-17. Revisión **R9**: correcciones de rostros por selección — asociar N
 fotos a una persona o marcar «no pertenecen a esa persona» como **correcciones de
 catálogo** (persisten ante rescans); sin reentrenamiento de modelos (DD-15).
@@ -67,6 +69,11 @@ en varias carpetas.
 - ETQ-2. Etiquetas **manuales**: el usuario añade/quita etiquetas desde GUI/CLI; las manuales **nunca se sobrescriben** en rescans (solo se recalculan las automáticas).
 - ETQ-3. Etiquetas (auto y manuales) persisten en el catálogo SQLite y son filtrables (GAL-2) y buscables.
 - ETQ-4. En vídeos, las etiquetas se agregan desde los fotogramas muestreados (CLS-2) con el mismo criterio de confianza calibrada.
+- ETQ-5 (R10, DD-16). **Flujo de etiquetado por lotes en la app**: selección múltiple (clic/rango)
+  → «añadir etiqueta…» (existente o nueva) / «quitar etiqueta»; se aplica a toda la selección,
+  persiste en el catálogo (ETQ-3) y las manuales **nunca se sobrescriben** en rescans (ETQ-2).
+  Muestra su alcance antes de aplicarse (patrón GUI-5) y es deshacible. Sirve para curar cualquier
+  set (p. ej. el benchmark A2) desde la propia galería.
 
 ### ALB — Álbumes personalizados (R4)
 - ALB-1. El usuario crea, renombra y borra **álbumes personalizados**. Borrar un álbum NUNCA borra las fotos (solo disuelve la colección) — verificable por hashes.
@@ -107,6 +114,9 @@ en varias carpetas.
 - GUI-8 (R9, DD-15). **Correcciones de rostros en la galería**: selección múltiple (clic/rango)
   con acciones «asociar a persona…» (elige existente o crea) y «no pertenece a esta persona»;
   cada acción muestra su alcance antes de ejecutarse (patrón GUI-5), con progreso y deshacer.
+- GUI-9 (R10, DD-16). **Etiquetado por lotes en la galería**: barra de acciones al seleccionar
+  varias fotos («añadir etiqueta…», «quitar etiqueta») con confirmación de alcance (GUI-5),
+  progreso y deshacer; implementa el flujo ETQ-5.
 
 ## Requisitos no funcionales (R2)
 
@@ -142,6 +152,9 @@ en varias carpetas.
 - A12 (R4). Álbumes: crear/renombrar/borrar y añadir/quitar fotos persiste tras reiniciar la app; borrar un álbum deja las fotos intactas (hashes idénticos antes/después).
 - A13 (R9). Asociación masiva: sobre ≥20 fotos con rostro visible asignadas a una persona, `recognize` identifica a esa persona en ≥90% de esos rostros y los vínculos persisten tras reiniciar la app.
 - A14 (R9). Rechazo: tras rechazar fotos de una persona, un rescan completo NO las reasocia a esa persona; deshacer restaura el vínculo anterior; los originales quedan intactos (hashes).
+- A15 (R10). Etiquetado por lotes: añadir/quitar etiquetas a una selección persiste tras reiniciar
+  la app, las manuales no se sobrescriben en un rescan y deshacer restaura el estado anterior;
+  los originales quedan intactos (hashes).
 
 ## Decisiones resueltas (R4, 13 dic 2026 — usuario)
 

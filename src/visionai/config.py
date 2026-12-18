@@ -26,7 +26,7 @@ V2_GALLERY = V2_ARCHIVE_ROOT / "gallery"
 # --- Modelos -----------------------------------------------------------------
 
 SIGLIP2_ARCH = "ViT-B-16-SigLIP2"  # DD-1 (open_clip 4.3.0 lo lista y instancia)
-SIGLIP2_CHECKSUM = None            # se fija tras la descarga inicial (T05, E1)
+SIGLIP2_CHECKSUM = "d0a51069d2fa6c95b371b3bffd2a2c765c1815004798ee99f075290dbca73041"  # fijado 2026-12-17 (E1/T05)
 BUFFALO_L = "buffalo_l"            # DD-2 (pesos reutilizados del v2, 601 MB)
 
 

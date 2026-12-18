@@ -170,7 +170,12 @@ class Classifier:
         model, _, preprocess = open_clip.create_model_and_transforms(
             config.SIGLIP2_ARCH, pretrained=str(weights), device=device)
         model.eval()
-        tokenizer = open_clip.get_tokenizer(config.SIGLIP2_ARCH)
+        # Tokenizer offline (E1/#5): se construye desde el directorio local de la
+        # descarga E1 con los kwargs que open_clip usa para SigLIP2 (context_length=64,
+        # clean='canonicalize', strip_sep_token=False), en vez de resolver el repo HF por red.
+        from open_clip.tokenizer import HFTokenizer
+        tokenizer = HFTokenizer(str(weights.parent), context_length=64,
+                                clean="canonicalize", strip_sep_token=False)
         return cls(model, preprocess, tokenizer, device)
 
     def _embed_pil(self, img: Image.Image) -> torch.Tensor:
