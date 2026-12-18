@@ -12,4 +12,7 @@ pillow==13.0.0
 imagehash==5.0.3
 scipy==1.18.1
 scikit-image==0.26.0
+# F2 rostros: buffalo_l (pesos del archivo v2, DD-2) + runtime ONNX (CPU)
+insightface==2.2
+onnxruntime==1.32.0
 pytest==9.2.0

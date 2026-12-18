@@ -13,11 +13,11 @@
 - [ ] T07 Tests del motor de clasificación con fixtures sintéticos, **incl. rutas con acentos/ñ** (F1, NFR-2)
 
 ## F2 — Rostros
-- [ ] T08 `engines/faces.py`: detección + embedding con buffalo_l del archivo, **con orientación EXIF** (FAC-1, NFR-2)
-- [ ] T09 Clustering anónimo de rostros de un lote (FAC-2)
-- [ ] T10 `gallery.py`: registrar/reconocer/listar/borrar + migración v2 **condicional** (verificada vacía; probar con galerías de relleno) (FAC-3)
-- [ ] T10b Correcciones FAC-5/6 (DD-15): asignación masiva a una persona (detección por foto, progreso/cancelación) y rechazo «no pertenece» con **persistencia anti-rescan** y deshacer; API en `gallery.py` + tablas del catálogo (FAC-5, FAC-6)
-- [ ] T11 Umbral configurable + documentación de tradeoffs (FAC-4)
+- [x] T08 `engines/faces.py`: detección + embedding con buffalo_l del archivo, **con orientación EXIF** (FAC-1, NFR-2) — **hecho**: FaceEngine buffalo_l (pesos archivo v2), EXIF + unicode-safe
+- [x] T09 Clustering anónimo de rostros de un lote (FAC-2) — **hecho**: cluster_faces anónimo por coseno (Persona NN)
+- [x] T10 `gallery.py`: registrar/reconocer/listar/borrar + migración v2 **condicional** (verificada vacía; probar con galerías de relleno) (FAC-3) — **hecho**: FaceGallery register/recognize/list/delete + migrate_v2 condicional
+- [x] T10b Correcciones FAC-5/6 (DD-15): asignación masiva a una persona (detección por foto, progreso/cancelación) y rechazo «no pertenece» con **persistencia anti-rescan** y deshacer; API en `gallery.py` + tablas del catálogo (FAC-5, FAC-6) — **hecho**: assign_to_person / reject_from_person anti-rescan + undo
+- [x] T11 Umbral configurable + documentación de tradeoffs (FAC-4) — **hecho**: similitud_facal=0.40 documentado (config, FAC-4)
 
 ## F3 — Capa de decisión
 - [ ] T12 `engines/quality.py`: borrosidad, exposición, resolución, screenshot (DEC-3)
@@ -28,7 +28,7 @@
 ## F4 — Pipeline y CLI
 - [ ] T16 `core/organize.py`: escanear → clasificar → rostros → decisiones → copiar (ORG-1..3, DEC-5)
 - [ ] T16b `manifest.json` por corrida + resume por hash (ORG-5, DD-10)
-- [ ] T16c Catálogo SQLite (`core/catalog.py`): índice de archivos, etiquetas auto + manuales, álbumes, favoritos, papelera y **vínculos faciales con estado aceptado/rechazado + registro de correcciones** (GAL-1, ETQ-2, ALB-1..3, FAC-5/6)
+- [ ] T16c Catálogo SQLite (`core/catalog.py`): índice de archivos, etiquetas auto + manuales, álbumes, favoritos, papelera y **vínculos faciales con estado aceptado/rechazado + registro de correcciones** (GAL-1, ETQ-2, ALB-1..3, FAC-5/6) — *módulo `core/catalog.py` ya implementado (F2); F4 integra el pipeline*
 - [ ] T17 `core/report.py`: informe final + cola de revisión, alimentado por el manifest (ORG-4, DEC-4)
 - [ ] T18 `cli.py` completo con `--json` estable y esquema documentado, incl. comandos de etiquetas y álbumes (`tag-add`, `album-create`, `face-assign`, `face-reject`, ...) (CLI-1, CLI-2, A6, ETQ, ALB)
 - [ ] T19 Verificación de no-modificación de originales por hashes, incl. rutas con acentos (A1, NFR-2)
