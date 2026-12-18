@@ -1,10 +1,10 @@
 # Tareas 001 — Núcleo R2 (refs: A-n = spec.md, F-n = plan.md, DD-n = plan.md)
 
 ## F0 — Esqueleto
-- [ ] T01 Crear venv Python 3.12.3 con uv, instalar deps base (torch cu128, open_clip_torch>=4.3.0, numpy, opencv, pillow, imagehash, pytest) y fijar `requirements.txt` (F0, DD-6)
-- [ ] T02 `config.py`: rutas (salida), umbrales (confianza, similitud facial, calidad) y **orden de búsqueda de modelos** (local → archivo v2 con ruta doble `models` → descarga con checksum) (F0)
-- [ ] T03 Smoke tests: import del paquete + carga/validación de config (F0, contribuye A5)
-- [ ] T04 `.gitignore` (venv, models, salida, gallery, __pycache__) y commit (F0)
+- [x] T01 Crear venv Python 3.12.3 con uv, instalar deps base y fijar `requirements.txt` (F0, DD-6) — **hecho 2026-12-17**: venv 3.12.3 (uv 0.13.17), torch 2.11.0+cu128, open-clip-torch 4.3.0, 12 deps fijadas
+- [x] T02 `config.py`: rutas (salida), umbrales (confianza, similitud facial, calidad) y **orden de búsqueda de modelos** (local → archivo v2 con ruta doble `models` → descarga con checksum) (F0) — **hecho**: sin deps pesadas (solo stdlib); umbral de ambigüedad marcado como provisional hasta el benchmark A2 (CLS-3)
+- [x] T03 Smoke tests: import del paquete + carga/validación de config (F0, contribuye A5) — **hecho**: 13/13 PASSED (pytest 9.2.0, Python 3.12.3)
+- [x] T04 `.gitignore` (venv, models, salida, gallery, __pycache__) y commit (F0) — **verificado**: ya cubría .venv/, models/, salida/, gallery/, __pycache__/, .pytest_cache/
 
 ## F1 — Clasificación
 - [ ] T05 `engines/classify.py`: SigLIP 2, embeddings + cero-shot con etiquetas libres + **confianza calibrada o por margen** (CLS-1, CLS-3, DD-9); descarga única de pesos con checksum (E1)
@@ -16,6 +16,7 @@
 - [ ] T08 `engines/faces.py`: detección + embedding con buffalo_l del archivo, **con orientación EXIF** (FAC-1, NFR-2)
 - [ ] T09 Clustering anónimo de rostros de un lote (FAC-2)
 - [ ] T10 `gallery.py`: registrar/reconocer/listar/borrar + migración v2 **condicional** (verificada vacía; probar con galerías de relleno) (FAC-3)
+- [ ] T10b Correcciones FAC-5/6 (DD-15): asignación masiva a una persona (detección por foto, progreso/cancelación) y rechazo «no pertenece» con **persistencia anti-rescan** y deshacer; API en `gallery.py` + tablas del catálogo (FAC-5, FAC-6)
 - [ ] T11 Umbral configurable + documentación de tradeoffs (FAC-4)
 
 ## F3 — Capa de decisión
@@ -27,9 +28,9 @@
 ## F4 — Pipeline y CLI
 - [ ] T16 `core/organize.py`: escanear → clasificar → rostros → decisiones → copiar (ORG-1..3, DEC-5)
 - [ ] T16b `manifest.json` por corrida + resume por hash (ORG-5, DD-10)
-- [ ] T16c Catálogo SQLite: índice de archivos, etiquetas auto + manuales, álbumes, favoritos, papelera (GAL-1, ETQ-2, ALB-1..3)
+- [ ] T16c Catálogo SQLite: índice de archivos, etiquetas auto + manuales, álbumes, favoritos, papelera y **vínculos faciales con estado aceptado/rechazado + registro de correcciones** (GAL-1, ETQ-2, ALB-1..3, FAC-5/6)
 - [ ] T17 `core/report.py`: informe final + cola de revisión, alimentado por el manifest (ORG-4, DEC-4)
-- [ ] T18 `cli.py` completo con `--json` estable y esquema documentado, incl. comandos de etiquetas y álbumes (`tag-add`, `album-create`, ...) (CLI-1, CLI-2, A6, ETQ, ALB)
+- [ ] T18 `cli.py` completo con `--json` estable y esquema documentado, incl. comandos de etiquetas y álbumes (`tag-add`, `album-create`, `face-assign`, `face-reject`, ...) (CLI-1, CLI-2, A6, ETQ, ALB)
 - [ ] T19 Verificación de no-modificación de originales por hashes, incl. rutas con acentos (A1, NFR-2)
 - [ ] T19b Congelar contrato de eventos core→GUI (prerequisito F7) (F4)
 
@@ -52,6 +53,7 @@
 ## F7 — GUI
 - [ ] T22 GUI fina sobre la API del core (contrato de F4): hilos, cancelación, español, **toggle claro/oscuro persistido**, vistas de álbumes y etiquetas (GUI-2, GUI-3, GUI-4, D-3)
 - [ ] T22b **Selector de temas** (GUI-7, DD-14): Aurora por defecto + Vaporwave, Neumorphism y Horror Neo como temas adicionales; modo dual por tema; persistencia de tema y modo
+- [ ] T22c **Correcciones de rostros en GUI** (GUI-8, DD-15): selección múltiple, «asociar a persona…» y «no pertenece a esta persona», con alcance confirmado, progreso y deshacer (FAC-5/6)
 - [ ] T23 E2E de GUI adaptado (A7)
 
 ## F8 — Lanzador y docs

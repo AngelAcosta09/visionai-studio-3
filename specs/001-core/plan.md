@@ -1,6 +1,6 @@
-# Plan 001 — Núcleo VisionAI Studio 3 (R6)
+# Plan 001 — Núcleo VisionAI Studio 3 (R7)
 
-Spec: `spec.md` (R8). Constitución: `memory/constitution.md` (enmienda E1).
+Spec: `spec.md` (R9). Constitución: `memory/constitution.md` (enmienda E1).
 R2 = enmiendas del análisis de diseño del 2026-12-13 (apéndice de evidencias al final).
 R3 = 17 dic 2026: avance de F6 (lotes 4 y 5 de mockups), retiro de la estética
 japonesa (DD-11) y referencias góticas curadas.
@@ -11,6 +11,9 @@ entra **Horror Neo** (fusión «Horror/Gothic Dark» de designmd.app × Neumorph
 R6 = 17 dic 2026: DD-8/DD-14 — el usuario elige **Aurora** como diseño primario y
 las demás estéticas del lote 5 entran como **temas adicionales con modo dual**
 (spec GUI-7). F6 cerrada; gate de F7 despejado.
+R7 = 17 dic 2026: DD-15 — correcciones de rostros por selección (asociar N fotos a una
+persona; «no pertenece a esta persona») como **correcciones de catálogo** (FAC-5/6, GUI-8,
+T10b/T16c/T22c); los rechazos persisten ante rescans; sin reentrenamiento.
 
 ## Stack
 
@@ -45,7 +48,7 @@ visionai_v3/
 │   ├── __init__.py / __main__.py   # entrada CLI
 │   ├── config.py                   # rutas, umbrales, orden de búsqueda de modelos
 │   ├── cli.py
-│   ├── gallery.py                  # galería con nombre (migra v2 si existe)
+│   ├── gallery.py                  # galería con nombre (migra v2 si existe) + correcciones FAC-5/6 (asociar/rechazar por selección)
 │   ├── core/
 │   │   ├── organize.py             # escanear → clasificar → rostros → decidir → copiar → manifest
 │   │   └── report.py               # informe + cola de revisión
@@ -182,6 +185,11 @@ visionai_v3/
   Horror Neo («horror de hueso» #E4DCD2, rojo #A31220 con AA medido; designmd
   marca ✗ claro — excepción documentada); Aurora ya era dual. Evidencia: mockup 5
   con las 4 variantes implementadas y contrastes AA medidos.
+- **DD-15 (F2/F4/F7, R7):** correcciones de rostros por selección del usuario (asociar N fotos
+  a una persona; rechazar selección «no pertenece a esta persona») implementadas como
+  **correcciones de catálogo**: los rechazos se persisten y **nunca se sobrescriben en
+  rescans** (misma semántica que ETQ-2); son deshacibles; buffalo_l no se reentrena (todo
+  permanece local, constitución #5). Evidencia: petición explícita del usuario, 17 dic 2026.
 
 ## Apéndice — Evidencia de sondas (2026-12-13)
 

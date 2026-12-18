@@ -1,7 +1,10 @@
 # Spec 001 — Núcleo VisionAI Studio 3
 
-Estado: **borrador R8 para revisión del usuario** (gate humano antes de construir).
-Fecha: 2026-12-17. Revisión **R8**: DD-8 resuelta — el usuario elige **Aurora** como diseño
+Estado: **borrador R9 para revisión del usuario** (gate humano antes de construir).
+Fecha: 2026-12-17. Revisión **R9**: correcciones de rostros por selección — asociar N
+fotos a una persona o marcar «no pertenecen a esa persona» como **correcciones de
+catálogo** (persisten ante rescans); sin reentrenamiento de modelos (DD-15).
+Revisión **R8**: DD-8 resuelta — el usuario elige **Aurora** como diseño
 primario de la GUI y exige que Vaporwave, Neumorphism y Horror Neo **no se descarten:
 se integran como temas adicionales** con modo dual en las 4 estéticas (DD-14 del plan;
 GUI-7). Revisión **R7**: el usuario retiró Liquid Glass, Flora,
@@ -75,6 +78,12 @@ en varias carpetas.
 - FAC-2. Agrupación anónima de rostros de toda la colección (Persona 01, 02, …) sin nombres.
 - FAC-3 (R2, anotado). Galería opcional con nombre: registrar, reconocer, listar y borrar; migra la galería del v2 **si existe**. Verificado 2026-12-13: `gallery/people.json` del v2 está vacío (`{"people": {}}`) — la migración es condicional y se prueba con galerías de relleno, no persigue datos inexistentes.
 - FAC-4. Umbral de similitud configurable con default documentado (0.40) y tradeoffs explicados.
+- FAC-5 (R9, DD-15). **Asociación masiva**: el usuario selecciona N fotos/vídeos y los asocia
+  a una persona (existente o nueva); el motor detecta los rostros de la selección y los vincula
+  a esa persona en el catálogo, con progreso y cancelación (patrón ORG-3).
+- FAC-6 (R9, DD-15). **Rechazo por selección**: el usuario marca fotos que la IA asoció a una
+  persona como «no pertenecen a esa persona»; el rechazo se persiste y **nunca se sobrescribe
+  en rescans** (misma semántica que ETQ-2 para etiquetas manuales). Es deshacible.
 
 ### DEC — Capa de decisión (nueva en v3)
 - DEC-1. Ambigüedad: si la confianza (calibrada, ver CLS-3) es < umbral configurable, el archivo NO se asigna a categoría; va a `revision/` con el motivo y su top-3.
@@ -84,7 +93,7 @@ en varias carpetas.
 - DEC-5 (R3, ver D-2). Las exclusiones y los borrados de duplicados son **siempre reversibles**: los archivos van a la **papelera de la app** (carpeta aislada con retención configurable, default 30 días) o a la papelera de Windows; el vaciado definitivo exige una confirmación explícita adicional. Nunca se borra sin acción del usuario.
 
 ### CLI
-- CLI-1 (R4). Toda funcionalidad accesible por CLI: `organize`, `classify`, `classify-video`, `review`, `register-face`, `recognize`, `faces-list`, `report`, `tag-add`, `tag-list`, `album-create`, `album-add`, `album-list`.
+- CLI-1 (R4). Toda funcionalidad accesible por CLI: `organize`, `classify`, `classify-video`, `review`, `register-face`, `recognize`, `faces-list`, `report`, `tag-add`, `tag-list`, `album-create`, `album-add`, `album-list` y (R9) `face-assign`, `face-reject`.
 - CLI-2. Salida `--json` estable y parseable en todos los comandos; utilizables sin interacción (scripts).
 
 ### GUI
@@ -95,6 +104,9 @@ en varias carpetas.
 - GUI-5 (R3). Todo borrado muestra su alcance antes de ejecutarse ("N archivos → papelera, recuperable 30 días") y es deshacible desde la papelera.
 - GUI-6 (R4). Gestión completa de álbumes y etiquetas en GUI: crear/renombrar/borrar álbumes, añadir/quitar fotos, crear/borrar etiquetas manuales; borrar un álbum nunca borra fotos (ALB-1).
 - GUI-7 (R8, DD-14). **Selector de temas**: **Aurora** (pista «Nuvora» + chrome Windows 11) como diseño primario y por defecto; **Vaporwave**, **Neumorphism** y **Horror Neo** como temas adicionales seleccionables; la elección persiste entre sesiones. Cada tema tiene **modo dual** (clara y oscura, con contraste AA medido): D-3 se cumple en los 4. Tematizar no cambia la lógica ni toca los archivos (constitución #3).
+- GUI-8 (R9, DD-15). **Correcciones de rostros en la galería**: selección múltiple (clic/rango)
+  con acciones «asociar a persona…» (elige existente o crea) y «no pertenece a esta persona»;
+  cada acción muestra su alcance antes de ejecutarse (patrón GUI-5), con progreso y deshacer.
 
 ## Requisitos no funcionales (R2)
 
@@ -107,7 +119,9 @@ en varias carpetas.
 - Sincronización o APIs externas (incl. modelos de decisión tipo Jev; constitución #5).
 - Análisis de audio de vídeos.
 - Renombrar, mover o eliminar originales.
-- Aprendizaje de correcciones del usuario (candidato a spec 002; el manifest ORG-5 es su prerequisito).
+- Reentrenamiento de modelos con correcciones del usuario (candidato a spec 002; el manifest
+  ORG-5 es su prerequisito). Las **correcciones de catálogo** (asociar/rechazar rostros por
+  selección, FAC-5/FAC-6) sí están en alcance desde R9 (DD-15).
 - Rastreo y anotación de rostros en vídeo (candidato a spec 002).
 - Muestreo de vídeo consciente de escenas (candidato a spec 002).
 - Linux/macOS/móvil; entrenamiento de modelos propios.
@@ -126,6 +140,8 @@ en varias carpetas.
 - A10 (R3). Borrado de duplicados individual y masivo: los archivos salen del catálogo y quedan en la papelera; los originales fuera de la papelera quedan intactos (hashes); "restaurar" los devuelve al catálogo.
 - A11 (R4). Sobre el benchmark A2, la etiqueta verdadera del usuario aparece en el **top-3 de etiquetas automáticas ≥ 80%** de las imágenes (se mide y registra; el umbral se ajusta con datos, no a ojo).
 - A12 (R4). Álbumes: crear/renombrar/borrar y añadir/quitar fotos persiste tras reiniciar la app; borrar un álbum deja las fotos intactas (hashes idénticos antes/después).
+- A13 (R9). Asociación masiva: sobre ≥20 fotos con rostro visible asignadas a una persona, `recognize` identifica a esa persona en ≥90% de esos rostros y los vínculos persisten tras reiniciar la app.
+- A14 (R9). Rechazo: tras rechazar fotos de una persona, un rescan completo NO las reasocia a esa persona; deshacer restaura el vínculo anterior; los originales quedan intactos (hashes).
 
 ## Decisiones resueltas (R4, 13 dic 2026 — usuario)
 
@@ -133,3 +149,5 @@ en varias carpetas.
 - **D-2 ✅ Papelera de la app.** "Lo de la papelera está bien": retención **30 días** + vaciado con confirmación explícita. Enmienda **E2** aplicada a la constitución #3.
 - **D-3 ✅ Tema claro Y oscuro con toggle** persistido (requerimiento explícito del usuario en todos los diseños).
 - **DD-8 ✅ (R8, 17 dic 2026):** el usuario elige **Aurora** (lote 5, pista «Nuvora» + chrome Windows 11) como diseño primario de la GUI y pide que Vaporwave, Neumorphism y Horror Neo **no se descarten: se integran como temas adicionales** con modo dual (DD-14 del plan; GUI-7). Los lotes 1–4 quedan como archivo histórico; la referencia viva es `docs/mockups-ui-5.html` con las 4 estéticas en modo dual.
+- **Alcance R9 (DD-15):** correcciones de rostros por selección (asociar/rechazar) en alcance
+  desde R9 como correcciones de catálogo; el reentrenamiento propio sigue fuera (spec 002).
