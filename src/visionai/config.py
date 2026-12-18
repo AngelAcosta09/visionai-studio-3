@@ -56,15 +56,22 @@ def find_model(name: str) -> Path | None:
 
 @dataclass
 class Config:
-    # Clasificación / decisión (CLS-3, DEC-1)
-    confianza_ambiguedad: float = 0.50  # PROVISIONAL: se calibra con el benchmark A2, no a ojo
+    # Clasificación / decisión (CLS-3, DEC-1): umbral del margen top1-top2 (gap
+    # de coseno) por debajo del cual la imagen se marca para revisión. Calibrado
+    # con el benchmark A2 (Oxford-IIIT Pets): márgenes 0.029-0.110, mediana 0.073;
+    # con 0.05 se organizan ~88% con precisión 1.00 y se revisan los más ambiguos.
+    # Ajustable según el lote del usuario (sondeo reproducible: scripts/calibrar_umbral.py).
+    confianza_ambiguedad: float = 0.05
     # Rostros (FAC-4)
     similitud_facal: float = 0.40       # default documentado; ver tradeoffs en FAC-4
     # Calidad (DEC-3)
     blur_varianza_min: float = 100.0    # varianza laplaciana por debajo = borrosa
     exposicion_baja: float = 0.05       # fracción de píxeles casi negros
     exposicion_alta: float = 0.95       # fracción de píxeles saturados
-    resolucion_min_px: int = 512        # lado mínimo aceptable
+    # Lado mínimo (px) aceptable: por debajo se considera imagen diminuta
+    # (miniatura/icono) y va a revisión. 256 es la barra de "demasiado pequeña
+    # para ser una foto real"; la resolución moderada (300-500 px) pasa.
+    resolucion_min_px: int = 256
     # Papelera de la app (D-2)
     papelera_dias: int = 30
     # Confianza calibrada (DD-9): None = modo margen (default); float > 0 =

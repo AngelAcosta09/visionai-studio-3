@@ -112,6 +112,27 @@ def test_revision_margen_bajo(tmp_path):
     cat.close()
 
 
+def test_enrutado_usa_umbral_config_por_defecto(tmp_path):
+    """Sin `margen_minimo`, el pipeline usa `config.confianza_ambiguedad`
+    (calibrado con el benchmark A2). Verifica el enrutado respecto de ese umbral."""
+    from visionai import config
+    thr = config.load_config().confianza_ambiguedad
+    img_alto = _ruido(tmp_path / "alto.jpg")
+    img_bajo = _ruido(tmp_path / "bajo.jpg", seed=1)
+    cls = FakeClassifier({
+        str(img_alto): ResultadoImagen(img_alto, [("gato", 0.5, thr + 0.05)]),
+        str(img_bajo): ResultadoImagen(img_bajo, [("gato", 0.5, thr / 2)]),
+    })
+    cat = _catalogo(tmp_path)
+    pipe = Pipeline(cat, classifier=cls, face_engine=FakeFaceEngine(),
+                    labels=["gato"], margen_minimo=None)  # <- umbral de la config
+    assert pipe.process_file(img_alto).decision == "organize"
+    r_bajo = pipe.process_file(img_bajo)
+    assert r_bajo.decision == "revision"
+    assert any("margen" in reason for reason in r_bajo.reasons)
+    cat.close()
+
+
 def test_revision_borrosa_aunque_margen_alto(tmp_path):
     img = _solido(tmp_path / "liso.jpg")  # borrosa (varianza ~0)
     cls = FakeClassifier({str(img): ResultadoImagen(img, [("gato", 0.5, 0.3)])})
