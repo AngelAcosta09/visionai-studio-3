@@ -1,6 +1,6 @@
 # Plan 001 — Núcleo VisionAI Studio 3 (R7)
 
-Spec: `spec.md` (R9). Constitución: `memory/constitution.md` (enmienda E1).
+Spec: `spec.md` (R10). Constitución: `memory/constitution.md` (enmienda E1).
 R2 = enmiendas del análisis de diseño del 2026-12-13 (apéndice de evidencias al final).
 R3 = 17 dic 2026: avance de F6 (lotes 4 y 5 de mockups), retiro de la estética
 japonesa (DD-11) y referencias góticas curadas.
@@ -14,6 +14,9 @@ las demás estéticas del lote 5 entran como **temas adicionales con modo dual**
 R7 = 17 dic 2026: DD-15 — correcciones de rostros por selección (asociar N fotos a una
 persona; «no pertenece a esta persona») como **correcciones de catálogo** (FAC-5/6, GUI-8,
 T10b/T16c/T22c); los rechazos persisten ante rescans; sin reentrenamiento.
+R10 = 17 dic 2026: DD-16 — etiquetado por lotes en la app (ETQ-5/GUI-9/T22d/A15) para curar
+etiquetas desde la propia galería; benchmark A2 sobre dataset externo Oxford-IIIT Pets
+(categorías estándar).
 
 ## Stack
 
@@ -191,6 +194,12 @@ visionai_v3/
   **correcciones de catálogo**: los rechazos se persisten y **nunca se sobrescriben en
   rescans** (misma semántica que ETQ-2); son deshacibles; buffalo_l no se reentrena (todo
   permanece local, constitución #5). Evidencia: petición explícita del usuario, 17 dic 2026.
+- **DD-16 (F1/F4/F7, R10):** etiquetado por lotes en la app — selección múltiple de fotos y
+  añadir/quitar etiquetas (existentes o nuevas) desde la propia galería, como **correcciones de
+  catálogo**: persisten, las manuales nunca se sobrescriben en rescans (ETQ-2), son deshacibles y
+  los originales quedan intactos. Benchmark A2 sobre dataset externo **Oxford-IIIT Pets** (categorías
+  estándar, CC BY-SA 4.0) en vez de etiquetado manual inicial. Evidencia: petición explícita del
+  usuario, 17 dic 2026.
 
 ## Apéndice — Evidencia de sondas (2026-12-13)
 

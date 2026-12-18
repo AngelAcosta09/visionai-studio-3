@@ -9,7 +9,7 @@
 ## F1 — Clasificación
 - [x] T05 `engines/classify.py`: SigLIP 2, embeddings + cero-shot con etiquetas libres + **confianza calibrada o por margen** (CLS-1, CLS-3, DD-9); descarga única de pesos con checksum (E1) — **hecho 2026-12-17**: motor + cero-shot/margen (DD-9) + descarga E1 + checksum + tokenizer offline
 - [ ] T05b Derivación de **etiquetas automáticas** (top-k calibrado, vocabulario configurable; imágenes y vídeos) (ETQ-1, ETQ-4)
-- [ ] T06 Set de benchmark fijo ≥50 imágenes con casos duros, etiquetadas a mano con el usuario + script de medición v2 (offline, caché HF) vs v3 con img/s (A2, NFR-3)
+- [ ] T06 Set de benchmark fijo ≥50 imágenes sobre **Oxford-IIIT Pets** (categorías estándar, CC BY-SA 4.0; decisión del usuario 17 dic, DD-16) + script de medición v2 (offline, caché HF) vs v3 con img/s (A2, NFR-3). El set de casos duros con fotos propias del usuario queda diferido hasta que las aporte
 - [ ] T07 Tests del motor de clasificación con fixtures sintéticos, **incl. rutas con acentos/ñ** (F1, NFR-2)
 
 ## F2 — Rostros
@@ -54,6 +54,7 @@
 - [ ] T22 GUI fina sobre la API del core (contrato de F4): hilos, cancelación, español, **toggle claro/oscuro persistido**, vistas de álbumes y etiquetas (GUI-2, GUI-3, GUI-4, D-3)
 - [ ] T22b **Selector de temas** (GUI-7, DD-14): Aurora por defecto + Vaporwave, Neumorphism y Horror Neo como temas adicionales; modo dual por tema; persistencia de tema y modo
 - [ ] T22c **Correcciones de rostros en GUI** (GUI-8, DD-15): selección múltiple, «asociar a persona…» y «no pertenece a esta persona», con alcance confirmado, progreso y deshacer (FAC-5/6)
+- [ ] T22d **Etiquetado por lotes en GUI** (GUI-9, DD-16): barra de acciones al seleccionar varias fotos («añadir etiqueta…», «quitar etiqueta»), alcance confirmado (GUI-5), progreso y deshacer; persiste en el catálogo y las manuales no se sobrescriben en rescans (ETQ-5, ETQ-2)
 - [ ] T23 E2E de GUI adaptado (A7)
 
 ## F8 — Lanzador y docs
