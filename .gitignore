@@ -18,4 +18,5 @@ gallery/
 .idea/
 .vscode/
 datasets/
-benchmark_a2/  # set de benchmark (imágenes pesadas, local)
+# Set de benchmark (imágenes pesadas derivadas del zip, local)
+benchmark_a2/
