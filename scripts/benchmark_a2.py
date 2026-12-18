@@ -123,7 +123,11 @@ def main() -> None:
         raise SystemExit(f"A2 exige ≥50 imágenes (hay {len(rutas)})")
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
-    v2 = _medir_v2(rutas, etiquetas, device)
+    try:
+        v2 = _medir_v2(rutas, etiquetas, device)
+    except Exception as exc:  # v2 offline sin caché openai: se omite y se reporta solo v3
+        v2 = None
+        print(f"Aviso: medición v2 omitida ({type(exc).__name__}); se reporta solo v3.")
     v3 = _medir_v3(rutas, etiquetas, device)
 
     reporte = {
@@ -139,7 +143,10 @@ def main() -> None:
                        encoding="utf-8")
 
     print(f"A2: {len(rutas)} imágenes, device={device}")
-    print(f"  v2 CLIP ViT-B/32 : top-1 {v2['top1']:.3f} | {v2['img_s']:.1f} img/s")
+    if v2 is not None:
+        print(f"  v2 CLIP ViT-B/32 : top-1 {v2['top1']:.3f} | {v2['img_s']:.1f} img/s")
+    else:
+        print("  v2 CLIP ViT-B/32 : omitido (pesos openai no disponibles offline)")
     print(f"  v3 SigLIP 2      : top-1 {v3['top1']:.3f} | {v3['img_s']:.1f} img/s | "
           f"margen medio {v3['margen_medio']:.3f} | T calibrada {v3['temperatura_calibrada']}")
     print(f"Reporte: {destino}")

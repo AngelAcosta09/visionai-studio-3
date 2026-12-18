@@ -1,0 +1,15 @@
+{
+  "fecha": "2026-12-17",
+  "n_imagenes": 60,
+  "device": "cuda",
+  "v2_clip_vitb32_openai": {
+    "top1": 1.0,
+    "img_s": 33.83221757500086
+  },
+  "v3_siglip2": {
+    "top1": 1.0,
+    "img_s": 66.36908979147167,
+    "margen_medio": 0.06788072253208763,
+    "temperatura_calibrada": 0.5
+  }
+}

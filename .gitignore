@@ -18,3 +18,4 @@ gallery/
 .idea/
 .vscode/
 datasets/
+benchmark_a2/  # set de benchmark (imágenes pesadas, local)

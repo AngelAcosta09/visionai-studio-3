@@ -8,9 +8,9 @@
 
 ## F1 — Clasificación
 - [x] T05 `engines/classify.py`: SigLIP 2, embeddings + cero-shot con etiquetas libres + **confianza calibrada o por margen** (CLS-1, CLS-3, DD-9); descarga única de pesos con checksum (E1) — **hecho 2026-12-17**: motor + cero-shot/margen (DD-9) + descarga E1 + checksum + tokenizer offline
-- [ ] T05b Derivación de **etiquetas automáticas** (top-k calibrado, vocabulario configurable; imágenes y vídeos) (ETQ-1, ETQ-4)
-- [ ] T06 Set de benchmark fijo ≥50 imágenes sobre **Oxford-IIIT Pets** (categorías estándar, CC BY-SA 4.0; decisión del usuario 17 dic, DD-16) + script de medición v2 (offline, caché HF) vs v3 con img/s (A2, NFR-3). El set de casos duros con fotos propias del usuario queda diferido hasta que las aporte
-- [ ] T07 Tests del motor de clasificación con fixtures sintéticos, **incl. rutas con acentos/ñ** (F1, NFR-2)
+- [x] T05b Derivación de **etiquetas automáticas** (top-k calibrado, vocabulario configurable; imágenes y vídeos) (ETQ-1, ETQ-4) — **hecho**: `auto_tags(result, k, min_margen)` + `zero_shot(top_k, vocabulary)`; vídeo vía `sample_video_frames`/`embed_media`
+- [x] T06 Set de benchmark fijo ≥50 imágenes sobre **Oxford-IIIT Pets** (categorías estándar, CC BY-SA 4.0; decisión del usuario 17 dic, DD-16) + script de medición v2 (offline, caché HF) vs v3 con img/s (A2, NFR-3) — **hecho**: set de 60 imágenes (4 razas × 15: beagle, pug, samoyed, Siamese) extraídas del zip; v2 CLIP ViT-B/32 top-1 1.000 @ 33.8 img/s vs v3 SigLIP 2 top-1 1.000 @ 66.4 img/s (margen medio 0.068, T calibrada 0.5); reporte en `benchmarks/a2_reporte.json`. Los casos duros con fotos propias del usuario quedan diferidos hasta que las aporte
+- [x] T07 Tests del motor de clasificación con fixtures sintéticos, **incl. rutas con acentos/ñ** (F1, NFR-2) — **hecho**: `test_classify.py` (sha256, pesos, softmax, auto-tags, top-k/márgenes, vocabulario, EXIF, corruptos, vídeo y ruta «café ñ.gif»)
 
 ## F2 — Rostros
 - [x] T08 `engines/faces.py`: detección + embedding con buffalo_l del archivo, **con orientación EXIF** (FAC-1, NFR-2) — **hecho**: FaceEngine buffalo_l (pesos archivo v2), EXIF + unicode-safe
