@@ -80,6 +80,19 @@ CREATE TABLE IF NOT EXISTS embeddings (
     blob BLOB,
     PRIMARY KEY (file_id, kind)
 );
+CREATE TABLE IF NOT EXISTS analyses (
+    file_id INTEGER PRIMARY KEY REFERENCES files(id),
+    hash TEXT,
+    category TEXT,
+    top3 TEXT,
+    auto_tags TEXT,
+    decision TEXT,
+    reasons TEXT,
+    quality TEXT,
+    n_faces INTEGER,
+    face_labels TEXT,
+    analyzed_at REAL
+);
 """
 
 
@@ -159,7 +172,7 @@ class Catalog:
         explícita la exige la capa GUI/CLI (DEC-5); aquí es la operación baja."""
         ids = [r["id"] for r in self.list_trash()]
         for fid in ids:
-            for tabla in ("face_links", "file_tags", "album_files", "embeddings", "corrections"):
+            for tabla in ("face_links", "file_tags", "album_files", "embeddings", "corrections", "analyses"):
                 self.con.execute(f"DELETE FROM {tabla} WHERE file_id = ?", (fid,))
             self.con.execute("DELETE FROM files WHERE id = ?", (fid,))
         self.con.commit()
@@ -307,3 +320,17 @@ class Catalog:
         if row is None or row["blob"] is None:
             return None
         return np.frombuffer(row["blob"], dtype=np.float32)
+
+    # --- análisis por archivo (resume ORG-5/T16b) ----------------------------
+    def store_analysis(self, file_id: int, *, hash: str, category, top3, auto_tags,
+                       decision: str, reasons, quality: dict, n_faces: int, face_labels) -> None:
+        self.con.execute(
+            """INSERT OR REPLACE INTO analyses(file_id, hash, category, top3, auto_tags,
+               decision, reasons, quality, n_faces, face_labels, analyzed_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+            (file_id, hash, category, json.dumps(top3), json.dumps(auto_tags), decision,
+             json.dumps(reasons), json.dumps(quality), n_faces, json.dumps(face_labels), time.time()))
+        self.con.commit()
+
+    def get_analysis(self, file_id: int):
+        return self.con.execute("SELECT * FROM analyses WHERE file_id = ?", (file_id,)).fetchone()

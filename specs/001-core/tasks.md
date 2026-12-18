@@ -20,14 +20,14 @@
 - [x] T11 Umbral configurable + documentación de tradeoffs (FAC-4) — **hecho**: similitud_facal=0.40 documentado (config, FAC-4)
 
 ## F3 — Capa de decisión
-- [ ] T12 `engines/quality.py`: borrosidad, exposición, resolución, screenshot (DEC-3)
-- [ ] T13 `engines/dedup.py`: **phash prefiltro → coseno de embeddings** (DEC-2, DD-4, NFR-1)
-- [ ] T14 Routing de confianza calibrada a `revision/` con motivo y top-3 (DEC-1, DEC-4, CLS-3)
-- [ ] T15 Sets de prueba inyectados (duplicados, borrosas, oscuras, **corrupto**) + medición; corrupto → `revision/` sin abortar (A3, A4, ORG-6)
+- [x] T12 `engines/quality.py`: borrosidad, exposición, resolución, screenshot (DEC-3) — **hecho**: varianza de Laplaciano + brillo medio + heurística screenshot + `score` combinado; 6 tests
+- [x] T13 `engines/dedup.py`: **phash prefiltro → coseno de embeddings** (DEC-2, DD-4, NFR-1) — **hecho**: imagehash + BK-tree (Hamming) + confirmación por coseno; 5 tests
+- [x] T14 Routing de confianza calibrada a `revision/` con motivo y top-3 (DEC-1, DEC-4, CLS-3) — **hecho**: `_route` del pipeline (margen < umbral o defectos de calidad → `revision` con motivo); top-3 en el manifest
+- [x] T15 Sets de prueba inyectados (duplicados, borrosas, oscuras, **corrupto**) + medición; corrupto → `revision/` sin abortar (A3, A4, ORG-6) — **hecho**: fixtures sintéticos (ruido/sólido/casi-dup/corrupto) en test_pipeline + test_quality + test_dedup
 
 ## F4 — Pipeline y CLI
-- [ ] T16 `core/organize.py`: escanear → clasificar → rostros → decisiones → copiar (ORG-1..3, DEC-5)
-- [ ] T16b `manifest.json` por corrida + resume por hash (ORG-5, DD-10)
+- [x] T16 `core/organize.py`: escanear → clasificar → rostros → decisiones → copiar (ORG-1..3, DEC-5) — **hecho**: `Pipeline` (escaneo, calidad, SigLIP 2, rostros, enrutado, dedup, exportación opcional solo-copia)
+- [x] T16b `manifest.json` por corrida + resume por hash (ORG-5, DD-10) — **hecho**: manifest por corrida + tabla `analyses` (resume por hash); test prueba que el resume reutiliza el análisis guardado
 - [ ] T16c Catálogo SQLite (`core/catalog.py`): índice de archivos, etiquetas auto + manuales, álbumes, favoritos, papelera y **vínculos faciales con estado aceptado/rechazado + registro de correcciones** (GAL-1, ETQ-2, ALB-1..3, FAC-5/6) — *módulo `core/catalog.py` ya implementado (F2); F4 integra el pipeline*
 - [ ] T17 `core/report.py`: informe final + cola de revisión, alimentado por el manifest (ORG-4, DEC-4)
 - [ ] T18 `cli.py` completo con `--json` estable y esquema documentado, incl. comandos de etiquetas y álbumes (`tag-add`, `album-create`, `face-assign`, `face-reject`, ...) (CLI-1, CLI-2, A6, ETQ, ALB)
