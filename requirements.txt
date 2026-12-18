@@ -1,0 +1,14 @@
+# VisionAI Studio 3 — dependencias fijadas (F0, DD-6)
+# Instalar con: uv pip install -r requirements.txt
+# torch CUDA 12.8 (RTX 5070 Ti; verificado 2026-12-17)
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch==2.11.0+cu128
+torchvision==0.26.0+cu128
+open-clip-torch==4.3.0
+numpy==2.5.5
+opencv-python==5.1.0.95
+pillow==13.0.0
+imagehash==5.0.3
+scipy==1.18.1
+scikit-image==0.26.0
+pytest==9.2.0
