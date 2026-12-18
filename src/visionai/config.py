@@ -67,6 +67,9 @@ class Config:
     resolucion_min_px: int = 512        # lado mínimo aceptable
     # Papelera de la app (D-2)
     papelera_dias: int = 30
+    # Confianza calibrada (DD-9): None = modo margen (default); float > 0 =
+    # temperatura fijada tras el benchmark A2 (nunca arbitraria).
+    temperatura_confianza: float | None = None
     # Rutas de trabajo
     salida: Path = field(default_factory=lambda: SALIDA_DIR)
     models: Path = field(default_factory=lambda: MODELS_DIR)
@@ -89,6 +92,8 @@ class Config:
             raise ValueError("resolucion_min_px no puede ser negativa")
         if self.papelera_dias < 0:
             raise ValueError("papelera_dias no puede ser negativa")
+        if self.temperatura_confianza is not None and self.temperatura_confianza <= 0:
+            raise ValueError("temperatura_confianza debe ser > 0 o None (DD-9)")
 
 
 def load_config() -> Config:

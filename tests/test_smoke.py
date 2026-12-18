@@ -28,6 +28,7 @@ def test_default_config_valid():
     ("exposicion_baja", 0.98),           # >= exposicion_alta
     ("resolucion_min_px", -1),
     ("papelera_dias", -1),
+    ("temperatura_confianza", -1.0),
 ])
 def test_invalid_values_rejected(attr, val):
     cfg = config.load_config()
