@@ -809,7 +809,7 @@ async function renderPapelera() {
   const items = r ? r.items : [];
   $("#v-papelera").innerHTML =
     `<div class="greet"><div class="gtext"><h1>Papelera</h1>` +
-    `<p>Retención de 30 días. Restaurar devuelve la foto al catálogo; los originales en disco nunca se tocaron.</p></div>` +
+    `<p>Retención de 30 días. Mientras un archivo esté aquí, su original en disco no se toca; «Borrar» o vaciarla lo eliminan <b>permanentemente</b> (con confirmación).</p></div>` +
     (items.length ? `<div class="row-der"><button class="btn danger" data-accion="papelera-vaciar">${ic("trash")} Vaciar papelera</button></div>` : "") +
     `</div>` +
     (items.length
@@ -818,10 +818,11 @@ async function renderPapelera() {
           return `<div class="dup-row">` +
             `<span class="thumbs"><img data-thumb="${it.id}" alt=""></span>` +
             `<span class="meta"><b>${esc(it.nombre)}</b><span>en la papelera desde ${fecha(it.trash_at)} · ${dias} día${dias === 1 ? "" : "s"} de retención</span></span>` +
-            `<span class="dup-btns"><button class="mini" data-accion="papelera-restaurar" data-id="${it.id}" data-n="${esc(it.nombre)}">${ic("undo")} Restaurar</button></span>` +
+            `<span class="dup-btns"><button class="mini" data-accion="papelera-restaurar" data-id="${it.id}" data-n="${esc(it.nombre)}" title="Devolver la foto al catálogo (reversible)">${ic("undo")} Restaurar</button>` +
+            `<button class="mini danger" data-accion="papelera-borrar" data-id="${it.id}" data-n="${esc(it.nombre)}" title="Borrar este archivo permanentemente del disco (irreversible)">${ic("trash")} Borrar</button></span>` +
             `</div>`;
         }).join("")}</div>` +
-        `<div class="trash-note card glass" style="margin-top:14px">${ic("info")}<span>Vaciar la papelera retira los archivos del <b>catálogo</b> (no borra los originales de tu disco). Es la única acción no reversible de la app, por eso pide confirmación explícita (DEC-5).</span></div>`
+        `<div class="trash-note card glass" style="margin-top:14px">${ic("info")}<span>Vaciar la papelera borra los originales de tu disco de forma <b>permanente</b> (doble confirmación). «Restaurar» sigue siendo reversible; «Borrar» elimina un archivo concreto del disco, también irreversible.</span></div>`
       : vacio("trash", "La papelera está vacía", "Lo que envíes a la papelera permanecerá recuperable 30 días."));
 }
 
@@ -900,7 +901,7 @@ async function renderAjustes() {
     `<div class="sec-head"><h2>Datos y privacidad</h2></div>` +
     `<div class="panel glass">` +
     `<div class="how-row">${ic("db")}<span><b>100 % local</b>: sin red en ejecución; el análisis ocurre en tu CPU/GPU.</span></div>` +
-    `<div class="how-row">${ic("shield")}<span><b>Originales intactos</b>: la app nunca mueve, renombra ni borra tus archivos; borrar = papelera del catálogo (30 días, reversible).</span></div>` +
+    `<div class="how-row">${ic("shield")}<span><b>Originales a salvo</b>: la app nunca mueve ni renombra tus archivos; la papelera los retira del catálogo 30 días (reversible) y solo vaciarla o borrarlos individualmente —con confirmación explícita— los elimina del disco.</span></div>` +
     `<div class="how-row">${ic("info")}<span><b>Licencias</b>: buffalo_l (investigación/no comercial), SigLIP 2 y OpenCLIP (sus licencias), Oxford-IIIT Pets CC BY-SA 4.0.</span></div>` +
     `</div>` +
     `<p class="mu nota-mini" style="margin:16px 4px">VisionAI Studio 3 · interfaz según mockups aprobados (R8) · tema actual: ${esc(TEMAS_INFO.find(t => t[0] === S.tema)?.[1] || S.tema)}.</p>`;
@@ -964,7 +965,7 @@ function renderRight() {
     cr.innerHTML =
       `<div class="card glass"><h3>Retención</h3>` +
       `<div class="trash-hero"><span class="big">${ic("clock")}</span><div><b>30 días</b><span>recuperables con un clic</span></div></div>` +
-      `<div class="how-row">${ic("info")}<span>La papelera es del <b>catálogo</b>: tus archivos originales siguen donde están, intactos.</span></div></div>`;
+      `<div class="how-row">${ic("info")}<span>Mientras un archivo esté en la papelera, su original sigue intacto en el disco. Vaciarla o usar «Borrar» lo elimina <b>permanentemente</b>, con confirmación explícita.</span></div></div>`;
   } else if (v === "personas") {
     cr.innerHTML =
       `<div class="card glass"><h3>Cómo funciona</h3>` +
@@ -1845,16 +1846,33 @@ async function manejarAccion(btn) {
       if (r) { toast("Foto restaurada al catálogo."); await refrescar(); return renderVista("papelera"); }
       return;
     }
+    /* Borrado permanente individual (autorización explícita dic 2026): el
+       original se borra del disco y la fila sale del catálogo solo si el
+       borrado físico tuvo éxito (papelera_borrar lo garantiza). */
+    case "papelera-borrar": {
+      const ok = await dlgConfirm({titulo: "Borrar permanentemente", peligro: true, ok: "Borrar definitivamente",
+        texto: `<b>${esc(btn.dataset.n || "")}</b> se borrará <b>permanentemente de tu disco</b>. Esta acción es <b>irreversible</b>: no podrá recuperarse desde la app.`});
+      if (!ok) return;
+      const r = await safe("papelera_borrar", [id]);
+      if (r) {
+        if (r.fallidos && r.fallidos.length) toast(r.mensaje, "alert"); else toast(r.mensaje);
+        await refrescar(); return renderVista("papelera");
+      }
+      return;
+    }
     case "papelera-vaciar": {
       const n = (S.estado || {}).papelera || 0;
       const ok = await dlgConfirm({titulo: "Vaciar la papelera", peligro: true, ok: "Vaciar definitivamente",
-        texto: `<b>${n} archivo${n === 1 ? "" : "s"}</b> se retirarán del catálogo de forma <b>no reversible</b>. Los originales en tu disco no se tocan. ¿Continuar?`});
+        texto: `Los <b>${n} archivo${n === 1 ? "" : "s"}</b> de la papelera se borrará${n === 1 ? "" : "n"} <b>permanentemente de tu disco</b>. Esta acción es <b>irreversible</b>. ¿Continuar?`});
       if (!ok) return;
-      const ok2 = await dlgConfirm({titulo: "¿Seguro?", peligro: true, ok: "Sí, vaciar",
-        texto: "Esta es la única acción que no se puede deshacer desde la app (DEC-5)."});
+      const ok2 = await dlgConfirm({titulo: "¿Seguro?", peligro: true, ok: "Sí, borrar del disco",
+        texto: "Los originales desaparecerán del disco y del catálogo: no hay deshacer desde la app."});
       if (!ok2) return;
-      const r = await safe("vaciar_papelera");
-      if (r) { toast(r.mensaje); await refrescar(); return renderVista("papelera"); }
+      const r = await safe("papelera_borrar", null);
+      if (r) {
+        if (r.fallidos && r.fallidos.length) toast(r.mensaje, "alert"); else toast(r.mensaje);
+        await refrescar(); return renderVista("papelera");
+      }
       return;
     }
     /* visor */

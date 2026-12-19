@@ -285,12 +285,21 @@ class Catalog:
         se purge."""
         ids = [r["id"] for r in self.list_trash()]
         for fid in ids:
-            for tabla in ("face_links", "file_tags", "album_files", "embeddings",
-                          "corrections", "analyses", "dup_keeps"):
-                self.con.execute(f"DELETE FROM {tabla} WHERE file_id = ?", (fid,))
-            self.con.execute("DELETE FROM files WHERE id = ?", (fid,))
-        self.con.commit()
+            self.purge_file(fid)
         return ids
+
+    def purge_file(self, file_id: int) -> None:
+        """Retira la fila y sus vínculos de un id concreto (commit propio).
+        Base de purge_trashed y del borrado permanente de la papelera
+        (api.papelera_borrar, autorización explícita del usuario dic 2026).
+        Mismo alcance que el vaciado completo, dup_keeps incluido: la
+        decisión «conservar» sobre un archivo purgado no tiene objeto (ver
+        purge_trashed)."""
+        for tabla in ("face_links", "file_tags", "album_files", "embeddings",
+                      "corrections", "analyses", "dup_keeps"):
+            self.con.execute(f"DELETE FROM {tabla} WHERE file_id = ?", (file_id,))
+        self.con.execute("DELETE FROM files WHERE id = ?", (file_id,))
+        self.con.commit()
 
     # --- duplicados: decisiones «conservar» (excepciones persistentes) -------
     def dup_conservar(self, file_id: int, path: str = "", hash_: str | None = None) -> None:

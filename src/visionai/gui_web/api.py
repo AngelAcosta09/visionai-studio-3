@@ -1039,6 +1039,56 @@ class Api:
         return {"ok": True, "n": len(ids),
                 "mensaje": f"{len(ids)} archivo(s) retirados del catálogo. Los originales en disco no se tocaron."}
 
+    def papelera_borrar(self, ids=None) -> dict:
+        """Borrado PERMANENTE del disco (autorización explícita del usuario,
+        dic 2026; DEC-5 queda sustituido solo para este flujo). Borra el
+        original y retira la fila del catálogo. Alcance: los ids dados o, si
+        ids es None, TODOS los que sigan en la papelera. Solo actúa sobre
+        archivos con in_trash = 1 (se revalida dentro de la transacción de
+        escritura): los que no lo estén se reportan sin tocarse. Si el
+        original no se puede borrar (bloqueo, permisos), la fila NO se retira:
+        el archivo permanece en la papelera y el fallo se reporta (parcial).
+        Un original ya desaparecido del disco cuenta como borrado.
+        Irreversible: la confirmación la exige la capa GUI."""
+        ids = None if ids is None else [int(i) for i in ids]
+        borrados: list[int] = []
+        fallidos: list[dict] = []
+        with self._cat() as cat:
+            if ids is None:
+                ids = [r["id"] for r in cat.list_trash()]
+            for fid in ids:
+                fila = cat.con.execute(
+                    "SELECT id, path, in_trash FROM files WHERE id = ?", (fid,)).fetchone()
+                if fila is None:
+                    fallidos.append({"id": fid, "ruta": "", "motivo": "no_existe"})
+                    continue
+                if not fila["in_trash"]:
+                    fallidos.append({"id": fid, "ruta": fila["path"],
+                                     "motivo": "no_en_papelera"})
+                    continue
+                try:
+                    os.remove(fila["path"])
+                except FileNotFoundError:
+                    pass  # ya desaparecido del disco: el borrado se cumple
+                except OSError as e:
+                    fallidos.append({"id": fid, "ruta": fila["path"], "motivo": str(e)})
+                    continue
+                cat.purge_file(fid)
+                borrados.append(fid)
+        if borrados:
+            self._bytes_cache = None
+            self._bytes_extra = {}   # rutas purgadas o re-indexadas después
+            self._dups = None
+            self._sim_cache = None
+            self._keeps = None
+            self._keeps_hashes = None
+        if fallidos:
+            msg = (f"{len(borrados)} archivo(s) borrado(s) permanentemente del disco; "
+                   f"{len(fallidos)} con fallo (se conservan en la papelera).")
+        else:
+            msg = f"{len(borrados)} archivo(s) borrado(s) permanentemente del disco."
+        return {"ok": True, "borrados": borrados, "fallidos": fallidos, "mensaje": msg}
+
     def deshacer(self) -> dict:
         with self._cat() as cat:
             # Se valida el tipo ANTES de consumir: un tipo no reconocido no debe

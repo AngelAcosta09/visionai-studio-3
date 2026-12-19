@@ -196,3 +196,45 @@ test('Vídeos e Imágenes son excluyentes y «Todas» resetea imagen', async () 
   assert.equal(h.run('S.filtros.video'), false);
   assert.equal(h.run('S.filtros.q'), '');
 });
+
+
+/* ---- Fase 6 (dic 2026): papelera con borrado permanente ---- */
+
+test('renderPapelera ofrece Borrar individual y avisa del borrado permanente', async () => {
+  const h = harness();
+  const v = root();
+  h.sections.set('#v-papelera', v);
+  h.api.listar = req => { assert.equal(req.papelera, true); return {items: [{id: 7, nombre: 'foto.jpg', trash_at: 1}], total: 1}; };
+  await h.run('renderPapelera()');
+  assert.match(v.html, /data-accion="papelera-restaurar" data-id="7"/);
+  assert.match(v.html, /data-accion="papelera-borrar" data-id="7"/);
+  assert.match(v.html, /permanentemente/);
+});
+
+test('papelera-borrar: cancelado no llama; confirmado borra solo ese id', async () => {
+  const h = harness();
+  const calls = [];
+  h.api.papelera_borrar = (...a) => { calls.push(a); return {ok: true, borrados: [7], fallidos: [], mensaje: '1 archivo(s) borrado(s) permanentemente del disco.'}; };
+  h.run('dlgConfirm = async () => false; toast = () => {}; refrescar = async () => {}; renderVista = async () => {};');
+  h.context.btn = {dataset: {accion: 'papelera-borrar', id: '7', n: 'foto.jpg'}};
+  await h.run('manejarAccion(btn)');
+  assert.equal(calls.length, 0, 'cancelado: sin borrado');
+  h.run('dlgConfirm = async () => true;');
+  await h.run('manejarAccion(btn)');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0].join(','), '7', 'solo el id confirmado');
+});
+
+test('papelera-vaciar: doble confirmación y papelera_borrar sin ids (toda la papelera)', async () => {
+  const h = harness();
+  const calls = [];
+  h.context.nConfirms = 0;
+  h.api.papelera_borrar = (...a) => { calls.push(a); return {ok: true, borrados: [1, 2], fallidos: [], mensaje: '2 archivo(s) borrados permanentemente del disco.'}; };
+  h.run('dlgConfirm = async () => { nConfirms++; return true; }; toast = () => {}; ' +
+    'refrescar = async () => {}; renderVista = async () => {}; S.estado = {papelera: 2};');
+  h.context.btn = {dataset: {accion: 'papelera-vaciar'}};
+  await h.run('manejarAccion(btn)');
+  assert.equal(h.run('nConfirms'), 2, 'doble confirmación antes del borrado físico');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], null, 'sin ids: toda la papelera');
+});
