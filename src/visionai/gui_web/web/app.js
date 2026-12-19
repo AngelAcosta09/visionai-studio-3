@@ -14,7 +14,7 @@ const S = {
   vista: "galeria",
   tema: "aurora",
   modo: "claro",
-  filtros: {q: "", categoria: null, etiqueta: null, album_id: null,
+  filtros: {q: "", categoria: null, etiqueta: null, album_id: null, tema_id: null,
             persona_id: null, favorito: false, video: false, imagen: false, orden: "recientes"},
   ctxNombre: null,            // nombre del filtro contextual (álbum/persona/etiqueta)
   items: [], total: 0,
@@ -331,6 +331,7 @@ function pintaNav() {
   const e = S.estado; if (!e) return;
   $("#cntGaleria").textContent = (e.fotos || 0) + (e.videos || 0) ? num((e.fotos || 0) + (e.videos || 0)) : "";
   $("#cntAlbumes").textContent = e.albumes || "";
+  $("#cntTemas").textContent = e.temas || "";
   $("#cntEtiquetas").textContent = e.etiquetas || "";
   $("#cntPersonas").textContent = e.personas || "";
   $("#cntPapelera").textContent = e.papelera || "";
@@ -343,7 +344,7 @@ function pintaNav() {
 
 async function go(vista, filtrosParcial = null, ctxNombre = null) {
   if (filtrosParcial !== null) {
-    S.filtros = Object.assign({q: "", categoria: null, etiqueta: null, album_id: null,
+    S.filtros = Object.assign({q: "", categoria: null, etiqueta: null, album_id: null, tema_id: null,
       persona_id: null, favorito: false, video: false, imagen: false, orden: "recientes"}, filtrosParcial);
   }
   S.ctxNombre = ctxNombre;
@@ -374,7 +375,7 @@ async function renderVista(v = S.vista, cargando = true) {
   pintaSelPers();  // la barra de selección de personas solo vive en su vista
   if (cargando) sec.innerHTML = `<div class="empty"><b>Cargando…</b></div>`;
   const renderers = {inicio: renderInicio, indexar: renderIndexar, galeria: renderGaleria,
-    albumes: renderAlbumes, etiquetas: renderEtiquetas, personas: renderPersonas,
+    albumes: renderAlbumes, temas: renderTemas, etiquetas: renderEtiquetas, personas: renderPersonas,
     duplicados: renderDuplicados, papelera: renderPapelera, informe: renderInforme,
     ajustes: renderAjustes};
   try { await (renderers[v] || renderInicio)(vigente); }
@@ -549,7 +550,7 @@ async function renderGaleria(vigente = () => S.vista === "galeria") {
         `</div>`
       : "") +
     (S.total === 0
-      ? (S.filtros.q || S.filtros.categoria || S.filtros.etiqueta || S.filtros.favorito || S.filtros.video || S.filtros.imagen || S.filtros.album_id || S.filtros.persona_id
+      ? (S.filtros.q || S.filtros.categoria || S.filtros.etiqueta || S.filtros.favorito || S.filtros.video || S.filtros.imagen || S.filtros.album_id || S.filtros.persona_id || S.filtros.tema_id
           ? vacio("search", "Sin resultados", "Prueba con otros filtros o limpia la búsqueda.")
           : vacio("image", "Nada indexado todavía", "Indexa una carpeta para ver aquí tus fotos.",
               `<button class="btn" data-accion="ir-indexar">${ic("scan")} Indexar carpeta</button>`))
@@ -624,6 +625,32 @@ async function renderAlbumes() {
       : vacio("folder", "Sin álbumes", "Crea uno y añade fotos desde la galería (selección → Álbum)."));
 }
 
+/* ============================ VISTA: TEMAS =================================
+   Categoría puramente manual (dic 2026), independiente de álbumes y
+   etiquetas: el usuario crea temas y asigna fotos/vídeos desde la galería
+   (selección → Tema). Borrar un tema disuelve pertenencias y NUNCA toca
+   los archivos (mismo principio que ALB-1). */
+async function renderTemas() {
+  const temas = await safe("temas_lista") || [];
+  const tarjetas = temas.map(t =>
+    `<div class="card-t glass" data-id="${t.id}">` +
+    `<div class="cover" data-thumb-wrap="${t.portada_id || ""}">` +
+    (t.portada_id ? `<img data-thumb="${t.portada_id}" alt="">` : `<span class="ph-na">${ic("sparkles")}</span>`) +
+    `</div><div class="card-t-info"><b>${esc(t.nombre)}</b><span>${t.n} archivo${t.n === 1 ? "" : "s"}</span></div>` +
+    `<div class="card-t-acc">` +
+    `<button class="mini" data-accion="tema-abrir" data-id="${t.id}" title="Abrir">${ic("eye")}</button>` +
+    `<button class="mini" data-accion="tema-renombrar" data-id="${t.id}" title="Renombrar">${ic("edit")}</button>` +
+    `<button class="mini danger" data-accion="tema-borrar" data-id="${t.id}" title="Borrar">${ic("trash")}</button>` +
+    `</div></div>`).join("");
+  $("#v-temas").innerHTML =
+    `<div class="greet"><div class="gtext"><h1>Temas</h1><p>Tus categorías manuales: crea un tema y añade fotos o vídeos desde la galería (selección → Tema). Los archivos nunca se mueven.</p></div>` +
+    `<div class="row-der"><button class="btn pri" data-accion="tema-nuevo">${ic("plus")} Nuevo tema</button></div></div>` +
+    (temas.length
+      ? `<div class="grid-cards">${tarjetas}</div>`
+      : vacio("sparkles", "Sin temas todavía", "Crea uno y añade archivos desde la galería: selecciónalos y pulsa «Tema».",
+          `<button class="btn pri" data-accion="tema-nuevo">${ic("plus")} Nuevo tema</button>`));
+}
+
 /* ============================ VISTA: ETIQUETAS ==============================
    Rediseño (acuerdo dic 2026): acciones en columna bajo el texto (sin
    solaparse con el título ni entre sí) y despliegue de los archivos de cada
@@ -696,6 +723,11 @@ async function renderPersonas() {
     `<div class="greet"><div class="gtext"><h1>Personas</h1>` +
     `<p>Agrupa rostros detectados, asígnales un nombre y corrige con «No pertenece». Pulsa varias tarjetas para fusionarlas o marcarlas «no son personas».</p></div>` +
     `<div class="row-der">` +
+    /* «Deshacer» siempre visible en esta vista: la barra de selección
+       desaparece al limpiar la selección y la última fusión/rechazo debe
+       seguir siendo reversible desde aquí. */
+    `<button class="btn" data-accion="deshacer" title="Deshacer la última corrección (fusión, «no son personas», etiqueta…)">` +
+    `${ic("undo")} Deshacer</button>` +
     `<button class="btn" data-accion="agrupar-rostros">${ic("people")} Agrupar rostros detectados</button>` +
     `<button class="btn pri" data-accion="persona-nueva">${ic("plus")} Nueva persona</button></div></div>` +
     (personas.length
@@ -1460,6 +1492,9 @@ function pintaSel() {
   const bar = $("#selbar");
   bar.hidden = S.sel.size === 0;
   $("#selN").textContent = String(S.sel.size);
+  /* «Quitar del tema» solo con el filtro de tema activo (dic 2026) */
+  const bq = $("#btnTemaQuitar");
+  if (bq) bq.hidden = !(S.vista === "galeria" && S.filtros.tema_id && S.sel.size > 0);
 }
 
 /* Selección de tarjetas de personas (dic 2026): barra propia que solo se
@@ -1556,6 +1591,27 @@ async function accionAlbumAdd() {
   }
   const r = await safe("album_anadir", ids, aid);
   if (r) { toast(`${r.n} foto(s) añadidas al álbum.`); await refrescar(); }
+}
+
+/* Añadir la selección a un tema, o crear uno nuevo aquí mismo (dic 2026).
+   Espejo de accionAlbumAdd: la categoría es manual e independiente. */
+async function accionTemaAdd() {
+  const ids = idsSel();
+  const temas = await safe("temas_lista") || [];
+  const opciones = temas.map(t => ({id: t.id, label: t.nombre, sub: `${t.n} archivos`}));
+  opciones.push({id: "nuevo", label: "Nuevo tema…", sub: "crear y añadir"});
+  const op = await dlgLista({titulo: "Añadir a tema", texto: `<b>${ids.length} archivo${ids.length === 1 ? "" : "s"}</b> seleccionado(s).`, opciones});
+  if (!op) return;
+  let tid = op.id;
+  if (tid === "nuevo") {
+    const nombre = await dlgPrompt({titulo: "Nuevo tema", placeholder: "Nombre del tema", ok: "Crear"});
+    if (!nombre) return;
+    const r = await safe("tema_crear", nombre);
+    if (!r) return;
+    tid = r.id;
+  }
+  const r = await safe("tema_anadir", ids, tid);
+  if (r) { toast(`${r.n} archivo(s) en el tema (${r.nuevos} nuevos).`); await refrescar(); }
 }
 
 /* ---- progreso flotante ------------------------------------------------------ */
@@ -1693,6 +1749,16 @@ async function manejarAccion(btn) {
     case "tag-add": return accionTag(false);
     case "tag-rm": return accionTag(true);
     case "album-add": return accionAlbumAdd();
+    case "tema-add": return accionTemaAdd();
+    /* quitar del tema activo: solo tiene sentido con el filtro tema_id puesto
+       (el botón se muestra/oculta en pintaSel) */
+    case "tema-quitar": {
+      const tid = S.filtros.tema_id;
+      if (!tid) return;
+      const r = await safe("tema_quitar", idsSel(), tid);
+      if (r) { toast(`${r.n} archivo(s) quitados del tema.`); await renderVista(); }
+      return;
+    }
     case "fav": {
       const r = await safe("favorito", idsSel(), true);
       if (r) { toast(`${r.n} foto(s) marcadas como favoritas.`); S.sel.clear(); pintaSel(); await renderVista(); }
@@ -1732,6 +1798,34 @@ async function manejarAccion(btn) {
       if (!ok) return;
       const r = await safe("album_borrar", id);
       if (r) { toast("Álbum disuelto."); await refrescar(); return renderVista("albumes"); }
+      return;
+    }
+    /* temas (categoría manual, dic 2026) */
+    case "tema-nuevo": {
+      const nombre = await dlgPrompt({titulo: "Nuevo tema", placeholder: "Nombre del tema", ok: "Crear"});
+      if (!nombre) return;
+      const r = await safe("tema_crear", nombre);
+      if (r) { toast(`Tema «${nombre}» creado.`); await refrescar(); return renderVista("temas"); }
+      return;
+    }
+    case "tema-abrir": {
+      const t = (await safe("temas_lista") || []).find(x => x.id === id);
+      return go("galeria", {tema_id: id}, t ? `Tema: ${t.nombre}` : "Tema");
+    }
+    case "tema-renombrar": {
+      const actual = (await safe("temas_lista") || []).find(x => x.id === id);
+      const nombre = await dlgPrompt({titulo: "Renombrar tema", valor: actual ? actual.nombre : "", ok: "Renombrar"});
+      if (!nombre) return;
+      const r = await safe("tema_renombrar", id, nombre);
+      if (r) { await renderVista("temas"); return; }
+      return;
+    }
+    case "tema-borrar": {
+      const ok = await dlgConfirm({titulo: "Borrar tema", peligro: true, ok: "Disolver tema",
+        texto: `El tema se disolverá. <b>Los archivos no se borran</b>: siguen en tu biblioteca.`});
+      if (!ok) return;
+      const r = await safe("tema_borrar", id);
+      if (r) { toast("Tema disuelto."); await refrescar(); return renderVista("temas"); }
       return;
     }
     /* etiquetas / personas */

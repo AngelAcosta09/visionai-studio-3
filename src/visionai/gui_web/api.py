@@ -277,11 +277,12 @@ class Api:
                 datos["papelera"] = q("SELECT COUNT(*) n FROM files WHERE in_trash=1").fetchone()["n"]
                 datos["favoritos"] = q("SELECT COUNT(*) n FROM files WHERE in_trash=0 AND favorite=1").fetchone()["n"]
                 datos["albumes"] = q("SELECT COUNT(*) n FROM albums").fetchone()["n"]
+                datos["temas"] = q("SELECT COUNT(*) n FROM temas").fetchone()["n"]
                 datos["etiquetas"] = q("SELECT COUNT(*) n FROM tags").fetchone()["n"]
                 datos["personas"] = q("SELECT COUNT(*) n FROM persons").fetchone()["n"]
         except sqlite3.Error:
             datos.update(fotos=0, videos=0, papelera=0, favoritos=0,
-                         albumes=0, etiquetas=0, personas=0)
+                         albumes=0, temas=0, etiquetas=0, personas=0)
         dups = self._dups_estado()
         datos["duplicados"] = len(dups["grupos"]) if dups else 0
         datos["bytes_total"] = self._bytes_total()
@@ -613,6 +614,9 @@ class Api:
         if f.get("album_id"):
             where.append("EXISTS(SELECT 1 FROM album_files af WHERE af.file_id=f.id AND af.album_id=?)")
             args.append(int(f["album_id"]))
+        if f.get("tema_id"):
+            where.append("EXISTS(SELECT 1 FROM tema_files tf WHERE tf.file_id=f.id AND tf.tema_id=?)")
+            args.append(int(f["tema_id"]))
         if f.get("persona_id"):
             where.append("EXISTS(SELECT 1 FROM face_links fl WHERE fl.file_id=f.id "
                          "AND fl.person_id=? AND fl.state!='rejected')")
@@ -652,7 +656,7 @@ class Api:
             "top3": _json_lista(r["top3"]) if "top3" in r.keys() else [],
             "auto_tags": _json_lista(r["auto_tags"]) if "auto_tags" in r.keys() else [],
             "n_caras": int(r["n_faces"] or 0) if "n_faces" in r.keys() else 0,
-            "etiquetas": [], "personas": [], "albums": [], "dup": None,
+            "etiquetas": [], "personas": [], "albums": [], "temas": [], "dup": None,
         }
 
     def _anotar_lote(self, cat: Catalog, items: list) -> None:
@@ -679,6 +683,12 @@ class Api:
             for it in items:
                 if it["id"] == fila["file_id"]:
                     it["albums"].append({"id": fila["album_id"], "nombre": fila["name"]})
+        for fila in cat.con.execute(
+                f"SELECT tf.file_id, tf.tema_id, t.name FROM tema_files tf "
+                f"JOIN temas t ON t.id=tf.tema_id WHERE tf.file_id IN ({ph})", ids):
+            for it in items:
+                if it["id"] == fila["file_id"]:
+                    it["temas"].append({"id": fila["tema_id"], "nombre": fila["name"]})
         dups = self._dups_estado()
         if dups:
             mapa = {m["file_id"]: g for g in dups["grupos"] for m in g["miembros"] if m.get("file_id")}
@@ -1237,6 +1247,74 @@ class Api:
         with self._cat() as cat:
             cat.set_album_cover(int(album_id), int(file_id))
         return {"ok": True}
+
+    # --- temas (categoría manual independiente de álbumes y etiquetas) ----------------------
+    def temas_lista(self) -> list:
+        with self._cat() as cat:
+            filas = cat.con.execute(
+                "SELECT t.id, t.name, COUNT(DISTINCT f.id) n, "
+                "(SELECT tf2.file_id FROM tema_files tf2 JOIN files f2 ON f2.id=tf2.file_id "
+                " WHERE tf2.tema_id=t.id AND f2.in_trash=0 ORDER BY tf2.file_id LIMIT 1) AS primera "
+                "FROM temas t LEFT JOIN tema_files tf ON tf.tema_id=t.id "
+                "LEFT JOIN files f ON f.id=tf.file_id AND f.in_trash=0 "
+                "GROUP BY t.id ORDER BY t.name COLLATE NOCASE").fetchall()
+        return [{"id": int(r["id"]), "nombre": r["name"], "n": int(r["n"]),
+                 "portada_id": r["primera"]} for r in filas]
+
+    def tema_crear(self, nombre) -> dict:
+        nombre = str(nombre or "").strip()
+        if not nombre:
+            return {"ok": False, "mensaje": "El nombre del tema está vacío."}
+        try:
+            with self._cat() as cat:
+                tid = cat.create_tema(nombre)
+        except sqlite3.IntegrityError:
+            return {"ok": False, "mensaje": f"Ya existe un tema llamado «{nombre}»."}
+        return {"ok": True, "id": tid, "nombre": nombre}
+
+    def tema_renombrar(self, tema_id, nombre) -> dict:
+        nombre = str(nombre or "").strip()
+        if not nombre:
+            return {"ok": False, "mensaje": "El nombre del tema está vacío."}
+        with self._cat() as cat:
+            try:
+                cat.rename_tema(int(tema_id), nombre)
+            except sqlite3.IntegrityError:
+                return {"ok": False, "mensaje": f"Ya existe un tema llamado «{nombre}»."}
+        return {"ok": True}
+
+    def tema_borrar(self, tema_id) -> dict:
+        with self._cat() as cat:
+            cat.delete_tema(int(tema_id))
+        return {"ok": True, "mensaje": "Tema disuelto; los archivos no se tocaron."}
+
+    def tema_anadir(self, ids, tema_id) -> dict:
+        """Asignación masiva desde la galería: añade los ids al tema (sin
+        duplicar pertenencias) e informa de cuántos eran nuevos de verdad."""
+        ids = [int(i) for i in (ids or [])]
+        if not ids:
+            return {"ok": False, "mensaje": "No hay archivos seleccionados."}
+        try:
+            tid = int(tema_id)
+        except (TypeError, ValueError):
+            return {"ok": False, "mensaje": "Tema no válido."}
+        nuevos = 0
+        with self._cat() as cat:
+            for fid in ids:
+                if not cat.in_tema(tid, fid):
+                    nuevos += 1
+                cat.add_to_tema(tid, fid)
+        return {"ok": True, "n": len(ids), "nuevos": nuevos}
+
+    def tema_quitar(self, ids, tema_id) -> dict:
+        with self._cat() as cat:
+            tid = int(tema_id)
+            n = 0
+            for fid in ids:
+                if cat.in_tema(tid, int(fid)):
+                    n += 1
+                cat.remove_from_tema(tid, int(fid))
+        return {"ok": True, "n": n}
 
     # --- personas / rostros (FAC) ----------------------------------------------------------
     def personas_lista(self) -> list:

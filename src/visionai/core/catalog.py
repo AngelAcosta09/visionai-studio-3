@@ -76,6 +76,16 @@ CREATE TABLE IF NOT EXISTS album_files (
     file_id INTEGER NOT NULL REFERENCES files(id),
     PRIMARY KEY (album_id, file_id)
 );
+CREATE TABLE IF NOT EXISTS temas (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    created_at REAL
+);
+CREATE TABLE IF NOT EXISTS tema_files (
+    tema_id INTEGER NOT NULL REFERENCES temas(id),
+    file_id INTEGER NOT NULL REFERENCES files(id),
+    PRIMARY KEY (tema_id, file_id)
+);
 CREATE TABLE IF NOT EXISTS embeddings (
     file_id INTEGER NOT NULL REFERENCES files(id),
     kind TEXT NOT NULL,
@@ -295,7 +305,7 @@ class Catalog:
         Mismo alcance que el vaciado completo, dup_keeps incluido: la
         decisión «conservar» sobre un archivo purgado no tiene objeto (ver
         purge_trashed)."""
-        for tabla in ("face_links", "file_tags", "album_files", "embeddings",
+        for tabla in ("face_links", "file_tags", "album_files", "tema_files", "embeddings",
                       "corrections", "analyses", "dup_keeps"):
             self.con.execute(f"DELETE FROM {tabla} WHERE file_id = ?", (file_id,))
         self.con.execute("DELETE FROM files WHERE id = ?", (file_id,))
@@ -607,6 +617,49 @@ class Catalog:
     def set_album_cover(self, album_id: int, file_id: int) -> None:
         self.con.execute("UPDATE albums SET cover_file_id = ? WHERE id = ?", (file_id, album_id))
         self.con.commit()
+
+    # --- temas (categoría manual independiente, dic 2026) --------------------
+    # Puramente manuales: los crea el usuario y les asigna fotos/vídeos desde
+    # la galería; la IA no los toca. Independientes de álbumes y etiquetas a
+    # propósito: cada categoría conserva su significado. Borrar un tema nunca
+    # borra archivos (mismo principio que ALB-1).
+
+    def create_tema(self, name: str) -> int:
+        cur = self.con.execute("INSERT INTO temas(name, created_at) VALUES(?, ?)", (name, time.time()))
+        self.con.commit()
+        rowid = cur.lastrowid
+        if rowid is None:  # un INSERT exitoso nunca deja rowid None; solo satisface al verificador de tipos
+            raise sqlite3.DatabaseError("El catálogo no devolvió id para el tema")
+        return int(rowid)
+
+    def rename_tema(self, tema_id: int, name: str) -> None:
+        self.con.execute("UPDATE temas SET name = ? WHERE id = ?", (name, tema_id))
+        self.con.commit()
+
+    def delete_tema(self, tema_id: int) -> None:
+        """Borrar un tema NUNCA borra archivos: disuelve las pertenencias."""
+        self.con.execute("DELETE FROM tema_files WHERE tema_id = ?", (tema_id,))
+        self.con.execute("DELETE FROM temas WHERE id = ?", (tema_id,))
+        self.con.commit()
+
+    def add_to_tema(self, tema_id: int, file_id: int) -> None:
+        self.con.execute("INSERT OR IGNORE INTO tema_files(tema_id, file_id) VALUES(?, ?)", (tema_id, file_id))
+        self.con.commit()
+
+    def in_tema(self, tema_id: int, file_id: int) -> bool:
+        return self.con.execute("SELECT 1 FROM tema_files WHERE tema_id = ? AND file_id = ?",
+                                (tema_id, file_id)).fetchone() is not None
+
+    def remove_from_tema(self, tema_id: int, file_id: int) -> None:
+        self.con.execute("DELETE FROM tema_files WHERE tema_id = ? AND file_id = ?", (tema_id, file_id))
+        self.con.commit()
+
+    def tema_file_ids(self, tema_id: int) -> list[int]:
+        return [r["file_id"] for r in self.con.execute(
+            "SELECT file_id FROM tema_files WHERE tema_id = ?", (tema_id,))]
+
+    def list_temas(self):
+        return self.con.execute("SELECT * FROM temas ORDER BY name").fetchall()
 
     # --- caché de embeddings (NFR-1) ----------------------------------------
     def store_embedding(self, file_id: int, kind: str, vec) -> None:
