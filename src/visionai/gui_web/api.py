@@ -35,7 +35,8 @@ from ..core.report import build as build_informe
 from ..gallery import FaceGallery
 from . import thumbs
 from . import chrome
-from .media_server import MediaServer, REPRODUCIBLES_WEB
+from . import video_cache
+from .media_server import MediaServer
 
 _log = logging.getLogger("visionai.gui_web")
 
@@ -104,6 +105,9 @@ class Api:
         self._gen_emb = 0            # se incrementa al indexar/cambiar el catálogo
         self._media = None           # MediaServer perezoso (reproductor de vídeo)
         self._media_lock = threading.Lock()
+        # Caché de transcodificación (Fase 11): HEVC/otros → H.264/AAC bajo
+        # demanda con el ffmpeg ya instalado; los originales no se tocan.
+        self._vcache = video_cache.CacheVideos(self.salida / "video_cache")
         # executor acotado de miniaturas a nivel de instancia (antes se creaba
         # uno nuevo por cada lote de 200 ids); se cierra limpiamente en cerrar()
         self._thumbs_ex = None
@@ -786,13 +790,13 @@ class Api:
                                      es_video=bool(r["is_video"]))
             similar = self._similares(cat, fid)
             quality = json.loads(r["quality"]) if r["quality"] else {}
-        # El visor usa VLC. La URL web anterior sigue disponible bajo demanda
-        # mediante video_src(), sin iniciar un servidor al abrir el detalle.
+        # El visor reproduce con el <video> nativo; video_src() decide por el
+        # códec real (ffprobe) si sirve el original o el caché transcrito, sin
+        # iniciar el servidor de medios al abrir el detalle.
         video_src = None
         reproducible = None
         if r["is_video"]:
-            ext = Path(r["path"]).suffix.lower()
-            reproducible = ext in REPRODUCIBLES_WEB
+            reproducible = self._vcache.puede_reproducir(Path(r["path"]))
 
         return {"ok": True, "item": item, "grande": grande, "caras": caras,
                 "similar": similar, "tamano_bytes": tamano, "quality": quality,
@@ -800,31 +804,88 @@ class Api:
                 "rostros_estado": rostros_estado}
 
     # --- reproductor de vídeo ---------------------------------------------------
-    def video_src(self, file_id: int) -> dict:
-        """URL del archivo para el <video> del visor (servidor loopback 127.0.0.1)."""
+    def _url_media(self, fid: int, cache: bool = False):
+        """URL loopback del archivo (o de su transcodificación); arranca el servidor."""
+        with self._media_lock:
+            if self._media is None:
+                # se pasa la RUTA (no una conexión): el servidor abre la suya
+                # por petición (sqlite3 no comparte conexiones entre hilos)
+                self._media = MediaServer(self.ruta_catalogo,
+                                          cache_dir=self._vcache.dir)
+                self._media.start()
+            url_base = self._media.url_base
+        if not url_base:
+            return None
+        return url_base + (f"{int(fid)}/c" if cache else str(int(fid)))
+
+    def video_src(self, file_id: int, forzar_cache: bool = False) -> dict:
+        """URL del archivo para el <video> del visor (servidor loopback 127.0.0.1).
+
+        La compatibilidad se decide por el CÓDEC REAL (ffprobe), nunca por la
+        extensión: nativo → el original; HEVC/otros → caché transcrito si ya
+        existe; si no, se señala que hay que transcodificar (video_preparar).
+        `forzar_cache` se salta el veredicto de ffprobe: lo usa el visor
+        cuando el navegador YA falló decodificando el original (p. ej. h264
+        de 10 bits que ffprobe cree nativo pero WebView2 no decodifica) —
+        entonces solo interesa la versión transcodificada, no el original otra
+        vez.
+        """
         fid = int(file_id)
         with self._cat() as cat:
             row = cat.get_file(fid)
         if row is None or not row["is_video"] or row["in_trash"]:
             return {"ok": False, "mensaje": "Ese archivo ya no está en el catálogo."}
-        ext = Path(row["path"]).suffix.lower()
-        if ext not in REPRODUCIBLES_WEB:
-            return {"ok": False, "reproducible": False,
-                    "mensaje": (f"El formato {ext or '(sin extensión)'} no lo reproduce el "
-                                "navegador integrado. Ábrelo con «Abrir archivo» o conviértelo "
-                                "a MP4 (H.264/AAC).")}
-        if not Path(row["path"]).is_file():
+        ruta = Path(row["path"])
+        if not ruta.is_file():
             return {"ok": False, "mensaje": "El archivo ya no existe en disco."}
-        with self._media_lock:
-            if self._media is None:
-                # se pasa la RUTA (no una conexión): el servidor abre la suya
-                # por petición (sqlite3 no comparte conexiones entre hilos)
-                self._media = MediaServer(self.ruta_catalogo)
-                self._media.start()
-            url_base = self._media.url_base
-        if not url_base:
+        st = ruta.stat()
+        info = None if forzar_cache else self._vcache.sondar(ruta)
+        if info and self._vcache.es_nativo_web(info) \
+                and ruta.suffix.lower() in video_cache.CONTENEDOR_WEB:
+            src = self._url_media(fid)
+            if src:
+                return {"ok": True, "src": src, "modo": "nativo", "reproducible": True}
             return {"ok": False, "mensaje": "No se pudo iniciar el servidor de medios."}
-        return {"ok": True, "src": url_base + str(fid), "reproducible": True}
+        if self._vcache.existente(fid, st.st_mtime, st.st_size):
+            src = self._url_media(fid, cache=True)
+            if src:
+                return {"ok": True, "src": src, "modo": "transcodificado",
+                        "reproducible": True}
+            return {"ok": False, "mensaje": "No se pudo iniciar el servidor de medios."}
+        if not self._vcache.ffmpeg:
+            return {"ok": False, "reproducible": False,
+                    "mensaje": ("El navegador no decodifica este vídeo y no se "
+                                "encontró ffmpeg para convertirlo. Ábrelo con "
+                                "«Abrir archivo» o instala ffmpeg.")}
+        return {"ok": False, "transcodificar": True, "reproducible": False,
+                "mensaje": ("Este vídeo usa un códec que el navegador no "
+                            "decodifica; se convertirá a MP4 automáticamente.")}
+
+    def video_preparar(self, file_id: int) -> dict:
+        """Arranca (o consulta) la transcodificación a H.264/AAC del vídeo.
+
+        Deduplicada: un solo proceso ffmpeg por (archivo, versión); las
+        llamadas repetidas solo leen el estado (video_estado_transcod).
+        """
+        fid = int(file_id)
+        with self._cat() as cat:
+            row = cat.get_file(fid)
+        if row is None or not row["is_video"] or row["in_trash"]:
+            return {"ok": False, "mensaje": "Ese archivo ya no está en el catálogo."}
+        ruta = Path(row["path"])
+        if not ruta.is_file():
+            return {"ok": False, "mensaje": "El archivo ya no existe en disco."}
+        st = ruta.stat()
+        return {"ok": True, **self._vcache.iniciar(fid, ruta, st.st_mtime, st.st_size)}
+
+    def video_estado_transcod(self, file_id: int) -> dict:
+        """Progreso de la transcodificación para el visor (polling del <video>)."""
+        return {"ok": True, **self._vcache.estado(int(file_id))}
+
+    def video_limpiar_cache(self) -> dict:
+        """Borra el caché de transcodificaciones (los originales no se tocan)."""
+        liberados, borrados = self._vcache.limpiar()
+        return {"ok": True, "liberado_bytes": liberados, "borrados": borrados}
 
     def cerrar(self) -> dict:
         """Solicita cancelar tareas y apaga servidor y pool de miniaturas.

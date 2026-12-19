@@ -67,6 +67,10 @@ def test_video_src_rejects_nonvideo_and_trash_and_detail_is_lazy(tmp_path):
         t = cat.add_file(str(trash), is_video=True)
         cat.trash_file(t)
     api = Api(catalogo=db, salida=tmp_path / 'out')
+    # Los archivos del fixture no son vídeos reales: ffprobe fallaría.
+    # Este test verifica construcción de URLs y seguridad, no detección de códec.
+    api._vcache.sondar = lambda ruta: {"video": "h264", "audio": "aac",
+        "w": 320, "h": 240, "pix": "yuv420p", "duracion_ms": 1000}
     try:
         assert api.detalle(v)['ok']
         assert api._media is None

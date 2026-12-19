@@ -27,11 +27,6 @@ from pathlib import Path
 
 _RANGO = re.compile(r"bytes=(\d*)-(\d*)")
 
-#: extensiones que el navegador (WebView2) puede decodificar nativamente.
-#: AVI/MKV/WMV dependen de códecs del sistema y NO se garantizan: el reproductor
-#: lo declara honestamente con un aviso en vez de prometer soporte.
-REPRODUCIBLES_WEB = {".mp4", ".m4v", ".mov", ".webm", ".ogv", ".ogg"}
-
 
 def mime_de(ext: str) -> str:
     ext = (ext or "").lower()
@@ -97,10 +92,10 @@ class _Handler(BaseHTTPRequestHandler):
         except sqlite3.Error:
             return None
 
-    # --- GET /media/<id> ------------------------------------------------------
+    # --- GET /media/<id> y /media/<id>/c (caché transcrito) ---------------------
     def do_GET(self):
         path = self.path.split("?", 1)[0]
-        m = re.fullmatch(r"/media/([A-Za-z0-9_-]+)/(\d+)", path)
+        m = re.fullmatch(r"/media/([A-Za-z0-9_-]+)/(\d+)(/c)?", path)
         if not m or not secrets.compare_digest(m.group(1), self.server.token):
             self.send_error(404, "no encontrado")
             return
@@ -108,18 +103,41 @@ class _Handler(BaseHTTPRequestHandler):
         if row is None or not row["is_video"] or row["in_trash"]:
             self.send_error(404, "archivo no encontrado en el catálogo")
             return
-        ruta = row["path"]
-        if not os.path.isfile(ruta):
-            self.send_error(404, "el archivo ya no existe en disco")
-            return
-        ext = os.path.splitext(ruta)[1]
+        if m.group(3):
+            # ruta del caché: solo se sirve si la transcodificación terminó
+            ruta = self._ruta_cache(int(m.group(2)))
+            if ruta is None:
+                self.send_error(404, "el vídeo aún no está transcrito")
+                return
+            ctype = "video/mp4"
+        else:
+            ruta = row["path"]
+            if not os.path.isfile(ruta):
+                self.send_error(404, "el archivo ya no existe en disco")
+                return
+            ctype = mime_de(os.path.splitext(ruta)[1])
+        self._servir(ruta, ctype)
+
+    def _ruta_cache(self, fid):
+        """MP4 transcrito vigente para fid (el más reciente si hubiera varios)."""
+        d = getattr(self.server, "cache_dir", None)
+        if not d:
+            return None
+        try:
+            candidatos = sorted(Path(d).glob(f"v{int(fid)}_*.mp4"),
+                                key=lambda p: p.stat().st_mtime)
+        except OSError:
+            return None
+        return candidatos[-1] if candidatos else None
+
+    def _servir(self, ruta, ctype):
         try:
             tam = os.path.getsize(ruta)
         except OSError:
             self.send_error(410, "el archivo ya no está disponible")
             return
         cabeceras = {
-            "Content-Type": mime_de(ext),
+            "Content-Type": ctype,
             "Accept-Ranges": "bytes",
             "Cache-Control": "no-store",
         }
@@ -187,8 +205,11 @@ class MediaServer:
     `catalog` puede ser un objeto `Catalog` (se usa su `.ruta`) o un `Path`.
     """
 
-    def __init__(self, catalog):
+    def __init__(self, catalog, cache_dir=None):
         self.ruta_catalogo = Path(getattr(catalog, "ruta", catalog))
+        #: directorio del caché de transcodificación (Fase 11): si se pasa,
+        #: /media/<token>/<fid>/c sirve el MP4 transcrito de ese archivo.
+        self.cache_dir = Path(cache_dir) if cache_dir else None
         self._srv = None
         self._thread = None
 
@@ -203,6 +224,7 @@ class MediaServer:
             return self.url_base
         srv = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
         srv.ruta_catalogo = self.ruta_catalogo
+        srv.cache_dir = self.cache_dir
         srv.token = secrets.token_urlsafe(32)
         srv.daemon_threads = True
         self._srv = srv

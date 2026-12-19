@@ -1046,8 +1046,8 @@ function renderRight() {
      galería (lista de S.items).
    - abrir desde la galería → sin contexto: se navega la galería actual. */
 
-/* Marcado del reproductor (lo comparten el visor y el respaldo VLC): la barra
-   HTML tematizada es idéntica en ambos modos; solo cambia el elemento medio. */
+/* Marcado del reproductor: barra HTML tematizada; el elemento medio es el
+   <video> nativo (la transcodificación bajo demanda la decide el backend). */
 const vpBarraHtml = () =>
   `<div class="vp-bar">` +
   `<button class="vp-btn" data-vp="toggle" aria-label="Reproducir o pausar">${ic("play")}</button>` +
@@ -1057,12 +1057,6 @@ const vpBarraHtml = () =>
   `<button class="vp-btn" data-vp="mute" aria-label="Silenciar">${ic(S.muteado ? "volx" : "vol")}</button>` +
   `<button class="vp-btn" data-vp="fs" aria-label="Pantalla completa">${ic("expand")}</button>` +
   `</div>`;
-const vpHtmlVlc = (poster) =>
-  `<div class="vp" id="vp">` +
-  `<img class="vp-video" alt="Fotograma del vídeo"${poster ? ` src="${poster}"` : ""}>` +
-  `<p class="vp-error" role="alert" hidden></p>` +
-  `<button class="vp-big" data-vp="toggle" aria-label="Reproducir">${ic("play")}</button>` +
-  vpBarraHtml() + `</div>`;
 
 async function abrirVisor(id, navIds = null) {
   const turno = ++renderVisor;
@@ -1132,25 +1126,22 @@ async function abrirVisor(id, navIds = null) {
       : `<p class="mu">Sin etiquetas todavía: añade las tuyas o pulsa «Etiquetar con IA» en la vista Etiquetas.</p>`) +
     `<div class="row-der" style="margin-top:8px"><button class="btn sm" data-accion="visor-tag-add">${ic("plus")} Añadir etiqueta</button></div>` +
     `</div>`;
-  /* Reproducción: WebView2 decodifica H.264/AAC de forma nativa (hardware +
-     audio directo). El puente VLC→JPEG→polling era la sospecha detrás del
-     vídeo lento y el sonido trabado (pendiente de medir antes/después); para
-     formatos reproducibles en web se usa <video> y VLC queda como respaldo
-     para el resto y si el códec falla (la extensión no garantiza compatibilidad). */
+  /* Reproducción: <video> nativo con audio real. La compatibilidad la decide
+     el backend por el códec REAL (ffprobe): si el archivo no es nativo se
+     transcodifica a H.264/AAC bajo demanda (video_preparar) y se sirve desde
+     el caché loopback. Sin puentes JPEG ni reproductores externos. */
   let medioVisor;
-  if (it.video && d.reproducible) {
+  if (it.video) {
     /* Poster real mientras llega el metadata: sin play el <video> no
-       decodifica nada; d.grande es el primer fotograma (cv2) de detalle(). */
+       decodifica nada; d.grande es el primer fotograma (cv2) de detalle().
+       .vp-prep muestra el progreso de la transcodificación cuando aplica. */
     medioVisor =
       `<div class="vp" id="vp">` +
       `<video class="vp-video" ${d.grande ? `poster="${d.grande}"` : ""} preload="metadata" playsinline></video>` +
+      `<div class="vp-prep" hidden><p class="vp-prep-t"></p><div class="vp-prep-bar"><i></i></div></div>` +
       `<p class="vp-error" role="alert" hidden></p>` +
       `<button class="vp-big" data-vp="toggle" aria-label="Reproducir">${ic("play")}</button>` +
       vpBarraHtml() + `</div>`;
-  } else if (it.video) {
-    /* VLC decodifica también formatos no soportados por WebView2; el
-       fotograma se sirve localmente y la barra sigue siendo HTML tematizado. */
-    medioVisor = vpHtmlVlc(d.grande);
   } else {
     medioVisor = d.grande ? `<img src="${d.grande}" alt="${esc(it.nombre)}">`
                           : `<span class="ph-na big">${ic(it.video ? "film" : "image")}</span>`;
@@ -1195,8 +1186,7 @@ async function abrirVisor(id, navIds = null) {
     `</div></div></div>`;
   $("#visor").classList.add("on");
   observarThumbs($("#visor"));
-  if (it.video && d.reproducible) cablegarVideoNativo($("#visor"), id);
-  else if (it.video) cablegarVideo($("#visor"), id);
+  if (it.video) cablegarVideo($("#visor"), id);
 }
 function cerrarVisor() {
   ++renderVisor;
@@ -1215,183 +1205,42 @@ function visorPasar(paso) {
 }
 
 /* ============================ SELECCIÓN Y ACCIONES ========================== */
-/* VLC: una cola conserva el orden incluso al navegar o cerrar durante open. */
 let sesionVideo = null;
-let colaVideo = Promise.resolve();
-function encolarVideo(fn) {
-  const tarea = colaVideo.then(fn, fn);
-  colaVideo = tarea.catch(() => {});
-  return tarea;
-}
 function detenerVideo() {
   const sesion = sesionVideo;
   if (!sesion) return;
   sesion.activa = false;
-  clearTimeout(sesion.timerEstado);
-  clearTimeout(sesion.timerFrame);
-  if (sesion.nativo) {
-    /* sesión <video> nativa: parar, liberar el src y no tocar VLC */
-    const v = sesion.video;
-    if (v) {
-      try { v.pause(); } catch (_) {}
-      v.removeAttribute("src");
-      try { v.load(); } catch (_) {}  // aborta la carga pendiente
-    }
-    sesionVideo = null;
-    return;
+  clearTimeout(sesion.timerPrep);
+  const v = sesion.video;
+  if (v) {
+    try { v.pause(); } catch (_) {}
+    v.removeAttribute("src");
+    try { v.load(); } catch (_) {}  // aborta la carga pendiente
   }
-  sesion.img.onload = sesion.img.onerror = null;
-  sesion.img.removeAttribute("src");
   sesionVideo = null;
-  encolarVideo(() => api("vlc_stop").catch(() => {}));
 }
-function cablegarVideo(root, id, opts = {}) {
+/* Reproducción nativa (<video>) con transcodificación bajo demanda: el
+   backend decide por el códec real (ffprobe) si el archivo es nativo; si
+   no, lo convierte a H.264/AAC con ffmpeg (video_preparar, progreso
+   visible) y sirve el resultado desde el caché loopback. Sin puentes JPEG
+   ni reproductores externos: audio real, seek temporal y los mismos
+   controles tematizados. */
+function cablegarVideo(root, id) {
   const vp = root && root.querySelector(".vp");
   if (!vp) return;
-  const img = vp.querySelector(".vp-video");
+  const video = vp.querySelector("video");
+  if (!video) return;
   const seek = vp.querySelector(".vp-seek");
   const tiempo = vp.querySelector(".vp-t");
   const volumen = vp.querySelector(".vp-vol");
   const mute = vp.querySelector('[data-vp="mute"]');
   const error = vp.querySelector(".vp-error");
-  const s = sesionVideo = {activa:true, img, estado:'idle', duracion:0, url:null,
-    timerEstado:null, timerFrame:null, cuadros:0, inicio:0, ajustes:false, audioPendiente:0, avisoAudio:false};
-  const vigente = () => s.activa && sesionVideo === s;
-  const fallo = mensaje => {
-    if (!vigente()) return;
-    s.avisoAudio = false;
-    error.textContent = `${mensaje} Puedes usar «Abrir» para reproducirlo externamente.`;
-    error.hidden = false;
-  };
-  const llamar = (metodo, ...args) => encolarVideo(async () => {
-    if (!vigente()) return null;
-    try {
-      const r = await api(metodo, ...args);
-      if (r && r.ok === false) { fallo(r.mensaje || 'Error del reproductor VLC.'); return null; }
-      return r;
-    } catch (e) { fallo(String(e.message || e)); return null; }
-  });
-  const fmt = ms => ms == null ? '–:––' : `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
-  const pintar = () => {
-    const playing = ['playing', 'opening', 'buffering'].includes(s.estado);
-    vp.classList.toggle('playing', playing);
-    vp.querySelectorAll('.vp-btn[data-vp="toggle"], .vp-big').forEach(b => { b.innerHTML = ic(playing ? 'pause' : 'play'); });
-    mute.innerHTML = ic(S.muteado ? 'volx' : 'vol');
-    mute.setAttribute('aria-label', S.muteado ? 'Quitar silencio' : 'Silenciar');
-  };
-  const frame = () => {
-    if (!vigente() || !s.url) return;
-    const demora = s.estado === 'paused' ? 350 : 100;
-    if (['playing', 'opening', 'buffering', 'paused'].includes(s.estado)) {
-      img.onload = () => { if (!vigente()) return; s.cuadros++; s.timerFrame = setTimeout(frame, demora); };
-      img.onerror = () => { if (vigente()) s.timerFrame = setTimeout(frame, 200); };
-      img.src = `${s.url}?t=${Date.now()}`;
-    } else s.timerFrame = setTimeout(frame, 250);
-  };
-  const estado = async () => {
-    const r = await llamar('vlc_estado');
-    if (!vigente()) return;
-    if (r) {
-      s.estado = r.state; s.duracion = r.duration_ms;
-      tiempo.textContent = `${fmt(r.time_ms)} / ${fmt(r.duration_ms || null)}`;
-      if (!seek.dataset.drag && r.duration_ms) seek.value = String(Math.round(1000 * r.time_ms / r.duration_ms));
-      if (r.state === 'error') fallo('VLC no pudo decodificar este vídeo.');
-      if (s.inicio && !s.cuadros && Date.now() - s.inicio > 10000 && r.state !== 'paused') {
-        fallo('VLC no pudo mostrar fotogramas de este vídeo.'); s.inicio = 0;
-      }
-      if (['playing', 'paused'].includes(r.state)) {
-        const vol = Math.round(S.volumen * 100), sil = S.muteado;
-        s.ajustes = r.volume === vol && r.muted === sil;
-        if (s.ajustes) {
-          s.audioPendiente = 0;
-          if (s.avisoAudio) { error.hidden = true; s.avisoAudio = false; }
-        } else if (++s.audioPendiente >= 4) {
-          fallo('No se pudo confirmar el volumen o silencio de audio.');
-          s.avisoAudio = true;
-        }
-        if (!s.ajustes) {
-          // Reintentar respuestas fallidas y restauraciones tardías del dispositivo.
-          // Aplicar silencio primero cuando esté solicitado.
-          await encolarVideo(async () => {
-            if (!vigente()) return;
-            try {
-              if (sil && S.muteado) await api('vlc_silencio', true);
-              if (!vigente() || S.muteado !== sil || Math.round(S.volumen * 100) !== vol) return;
-              await api('vlc_volumen', vol);
-              if (vigente() && !sil && !S.muteado && Math.round(S.volumen * 100) === vol) await api('vlc_silencio', false);
-            } catch (_) { /* estado volverá a intentar */ }
-          });
-        }
-      }
-      pintar();
-    }
-    if (vigente()) s.timerEstado = setTimeout(estado, 400);
-  };
-  const alternar = async () => {
-    if (!vigente() || !s.url) return;
-    if (s.estado === 'ended' || s.estado === 'stopped') {
-      const r = await llamar('vlc_abrir', id);
-      if (!vigente() || !r) return;
-      s.url = r.frame_url; s.cuadros = 0; s.ajustes = false;
-    }
-    const jugando = ['playing', 'opening', 'buffering'].includes(s.estado);
-    s.estado = jugando ? 'paused' : 'opening';
-    if (!jugando) { s.inicio = Date.now(); error.hidden = true; }
-    pintar();
-    await llamar(jugando ? 'vlc_pause' : 'vlc_play');
-  };
-  vp._vlcToggle = alternar;
-  vp._vlcMute = () => { S.muteado = !S.muteado; s.ajustes = false; if (s.estado !== 'idle') llamar('vlc_silencio', S.muteado); pintar(); };
-  vp._vlcSeek = ms => { if (vigente()) llamar('vlc_seek', Math.round(ms)); };
-  img.addEventListener('click', alternar);
-  vp.addEventListener('click', e => {
-    const b = e.target.closest('[data-vp]');
-    if (!b) return;
-    e.stopPropagation();
-    if (b.dataset.vp === 'toggle') alternar();
-    else if (b.dataset.vp === 'mute') vp._vlcMute();
-    else if (b.dataset.vp === 'fs') {
-      if (document.fullscreenElement) document.exitFullscreen();
-      else if (vp.requestFullscreen) vp.requestFullscreen().catch(() => {});
-    }
-  });
-  volumen.addEventListener('input', () => {
-    S.volumen = Number(volumen.value) / 100;
-    s.ajustes = false;
-    if (s.estado !== 'idle') llamar('vlc_volumen', Math.round(S.volumen * 100));
-    if (S.volumen > 0 && S.muteado) { S.muteado = false; if (s.estado !== 'idle') llamar('vlc_silencio', false); }
-    pintar();
-  });
-  seek.addEventListener('pointerdown', () => { seek.dataset.drag = '1'; });
-  seek.addEventListener('pointerup', () => { delete seek.dataset.drag; });
-  seek.addEventListener('pointercancel', () => { delete seek.dataset.drag; });
-  seek.addEventListener('change', () => { if (s.duracion) llamar('vlc_seek', Math.round(Number(seek.value) * s.duracion / 1000)); });
-  pintar();
-  llamar('vlc_abrir', id).then(r => {
-    if (!vigente() || !r) return;
-    s.url = r.frame_url;
-    /* respaldo desde <video> nativo: conservar posición e intención de play */
-    if (opts.inicio_ms) llamar('vlc_seek', Math.round(opts.inicio_ms));
-    if (opts.autoplay) llamar('vlc_play');
-    frame(); estado();
-  });
-}
-
-/* Reproducción nativa para formatos reproducibles en web: WebView2 decodifica
-   H.264/AAC con aceleración por hardware y el audio va directo al dispositivo —
-   sin puente JPEG ni polling. La extensión NO garantiza el códec: cualquier
-   error del <video> (o de video_src) delega en el puente VLC, con los mismos
-   controles tematizados. */
-function cablegarVideoNativo(root, id) {
-  const vp = root && root.querySelector(".vp");
-  if (!vp) return;
-  const video = vp.querySelector("video");
-  if (!video) { cablegarVideo(root, id); return; }
-  const seek = vp.querySelector(".vp-seek");
-  const tiempo = vp.querySelector(".vp-t");
-  const volumen = vp.querySelector(".vp-vol");
-  const mute = vp.querySelector('[data-vp="mute"]');
-  const s = sesionVideo = {activa: true, nativo: true, video, duracion: 0, respaldo: false};
+  const prep = vp.querySelector(".vp-prep");
+  const prepT = vp.querySelector(".vp-prep-t");
+  const prepBar = vp.querySelector(".vp-prep-bar i");
+  const s = sesionVideo = {activa: true, video, duracion: 0, intentando: false,
+    ciclos: 0, timerPrep: null, sondeos: 0, falloNativo: false, quierePlay: false,
+    reanudar: false, posicion: 0};
   const vigente = () => s.activa && sesionVideo === s;
   const fmt = ms => ms == null || !isFinite(ms) ? '–:––'
     : `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
@@ -1400,25 +1249,89 @@ function cablegarVideoNativo(root, id) {
     const playing = !video.paused && !video.ended;
     vp.classList.toggle('playing', playing);
     vp.querySelectorAll('.vp-btn[data-vp="toggle"], .vp-big').forEach(b => { b.innerHTML = ic(playing ? 'pause' : 'play'); });
-    mute.innerHTML = ic(S.muteado ? 'volx' : 'vol');
-    mute.setAttribute('aria-label', S.muteado ? 'Quitar silencio' : 'Silenciar');
+    if (mute) {
+      mute.innerHTML = ic(S.muteado ? 'volx' : 'vol');
+      mute.setAttribute('aria-label', S.muteado ? 'Quitar silencio' : 'Silenciar');
+    }
   };
-  const delegar = () => {
-    if (!vigente() || s.respaldo) return;
-    s.respaldo = true; s.activa = false; sesionVideo = null;
-    /* conservar póster, posición e intención de reproducción para VLC */
-    const t = video.currentTime || 0;
-    const jugando = !video.paused && !video.ended;
-    const poster = video.getAttribute("poster") || "";
-    try { video.pause(); } catch (_) {}
-    video.removeAttribute("src");
-    vp.outerHTML = vpHtmlVlc(poster);
-    cablegarVideo(root, id, {inicio_ms: t * 1000, autoplay: jugando});
+  const mostrarError = msg => {
+    if (!vigente()) return;
+    if (prep) prep.hidden = true;
+    if (error) { error.textContent = msg; error.hidden = false; }
+  };
+  const mostrarPrep = (txt, pct) => {
+    if (!prep) return;
+    prep.hidden = false;
+    if (prepT) prepT.textContent = txt;
+    if (prepBar) prepBar.style.width = (pct == null ? 0 : pct) + "%";
+  };
+  const pedirSrc = (forzar) => {
+    api("video_src", id, !!forzar).then(r => {
+      if (!vigente()) return;
+      if (r && r.ok && r.src) {
+        video.src = r.src;
+        video.load();
+        return;
+      }
+      if (r && r.transcodificar && !s.intentando && s.ciclos < 2) { preparar(); return; }
+      mostrarError((r && r.mensaje) || "No se pudo cargar el vídeo.");
+    }).catch(e => mostrarError(String((e && e.message) || e)));
+  };
+  /* Transcodificación bajo demanda: progreso visible y máximo 2 ciclos por
+     sesión (si el resultado siguiera fallando, error honesto en vez de
+     reintentar en bucle). El backend deduplica: un proceso ffmpeg por
+     (archivo, versión) y publica el caché solo al terminar. */
+  const preparar = () => {
+    if (!vigente() || s.intentando) return;
+    if (s.ciclos >= 2) {
+      mostrarError("El vídeo no se pudo preparar para la reproducción. "
+        + "Puedes usar «Abrir» para reproducirlo externamente.");
+      return;
+    }
+    s.ciclos += 1;
+    s.intentando = true;
+    mostrarPrep("Preparando el vídeo…", 0);
+    const sondear = () => {
+      if (!vigente()) return;
+      if (++s.sondeos > 750) {  // techo ~10 min a 800 ms: nunca hay sondeo infinito
+        s.intentando = false;
+        mostrarError("La conversión del vídeo está tardando demasiado. "
+          + "Puedes usar «Abrir» para reproducirlo externamente.");
+        return;
+      }
+      api("video_estado_transcod", id).then(r => {
+        if (!vigente()) return;
+        if (r && r.estado === "listo") { s.intentando = false; if (prep) prep.hidden = true; pedirSrc(s.falloNativo); return; }
+        if (r && r.estado === "error") { s.intentando = false; mostrarError(r.mensaje || "No se pudo preparar el vídeo."); return; }
+        const pct = r && r.progreso != null ? r.progreso : null;
+        mostrarPrep(pct != null ? `Preparando el vídeo… ${pct}%` : "Preparando el vídeo…", pct);
+        s.timerPrep = setTimeout(sondear, 800);
+      }).catch(() => { if (vigente()) s.timerPrep = setTimeout(sondear, 1500); });
+    };
+    api("video_preparar", id).then(r => {
+      if (!vigente()) return;
+      if (!r || r.ok === false) { s.intentando = false; mostrarError((r && r.mensaje) || "No se pudo preparar el vídeo."); return; }
+      if (r.estado === "listo") { s.intentando = false; if (prep) prep.hidden = true; pedirSrc(s.falloNativo); return; }
+      if (r.estado === "error") { s.intentando = false; mostrarError(r.mensaje || "No se pudo preparar el vídeo."); return; }
+      sondear();
+    }).catch(e => { s.intentando = false; mostrarError(String((e && e.message) || e)); });
   };
   video.addEventListener('loadedmetadata', () => {
     if (!vigente()) return;
     s.duracion = (video.duration || 0) * 1000;
     tiempo.textContent = `0:00 / ${fmt(s.duracion || null)}`;
+    /* conservar intención de reproducir y posición durante la preparación:
+       si el usuario pulsó play (o iba reproduciendo cuando falló el códec),
+       se reanuda solo cuando la fuente ya está lista */
+    if (s.reanudar || s.quierePlay) {
+      const reanudar = s.reanudar;
+      s.reanudar = s.quierePlay = false;
+      if (reanudar && s.posicion > 0 && s.posicion < (video.duration || 0)) {
+        try { video.currentTime = s.posicion; } catch (_) {}
+      }
+      const p = video.play();
+      if (p && p.catch) p.catch(() => {});
+    }
   });
   video.addEventListener('timeupdate', () => {
     if (!vigente() || seek.dataset.drag) return;
@@ -1428,27 +1341,57 @@ function cablegarVideoNativo(root, id) {
   video.addEventListener('play', pintar);
   video.addEventListener('pause', pintar);
   video.addEventListener('ended', pintar);
-  /* solo códec/descodificador (3), formato no reproducible (4) o fuente
-     inaccesible (2): el abortado (1) es propio de liberar el src y NO debe
-     delegar (evita un bucle respaldo→abort→respaldo) */
+  /* errores del elemento: 2 = red (la conversión NO lo arregla: el mismo
+     servidor serviría la caché), 3 = decodificador, 4 = formato no
+     reproducible (estos dos sí: transcodificar si aún no se intentó; si ya
+     se intentó, error honesto). El abortado (1) es propio de liberar el src. */
   video.addEventListener('error', () => {
     const code = video.error && video.error.code;
-    if (code === 2 || code === 3 || code === 4) delegar();
+    if (code === 2) {
+      mostrarError("No se pudo acceder al vídeo (se cortó la conexión local). "
+        + "Vuelve a abrirlo para reintentar.");
+      return;
+    }
+    if (code !== 3 && code !== 4) return;
+    if (!s.intentando && s.ciclos < 2) {
+      /* fallo nativo: guardar posición/intención y forzar la versión
+         transcodificada en el siguiente video_src (ffprobe pudo subestimar
+         el problema — p. ej. h264 de 10 bits que WebView2 no decodifica) */
+      s.falloNativo = true;
+      s.posicion = video.currentTime || 0;
+      s.reanudar = !video.paused;
+      preparar();
+      return;
+    }
+    mostrarError("El navegador no pudo decodificar este vídeo. "
+      + "Puedes usar «Abrir» para reproducirlo externamente.");
   });
   const alternar = () => {
     if (!vigente()) return;
-    if (video.ended) video.currentTime = 0;
+    if (!video.currentSrc && !video.getAttribute("src")) {
+      /* todavía no hay fuente (pidiéndola o transcodificando): encolar la
+         intención en vez de perderla */
+      s.quierePlay = true;
+      return;
+    }
+    if (video.ended) { video.currentTime = 0; s.posicion = 0; }
     if (video.paused) {
       const p = video.play();
-      /* un rechazo de play() no siempre es fallo de códec (puede ser política
-         de autoplay o una interrupción): solo NotSupportedError delega */
       if (p && p.catch) p.catch(e => {
-        if (e && e.name === "NotSupportedError") delegar();
+        /* play() rechazado por códec no soportado: misma vía que el evento
+           error → forzar la conversión */
+        if (e && e.name === "NotSupportedError" && !s.intentando && s.ciclos < 2) {
+          s.falloNativo = true;
+          s.posicion = video.currentTime || 0;
+          s.reanudar = true;
+          preparar();
+        }
       });
     } else video.pause();
   };
   vp._nativoToggle = alternar;
   vp._nativoMute = () => { S.muteado = !S.muteado; video.muted = S.muteado; pintar(); };
+  vp._nativoSeek = ms => { if (vigente() && s.duracion) video.currentTime = ms / 1000; };
   video.addEventListener('click', alternar);
   vp.addEventListener('click', e => {
     const b = e.target.closest('[data-vp]');
@@ -1476,12 +1419,7 @@ function cablegarVideoNativo(root, id) {
   });
   video.volume = S.volumen;
   video.muted = S.muteado;
-  api("video_src", id).then(r => {
-    if (!vigente()) return;
-    if (!r || !r.ok) { delegar(); return; }
-    video.src = r.src;
-    video.load();
-  }).catch(() => { if (vigente()) delegar(); });
+  pedirSrc();
   pintar();
 }
 
@@ -1928,7 +1866,8 @@ async function manejarAccion(btn) {
       return;
     }
     /* rostro de vídeo detectado: saltar al fotograma donde aparece
-       (<video> nativo o puente VLC, según el modo del visor) */
+       (<video> nativo; el seek queda en cola hasta que el src asigne la
+       transcodificación cuando el archivo no era nativo) */
     case "cara-ir": {
       const vp = document.querySelector("#visor .vp");
       if (!vp) return;
@@ -1937,7 +1876,7 @@ async function manejarAccion(btn) {
       if (video) {
         try { video.currentTime = ms / 1000; } catch (_) {}
         if (video.paused) { const p = video.play(); if (p && p.catch) p.catch(() => {}); }
-      } else if (vp._vlcSeek) vp._vlcSeek(ms);
+      }
       return;
     }
     /* Desde el visor: el botón de una persona asignada lleva a la galería
@@ -2206,7 +2145,7 @@ function wireEventos() {
         const k = ev.key.toLowerCase();
         if (ev.key === " " || k === "k") {
           ev.preventDefault();
-          const tg = vpVid._vlcToggle || vpVid._nativoToggle;
+          const tg = vpVid._nativoToggle;
           if (tg) tg();
           return;
         }
@@ -2215,7 +2154,7 @@ function wireEventos() {
            play/pausa = espacio/k, silencio = m, pantalla completa = f. */
         if (k === "m") {
           ev.preventDefault();  // sin esto la tecla se propagaba al documento
-          const mu = vpVid._vlcMute || vpVid._nativoMute;
+          const mu = vpVid._nativoMute;
           if (mu) mu();
           return;
         }

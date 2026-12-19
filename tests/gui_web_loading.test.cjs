@@ -59,6 +59,47 @@ function defer() {
   return {promise, resolve};
 }
 
+/* Fabriques del reproductor nativo (<video>) para el harness VM (Fase 11):
+   sin VLC ya no hay puentes JPEG ni estado de reproductor externo; el visor
+   cablea un elemento <video> real y el backend decide la fuente. */
+function mkEl(extra = {}) {
+  return Object.assign({
+    dataset: {}, value: '0', hidden: true, textContent: '', innerHTML: '', style: {},
+    classList: {toggle() {}, add() {}, remove() {}},
+    _ev: {},
+    addEventListener(ev, fn) { (this._ev[ev] = this._ev[ev] || []).push(fn); },
+    fire(ev, arg) { (this._ev[ev] || []).forEach(fn => fn(arg || {})); },
+    setAttribute() {}, removeAttribute() {}, getAttribute() { return null; },
+    querySelectorAll: () => [],
+  }, extra);
+}
+function mkVideo() {
+  const evs = {};
+  const v = {
+    src: '', currentSrc: '', duration: 0, currentTime: 0, paused: true, ended: false,
+    volume: 1, muted: false, error: null, plays: 0, loads: 0, playReject: null,
+    getAttribute(a) { return a === 'src' && v.src ? v.src : null; },
+    setAttribute() {}, removeAttribute() {},
+    addEventListener(ev, fn) { (evs[ev] = evs[ev] || []).push(fn); },
+    fire(ev, arg) { (evs[ev] || []).forEach(fn => fn(arg || {})); },
+    load() { v.loads++; },
+    play() { v.plays++; v.paused = false; return v.playReject ? Promise.reject(v.playReject) : Promise.resolve(); },
+    pause() { v.paused = true; return Promise.resolve(); },
+  };
+  return v;
+}
+function mkVp(video) {
+  const nodes = {
+    'video': video, '.vp-seek': mkEl(), '.vp-t': mkEl(), '.vp-vol': mkEl(),
+    '[data-vp="mute"]': mkEl(), '.vp-error': mkEl(), '.vp-prep': mkEl(),
+    '.vp-prep-t': mkEl(), '.vp-prep-bar i': mkEl(),
+  };
+  const vp = mkEl();
+  vp.querySelector = s => nodes[s] || null;
+  vp._nodes = nodes;
+  return vp;
+}
+
 function item(id) { return {id, nombre: `foto-${id}`, etiquetas: []}; }
 
 test('duplicate keep and reevaluate actions register replacement thumbnails', async t => {
@@ -455,7 +496,7 @@ test('viewer drops thumbnail observers and ignores details after closing', async
   assert.equal(viewer.innerHTML, '');
 });
 
-test('video viewer offers integrated VLC for non-web containers', async () => {
+test('video viewer renders the native <video> for any video, with prep overlay', async () => {
   const h = harness();
   const viewer = root();
   viewer.classList = {add() {}, remove() {}};
@@ -465,7 +506,8 @@ test('video viewer offers integrated VLC for non-web containers', async () => {
   h.run('cablegarVideo = () => {}');
   await h.run('abrirVisor(5)');
   assert.match(viewer.innerHTML, /class="vp"/);
-  assert.match(viewer.innerHTML, /class="vp-video"/);
+  assert.match(viewer.innerHTML, /<video class="vp-video"/);
+  assert.match(viewer.innerHTML, /class="vp-prep"/);
   assert.doesNotMatch(viewer.innerHTML, /no lo decodifica el navegador/);
 });
 
@@ -479,124 +521,101 @@ test('tag rows have a dedicated aligned grid with full-name tooltip', async () =
   assert.match(tags.innerHTML, /title="Una etiqueta extremadamente larga"/);
 });
 
-test('paused seek refreshes image after VLC decodes new frame', async () => {
+test('native player: seek change sets currentTime and timeupdate refreshes the label', async () => {
   const h = harness();
-  const handlers = {};
-  const mk = name => ({dataset:{}, value:'500', hidden:true, classList:{toggle(){}},
-    addEventListener(ev, fn){handlers[name + ':' + ev] = fn;},
-    removeAttribute(){}, setAttribute(){}, innerHTML:'', textContent:''});
-  const img = mk('img'), seek = mk('seek'), vol = mk('vol'), mute = mk('mute'), error = mk('error'), t = mk('time');
-  let requests = 0;
-  Object.defineProperty(img, 'src', {set(v){ requests++; this.onload?.(); }});
-  const vp = mk('vp');
-  vp.querySelector = s => ({'.vp-video':img,'.vp-seek':seek,'.vp-t':t,'.vp-vol':vol,'[data-vp="mute"]':mute,'.vp-error':error}[s]);
-  vp.querySelectorAll = () => [];
+  const video = mkVideo();
+  const vp = mkVp(video);
   h.context.viewer = {querySelector: () => vp};
-  h.api.vlc_abrir = () => ({ok:true, frame_url:'http://127.0.0.1:123/abc'});
-  h.api.vlc_estado = () => ({ok:true, state:'paused', duration_ms:5000, time_ms:1000});
-  h.api.vlc_seek = () => ({ok:true});
-  h.api.vlc_stop = () => ({ok:true});
+  h.api.video_src = () => ({ok: true, src: 'http://127.0.0.1:1/v/1', modo: 'nativo'});
+  h.run('S.volumen = 0.5; S.muteado = false;');
   h.run('cablegarVideo(viewer, 1)');
-  await new Promise(resolve => setImmediate(resolve));
-  await h.flushTimers();
-  assert.ok(requests > 0, 'paused video must refresh frames for seeking');
+  await new Promise(r => setImmediate(r));
+  assert.equal(video.src, 'http://127.0.0.1:1/v/1');
+  video.duration = 10;
+  video.fire('loadedmetadata');
+  const t = vp._nodes['.vp-t'];
+  assert.match(t.textContent, /0:00 \/ 0:10/);
+  const seek = vp._nodes['.vp-seek'];
+  seek.value = '500';
+  seek.fire('change');
+  assert.equal(video.currentTime, 5, 'el seek fija currentTime en segundos');
+  video.currentTime = 5;
+  video.fire('timeupdate');
+  assert.match(t.textContent, /0:05 \/ 0:10/);
+  assert.equal(seek.value, '500', 'timeupdate refresca la barra de progreso');
   h.run('detenerVideo()');
 });
 
-test('closing while opening serializes stop before a new open', async () => {
+test('native player: stale async responses never touch a closed or newer session', async () => {
   const h = harness();
-  const mk = () => ({dataset:{}, value:'50', classList:{toggle(){}},
-    addEventListener(){}, removeAttribute(){}, setAttribute(){}});
-  const makeViewer = () => {
-    const nodes = {'.vp-video':mk(),'.vp-seek':mk(),'.vp-t':mk(),'.vp-vol':mk(),'[data-vp="mute"]':mk(),'.vp-error':mk()};
-    const p = mk(); p.querySelector = s => nodes[s]; p.querySelectorAll = () => [];
-    return {querySelector: () => p};
-  };
-  h.context.viewer1 = makeViewer(); h.context.viewer2 = makeViewer();
-  const opening = defer(), calls = [];
-  h.api.vlc_abrir = id => { calls.push(`open:${id}`); return id === 1 ? opening.promise : {ok:true, frame_url:'http://127.0.0.1/x'}; };
-  h.api.vlc_stop = () => { calls.push('stop'); return {ok:true}; };
-  h.api.vlc_estado = () => ({ok:true,state:'idle',time_ms:0,duration_ms:0});
+  const v1 = mkVideo(), vp1 = mkVp(v1);
+  const v2 = mkVideo(), vp2 = mkVp(v2);
+  h.context.viewer1 = {querySelector: () => vp1};
+  h.context.viewer2 = {querySelector: () => vp2};
+  const oldSrc = defer();
+  let n = 0;
+  h.api.video_src = () => (++n === 1 ? oldSrc.promise : {ok: true, src: 'http://127.0.0.1/new'});
   h.run('cablegarVideo(viewer1, 1)');
-  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(r => setImmediate(r));
   h.run('detenerVideo(); cablegarVideo(viewer2, 2)');
-  opening.resolve({ok:true,frame_url:'http://127.0.0.1/old'});
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(calls, ['open:1', 'stop', 'open:2']);
+  await new Promise(r => setImmediate(r));
+  assert.equal(v2.src, 'http://127.0.0.1/new', 'la sesión nueva recibe su fuente');
+  oldSrc.resolve({ok: true, src: 'http://127.0.0.1/old'});
+  await new Promise(r => setImmediate(r));
+  assert.equal(v1.src, '', 'la sesión cerrada no conserva fuente tardía');
+  assert.equal(v2.src, 'http://127.0.0.1/new', 'la sesión viva no se sobrescribe');
   h.run('detenerVideo()');
 });
 
-test('audio settings retry after failed bridge response and are confirmed by status', async () => {
+test('native player: volume and mute apply to the element directly, without any bridge', async () => {
   const h = harness();
-  const mk = () => ({dataset:{}, value:'80', hidden:true, classList:{toggle(){}},
-    addEventListener(){}, removeAttribute(){}, setAttribute(){}});
-  const nodes = {'.vp-video':mk(),'.vp-seek':mk(),'.vp-t':mk(),'.vp-vol':mk(),'[data-vp="mute"]':mk(),'.vp-error':mk()};
-  const p = mk(); p.querySelector = s => nodes[s]; p.querySelectorAll = () => [];
-  h.context.viewer = {querySelector: () => p};
-  let volumeCalls = 0, muteCalls = 0, observed = false;
-  h.api.vlc_abrir = () => ({ok:true,frame_url:'http://127.0.0.1/x'});
-  h.api.vlc_estado = () => ({ok:true,state:'playing',duration_ms:5000,time_ms:0,volume:observed?80:-1,muted:observed?false:null});
-  h.api.vlc_volumen = () => { volumeCalls++; return {ok:volumeCalls>1}; };
-  h.api.vlc_silencio = () => { muteCalls++; return {ok:muteCalls>1}; };
-  h.api.vlc_stop = () => ({ok:true});
+  const video = mkVideo();
+  const vp = mkVp(video);
+  h.context.viewer = {querySelector: () => vp};
+  h.api.video_src = () => ({ok: true, src: 'http://127.0.0.1/v/1'});
+  h.run('S.volumen = 0.5; S.muteado = false;');
   h.run('cablegarVideo(viewer, 1)');
-  await new Promise(resolve => setImmediate(resolve));
-  await h.flushTimers();
-  await new Promise(resolve => setImmediate(resolve));
-  await h.flushTimers();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.ok(volumeCalls >= 2 && muteCalls >= 2, `attempts ${volumeCalls}/${muteCalls}`);
-  observed = true;
-  await h.flushTimers();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(h.run('sesionVideo.ajustes'), true);
+  await new Promise(r => setImmediate(r));
+  assert.equal(video.volume, 0.5);
+  assert.equal(video.muted, false);
+  const vol = vp._nodes['.vp-vol'];
+  vol.value = '80';
+  vol.fire('input');
+  assert.equal(video.volume, 0.8);
+  assert.equal(h.run('S.volumen'), 0.8, 'el volumen se persiste en la sesión');
+  vp._nativoMute();
+  assert.equal(video.muted, true);
+  assert.equal(h.run('S.muteado'), true);
+  vol.value = '60';
+  vol.fire('input');
+  assert.equal(video.muted, false, 'subir el volumen quita el silencio');
+  assert.equal(h.run('S.muteado'), false);
   h.run('detenerVideo()');
 });
 
-test('mute requested during audio reconciliation supersedes stale unmute', async () => {
+test('native player: the mute button toggles the element and its icon state', async () => {
   const h = harness();
-  const mk = () => ({dataset:{}, value:'80', hidden:true, classList:{toggle(){}},
-    addEventListener(){}, removeAttribute(){}, setAttribute(){}});
-  const nodes = {'.vp-video':mk(),'.vp-seek':mk(),'.vp-t':mk(),'.vp-vol':mk(),'[data-vp="mute"]':mk(),'.vp-error':mk()};
-  const p = mk(); p.querySelector = s => nodes[s]; p.querySelectorAll = () => [];
-  h.context.viewer = {querySelector: () => p};
-  const volumePending = defer(), calls = [];
-  h.api.vlc_abrir = () => ({ok:true,frame_url:'http://127.0.0.1/x'});
-  h.api.vlc_estado = () => ({ok:true,state:'playing',duration_ms:5000,time_ms:0,volume:-1,muted:null});
-  h.api.vlc_volumen = () => { calls.push('volume'); return volumePending.promise; };
-  h.api.vlc_silencio = v => { calls.push(`mute:${v}`); return {ok:true}; };
-  h.api.vlc_stop = () => ({ok:true});
+  const video = mkVideo();
+  const vp = mkVp(video);
+  h.context.viewer = {querySelector: () => vp};
+  h.api.video_src = () => ({ok: true, src: 'http://127.0.0.1/v/1'});
+  h.run('S.volumen = 0.8; S.muteado = false;');
   h.run('cablegarVideo(viewer, 1)');
-  await new Promise(resolve => setImmediate(resolve));
-  p._vlcMute();
-  volumePending.resolve({ok:true});
-  await new Promise(resolve => setImmediate(resolve));
-  assert.ok(!calls.includes('mute:false'), calls.join(','));
-  assert.equal(calls.at(-1), 'mute:true');
-  h.run('detenerVideo()');
-});
-
-test('unconfirmed audio settings are reported rather than silently claimed', async () => {
-  const h = harness();
-  const mk = () => ({dataset:{}, value:'80', hidden:true, classList:{toggle(){}},
-    addEventListener(){}, removeAttribute(){}, setAttribute(){}});
-  const nodes = {'.vp-video':mk(),'.vp-seek':mk(),'.vp-t':mk(),'.vp-vol':mk(),'[data-vp="mute"]':mk(),'.vp-error':mk()};
-  const p = mk(); p.querySelector = s => nodes[s]; p.querySelectorAll = () => [];
-  h.context.viewer = {querySelector: () => p};
-  h.api.vlc_abrir = () => ({ok:true,frame_url:'http://127.0.0.1/x'});
-  h.api.vlc_estado = () => ({ok:true,state:'playing',duration_ms:5000,time_ms:0,volume:-1,muted:null});
-  h.api.vlc_volumen = h.api.vlc_silencio = () => ({ok:false,mensaje:'No disponible'});
-  h.api.vlc_stop = () => ({ok:true});
-  h.run('cablegarVideo(viewer, 1)');
-  await new Promise(resolve => setImmediate(resolve));
-  for (let i=0;i<5;i++) { await h.flushTimers(); await new Promise(resolve => setImmediate(resolve)); }
-  assert.equal(nodes['.vp-error'].hidden, false);
-  assert.match(nodes['.vp-error'].textContent, /audio|volumen|silencio/i);
+  await new Promise(r => setImmediate(r));
+  const mute = vp._nodes['[data-vp="mute"]'];
+  mute.dataset.vp = 'mute';
+  vp.fire('click', {target: {closest: () => mute}, stopPropagation() {}});
+  assert.equal(video.muted, true);
+  assert.equal(h.run('S.muteado'), true);
+  assert.match(mute.innerHTML, /volx/, 'el icono refleja el silencio');
+  vp.fire('click', {target: {closest: () => mute}, stopPropagation() {}});
+  assert.equal(video.muted, false);
+  assert.match(mute.innerHTML, /vol\b|vol"/, 'el icono vuelve al volumen');
   h.run('detenerVideo()');
 });
 
 /* ---- dic 2026: orden de navegación, etiquetado manual en el visor,
-   botón de IA en Etiquetas, poster de vídeo y watchdog de fotogramas ---- */
+   botón de IA en Etiquetas y poster del <video> nativo ---- */
 
 test('navigation lists Galería before Indexar in markup and panels', () => {
   const html = readFileSync(join(__dirname, '../src/visionai/gui_web/web/index.html'), 'utf8');
@@ -674,7 +693,7 @@ test('viewer add-tag dialog persists through the bridge and syncs the gallery ca
     [{nombre: 'perro', tipo: 'manual'}]);
 });
 
-test('video viewer shows the poster frame while VLC waits for play', async () => {
+test('video viewer shows the poster frame on the <video> element', async () => {
   const h = harness(), viewer = root();
   viewer.classList = {add() {}, remove() {}}; h.sections.set('#visor', viewer);
   h.api.detalle = () => ({ok: true, item: {id: 5, video: true, nombre: 'clip.mp4', ruta: 'clip.mp4'},
@@ -682,33 +701,90 @@ test('video viewer shows the poster frame while VLC waits for play', async () =>
   h.api.sugerencias_biblioteca = () => ({ok: true, vigentes: false, sugerencias: []});
   h.run('cablegarVideo = () => {};');
   await h.run('abrirVisor(5)');
-  assert.match(viewer.innerHTML, /class="vp-video" alt="Fotograma del vídeo" src="data:image\/jpeg/);
+  assert.match(viewer.innerHTML, /<video class="vp-video" poster="data:image\/jpeg/);
 });
 
-test('play that yields no frame within 10 s surfaces the failure notice', async () => {
+test('native player: a decode failure transcodes once, forces the cache and resumes position+intent', async () => {
   const h = harness();
-  const mk = () => ({dataset: {}, value: '50', hidden: true, classList: {toggle() {}},
-    addEventListener() {}, removeAttribute() {}, setAttribute() {}, innerHTML: '', textContent: ''});
-  const img = mk(), error = mk();
-  const nodes = {'.vp-video': img, '.vp-seek': mk(), '.vp-t': mk(), '.vp-vol': mk(),
-    '[data-vp="mute"]': mk(), '.vp-error': error};
-  const p = mk(); p.querySelector = s => nodes[s]; p.querySelectorAll = () => [];
-  h.context.viewer = {querySelector: () => p};
-  h.api.vlc_abrir = () => ({ok: true, frame_url: 'http://127.0.0.1/x'});
-  let state = 'idle';
-  h.api.vlc_estado = () => ({ok: true, state, duration_ms: 0, time_ms: 0,
-    volume: 50, muted: false});
-  h.api.vlc_play = () => { state = 'playing'; return {ok: true}; };
-  h.api.vlc_stop = () => { state = 'stopped'; return {ok: true}; };
-  h.run('S.volumen = 0.5; S.muteado = false;');
+  const video = mkVideo();
+  const vp = mkVp(video);
+  h.context.viewer = {querySelector: () => vp};
+  const calls = [];
+  let srcCalls = 0;
+  h.api.video_src = (id, forzar) => {
+    srcCalls++;
+    calls.push(['src', !!forzar]);
+    if (srcCalls === 1) return {ok: true, src: 'http://127.0.0.1/v/1'};
+    return {ok: true, src: 'http://127.0.0.1/v/1/c', modo: 'transcodificado'};
+  };
+  h.api.video_preparar = () => { calls.push(['preparar']); return {ok: true, estado: 'trabajando'}; };
+  let polls = 0;
+  h.api.video_estado_transcod = () => {
+    polls++;
+    return polls < 3 ? {ok: true, estado: 'trabajando', progreso: polls * 30}
+                     : {ok: true, estado: 'listo', progreso: 100};
+  };
+  h.run('S.volumen = 0.8; S.muteado = false;');
   h.run('cablegarVideo(viewer, 1)');
   await new Promise(r => setImmediate(r));
-  p._vlcToggle();
+  assert.equal(video.src, 'http://127.0.0.1/v/1', 'primero se intenta el original');
+  // fallo de decodificador (código 3) con el vídeo reproduciéndose a los 4 s
+  video.currentTime = 4; video.paused = false;
+  video.error = {code: 3};
+  video.fire('error');
   await new Promise(r => setImmediate(r));
-  h.run('sesionVideo.inicio = Date.now() - 11000');
-  await h.flushTimers();
-  assert.equal(error.hidden, false);
-  assert.match(error.textContent, /no pudo mostrar fotogramas/);
+  assert.equal(calls[1][0], 'preparar', 'el fallo de códec arranca la conversión');
+  assert.equal(vp._nodes['.vp-prep'].hidden, false, 'se muestra el progreso de preparación');
+  for (let i = 0; i < 5; i++) { await h.flushTimers(); await new Promise(r => setImmediate(r)); }
+  assert.equal(video.src, 'http://127.0.0.1/v/1/c', 'reproduce la versión transcodificada');
+  assert.ok(calls.some(c => c[0] === 'src' && c[1] === true),
+    'tras un fallo nativo se fuerza la caché (forzar_cache)');
+  assert.equal(vp._nodes['.vp-prep'].hidden, true);
+  // metadata lista: se reanuda en la posición donde falló y con la intención de play
+  video.duration = 10;
+  video.fire('loadedmetadata');
+  assert.equal(video.currentTime, 4, 'reanuda la posición conservada');
+  assert.ok(video.plays >= 1, 'la intención de reproducción se honra');
+  h.run('detenerVideo()');
+});
+
+test('native player: a network error is reported honestly, never "fixed" by transcoding', async () => {
+  const h = harness();
+  const video = mkVideo();
+  const vp = mkVp(video);
+  h.context.viewer = {querySelector: () => vp};
+  let prepararCalls = 0;
+  h.api.video_src = () => ({ok: true, src: 'http://127.0.0.1/v/1'});
+  h.api.video_preparar = () => { prepararCalls++; return {ok: true, estado: 'trabajando'}; };
+  h.run('cablegarVideo(viewer, 1)');
+  await new Promise(r => setImmediate(r));
+  video.error = {code: 2};
+  video.fire('error');
+  await new Promise(r => setImmediate(r));
+  assert.equal(prepararCalls, 0, 'un error de red no se transcodifica: el mismo servidor serviría la caché');
+  const err = vp._nodes['.vp-error'];
+  assert.equal(err.hidden, false);
+  assert.match(err.textContent, /conexión local/i);
+  h.run('detenerVideo()');
+});
+
+test('native player: transcode polling is bounded and never loops forever', async () => {
+  const h = harness();
+  const video = mkVideo();
+  const vp = mkVp(video);
+  h.context.viewer = {querySelector: () => vp};
+  h.api.video_src = () => ({ok: true, src: 'http://127.0.0.1/v/1'});
+  h.api.video_preparar = () => ({ok: true, estado: 'trabajando'});
+  h.api.video_estado_transcod = () => ({ok: true, estado: 'trabajando', progreso: 10});
+  h.run('cablegarVideo(viewer, 1)');
+  await new Promise(r => setImmediate(r));
+  video.error = {code: 4};
+  video.fire('error');
+  await new Promise(r => setImmediate(r));
+  for (let i = 0; i < 760; i++) { await h.flushTimers(); await new Promise(r => setImmediate(r)); }
+  const err = vp._nodes['.vp-error'];
+  assert.equal(err.hidden, false);
+  assert.match(err.textContent, /demasiado|tardando/i, 'el sondeo tiene techo y reporta en vez de girar para siempre');
   h.run('detenerVideo()');
 });
 
@@ -725,7 +801,7 @@ test('visor: los rostros asignados ofrecen el botón de persona; rechazados y si
       {link_id: 3, bbox: [], state: 'auto', persona_id: null, persona: null, time_ms: -1},
     ], similar: [], quality: {}});
   h.api.sugerencias_biblioteca = () => ({ok: true, vigentes: false, sugerencias: []});
-  h.run('cablegarVideo = () => {}; cablegarVideoNativo = () => {}; toast = () => {}; ' +
+  h.run('cablegarVideo = () => {}; toast = () => {}; ' +
     'refrescar = async () => {}; S.items = [];');
   await h.run('abrirVisor(7)');
   assert.match(viewer.html, /data-accion="visor-persona" data-id="3" data-v="Ana"/);
@@ -741,7 +817,7 @@ test('visor: en vídeos conviven el salto al fotograma y el botón de persona', 
     caras: [{link_id: 1, bbox: [], state: 'accepted', persona_id: 3, persona: 'Ana', time_ms: 4200}],
     grande: 'data:image/jpeg;base64,POSTER', similar: [], quality: {}});
   h.api.sugerencias_biblioteca = () => ({ok: true, vigentes: false, sugerencias: []});
-  h.run('cablegarVideo = () => {}; cablegarVideoNativo = () => {}; toast = () => {}; ' +
+  h.run('cablegarVideo = () => {}; toast = () => {}; ' +
     'refrescar = async () => {}; S.items = [];');
   await h.run('abrirVisor(5)');
   assert.match(viewer.html, /data-accion="cara-ir" data-t="4200"/);
