@@ -186,6 +186,22 @@ class Api:
         threading.Thread(target=_loop, daemon=True, name="reintento-diferido").start()
 
     # --- ajustes / preferencias ------------------------------------------------
+    # Ancho de miniatura de la galería (slider): rango, paso y defecto únicos
+    # para API y UI. Se persiste en gui_settings.json junto a tema/modo.
+    TAM_THUMB_DEF, TAM_THUMB_MIN, TAM_THUMB_MAX, TAM_THUMB_PASO = 220, 160, 320, 20
+
+    @classmethod
+    def _tam_thumb(cls, v, por_defecto=None) -> int:
+        """Entero en [MIN, MAX] alineado al paso; no numérico cae al defecto."""
+        if por_defecto is None:
+            por_defecto = cls.TAM_THUMB_DEF
+        try:
+            v = int(v)
+        except (TypeError, ValueError):
+            return por_defecto
+        v = max(cls.TAM_THUMB_MIN, min(cls.TAM_THUMB_MAX, v))
+        return ((v + cls.TAM_THUMB_PASO // 2) // cls.TAM_THUMB_PASO) * cls.TAM_THUMB_PASO
+
     def _leer_ajustes(self) -> dict:
         try:
             data = json.loads(self._ruta_ajustes().read_text(encoding="utf-8"))
@@ -207,12 +223,16 @@ class Api:
             "modo": "claro" if data.get("modo") == "claro" else "oscuro",
             "ultima_carpeta": data.get("ultima_carpeta"),
             "etiquetas": data.get("etiquetas") or "",
+            "tam_thumb": self._tam_thumb(data.get("tam_thumb")),
         }
 
-    def guardar_ajustes(self, tema, modo) -> dict:
+    def guardar_ajustes(self, tema, modo, tam=None) -> dict:
         t = TEMAS_WEB.get(str(tema), "aurora")
         m = "claro" if str(modo) == "claro" else "oscuro"
-        self._escribir_ajustes(tema=t, modo=m)
+        campos = {"tema": t, "modo": m}
+        if tam is not None:  # _escribir_ajustes mergea: tema/modo no se pisan
+            campos["tam_thumb"] = self._tam_thumb(tam)
+        self._escribir_ajustes(**campos)
         return {"ok": True, "tema": tema if t == TEMAS_WEB.get(str(tema)) else "aurora", "modo": m}
 
     def usar_catalogo(self, ruta) -> dict:

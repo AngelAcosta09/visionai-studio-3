@@ -32,6 +32,7 @@ const S = {
   ultimaTag: "",
   carpeta: "", etiquetas: "",
   tax: null, taxSel: null,      // taxonomía integrada (CLS-1): null = todas activas
+  tamThumb: 220,                // ancho de miniatura de la galería (slider, dic 2026)
 };
 
 /* ---- utilidades -----------------------------------------------------------
@@ -196,6 +197,26 @@ function programarThumbs() {
   if (!enviandoThumbs && flushT == null && pedidosThumb.size) flushT = setTimeout(flushThumbs, 80);
 }
 
+/* Tamaños de petición cuantizados: la caché de miniaturas indexa por
+   (archivo, mtime, tamaño); limitar los tamaños posibles evita multiplicar
+   entradas de caché cuando el usuario mueve el slider de tamaño. */
+const TAMS_THUMB = [240, 320, 400, 480];
+function tamPedidoThumbs() {
+  const nec = Math.ceil((S.tamThumb || 220) * 1.25);
+  return TAMS_THUMB.find(s => s >= nec) || 480;
+}
+function aplicarTamThumb(v, guardar = false) {
+  const n = Math.max(160, Math.min(320, Math.round((Number(v) || 220) / 20) * 20));
+  S.tamThumb = n;
+  const de = document.documentElement;
+  if (de && de.style) de.style.setProperty("--thumb-w", n + "px");
+  const val = document.querySelector(".gt-val");
+  if (val) val.textContent = n + "px";
+  const rng = document.querySelector('[data-rol="tamRange"]');
+  if (rng && Number(rng.value) !== n) rng.value = String(n);
+  if (guardar) api("guardar_ajustes", S.tema, S.modo, n).catch(() => {});
+}
+
 async function flushThumbs() {
   flushT = null;
   if (enviandoThumbs) return;
@@ -215,7 +236,7 @@ async function flushThumbs() {
   if (!lote.length) return;
   enviandoThumbs = true;
   try {
-    const r = await api("miniaturas", [...ids], 320).catch(() => null);
+    const r = await api("miniaturas", [...ids], tamPedidoThumbs()).catch(() => null);
     for (const [im, thumb] of lote) {
       if (thumbsActivas.get(im) !== thumb) continue;  // vista sustituida durante el await
       thumbsActivas.delete(im);
@@ -229,6 +250,10 @@ async function flushThumbs() {
       else {
         const na = document.createElement("span");
         na.className = "ph-na";
+        // El sustituto hereda la proporción reservada: si no, el hueco cambia
+        // de altura al fallar la miniatura y reintroduce el reordenamiento.
+        const ar = im.style && im.style.aspectRatio;
+        if (na.style && ar) na.style.aspectRatio = ar;
         na.innerHTML = ic("image");
         im.replaceWith(na);
       }
@@ -466,8 +491,14 @@ function figFoto(it) {
     (it.favorito ? `<span class="favb">${ic("heart")}</span>` : "") +
     (it.dup ? `<span class="dupb" title="Duplicado">${ic("copy")}</span>` : "");
   const tags = it.etiquetas.slice(0, 2).map(t => `<span class="tg">${esc(t.nombre)}</span>`).join("");
+  // Reserva la proporción REAL del medio antes de que llegue la miniatura:
+  // sin esto las columnas CSS se reorganizan cuando cada <img> gana altura
+  // (el «salto» de imágenes del vídeo del usuario, dic 2026). Sin dimensiones
+  // en catálogo se reserva una proporción neutra; el hueco ya queda fijado.
+  const ar = (it.ancho > 0 && it.alto > 0) ? `${it.ancho}/${it.alto}`
+    : (it.video ? "16/9" : "4/3");
   return `<figure class="ph${sel}${ms}" data-id="${it.id}" tabindex="0" role="button" aria-label="${esc(it.nombre)}">` +
-    `<img data-thumb="${it.id}" alt="" loading="lazy">` +
+    `<img data-thumb="${it.id}" alt="" loading="lazy" style="aspect-ratio:${ar}">` +
     `<span class="cbx" title="Seleccionar">${ic("check")}</span>` +
     `<div class="ov"></div>${badges}` +
     (tags ? `<div class="tags">${tags}</div>` : "") +
@@ -503,6 +534,16 @@ async function renderGaleria(vigente = () => S.vista === "galeria") {
     chipCtx + ordenSel +
     `<button class="chip ${S.modoSel ? "on" : ""}" data-accion="modo-sel" title="Modo selección">${ic("check")} Seleccionar</button>` +
     `</div>` +
+    // Slider de tamaño en fila propia bajo la barra de filtros (a la derecha):
+    // la barra superior queda solo para los chips acordados (dic 2026).
+    (S.total > 0
+      ? `<div class="galeria-tam">` +
+        `<span class="gt-ic" title="Tamaño de las miniaturas">${ic("sliders")}</span>` +
+        `<input type="range" class="gt-range" min="160" max="320" step="20" ` +
+        `value="${S.tamThumb}" data-rol="tamRange" aria-label="Tamaño de las miniaturas">` +
+        `<span class="gt-val">${S.tamThumb}px</span>` +
+        `</div>`
+      : "") +
     (S.total === 0
       ? (S.filtros.q || S.filtros.categoria || S.filtros.etiqueta || S.filtros.favorito || S.filtros.video || S.filtros.album_id || S.filtros.persona_id
           ? vacio("search", "Sin resultados", "Prueba con otros filtros o limpia la búsqueda.")
@@ -513,6 +554,11 @@ async function renderGaleria(vigente = () => S.vista === "galeria") {
           ? `<div class="row-c"><button class="btn" data-accion="cargar-mas">Cargar más (${num(S.total - S.items.length)} restantes)</button></div>`
           : ""));
   pintaSel();
+  const rng = document.querySelector('[data-rol="tamRange"]');
+  if (rng) {
+    rng.addEventListener("input", () => aplicarTamThumb(Number(rng.value)));
+    rng.addEventListener("change", () => aplicarTamThumb(Number(rng.value), true));
+  }
 }
 
 async function cargarMas() {
@@ -2003,6 +2049,7 @@ async function boot() {
   S.estado = est;
   aplicarTema(est.ajustes.tema);
   aplicarModo(est.ajustes.modo);
+  aplicarTamThumb(est.ajustes.tam_thumb);
   S.carpeta = est.ajustes.ultima_carpeta || "";
   S.etiquetas = est.ajustes.etiquetas || "";
   pintaNav();

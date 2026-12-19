@@ -467,9 +467,11 @@ body.light nav a.on .ic{color:var(--tx)}
 .sec-head a .ic{width:13px;height:13px}
 .sec-head .push{margin-left:auto}
 /* ---- masonry / fotos ---- */
-.masonry{columns:3;column-gap:10px}
+/* column-width (en vez de columns:3): el slider de tamaño fija --thumb-w y el
+   número de columnas se deriva del ancho disponible, sin saltos (dic 2026) */
+.masonry{column-width:var(--thumb-w,220px);column-gap:10px}
 .ph{break-inside:avoid;margin:0 0 10px;position:relative;border-radius:14px;overflow:hidden;cursor:pointer;box-shadow:0 2px 8px rgba(40,30,60,.12);outline:none}
-.ph img{width:100%;display:block;transition:transform .3s}
+.ph img{width:100%;display:block;object-fit:cover;transition:transform .3s}
 .ph:hover img,.ph:focus-visible img{transform:scale(1.035)}
 .ph:focus-visible{box-shadow:0 0 0 2px var(--acc2), 0 2px 8px rgba(40,30,60,.12)}
 .ph .ov{position:absolute;inset:0;opacity:0;transition:opacity .18s;background:linear-gradient(180deg,rgba(20,16,34,0) 42%,rgba(20,16,34,.62))}
@@ -480,6 +482,12 @@ body.light nav a.on .ic{color:var(--tx)}
 .ph .dupb .ic{width:12px;height:12px}
 .ph .tags{position:absolute;left:8px;right:8px;bottom:8px;display:flex;gap:5px;flex-wrap:wrap}
 .ph .tg{background:rgba(255,255,255,.3);border:1px solid rgba(255,255,255,.25);color:#fff;font-size:10px;font-weight:600;padding:3px 8px;border-radius:999px}
+/* slider de tamaño de miniatura (fila propia bajo la barra de filtros) */
+.galeria-tam{display:flex;align-items:center;gap:9px;justify-content:flex-end;margin:0 4px 12px}
+.galeria-tam .gt-ic{display:flex;color:var(--mu)}
+.galeria-tam .gt-ic .ic{width:14px;height:14px}
+.gt-range{width:130px;accent-color:var(--acc1);cursor:pointer}
+.galeria-tam .gt-val{font-size:10.5px;color:var(--mu);min-width:36px;text-align:right;font-variant-numeric:tabular-nums}
 /* ---- panel derecho ---- */
 .col-right{display:flex;flex-direction:column;gap:14px;min-height:0;overflow-y:auto;padding:var(--gut-scroll)}
 .r-head{display:flex;align-items:center;gap:8px;flex:none}
@@ -593,7 +601,7 @@ figure.dup{margin:0;min-width:0}
 .empty span{font-size:12px}
 /* ============ RESPONSIVE ============ */
 @media (max-width:1080px){.app{grid-template-columns:200px minmax(0,1fr)}.col-right{display:none}}
-@media (max-width:820px){.app{grid-template-columns:minmax(0,1fr)}.col-side{display:none}.masonry{columns:2}}
+@media (max-width:820px){.app{grid-template-columns:minmax(0,1fr)}.col-side{display:none}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
 /* ============ FUENTES EMPAQUETADAS (const. #5 — cero red) ============ */
@@ -679,11 +687,14 @@ body{display:flex;flex-direction:column}
 .prog-msg{font-size:11px;color:var(--mu);word-break:break-all}
 
 /* fotos: selección, favoritos, vídeo, placeholders */
-img[data-thumb]{background:var(--glass-soft);min-height:60px}
+img[data-thumb]{background:var(--glass-soft)}
 /* las miniaturas se cargan bajo demanda (IntersectionObserver): mientras
-   tanto, la tarjeta muestra un placeholder de altura completa con shimmer —
-   antes el <img> colapsaba a 0 y los badges «VÍDEO»/flotaban en el vacío */
-.ph img[data-thumb]{width:100%;display:block;min-height:150px;object-fit:cover}
+   tanto, la tarjeta muestra un placeholder con shimmer. La altura la reserva
+   el aspect-ratio inline de figFoto (dic 2026) con las dimensiones reales del
+   catálogo: un min-height fijo recolocaba las columnas al llegar miniaturas
+   más bajas que el mínimo (p. ej. fotos 3:2), y sin reserva alguna el <img>
+   colapsaba a 0 y los badges «VÍDEO» flotaban en el vacío. Ahora el hueco
+   tiene la misma altura antes y después de cargar: el orden no se mueve. */
 .ph img[data-thumb]:not([src]){background-color:var(--glass-soft);background-image:linear-gradient(110deg,transparent 30%,var(--shimmer,rgba(255,255,255,.09)) 48%,transparent 62%);background-size:220% 100%;background-repeat:no-repeat;animation:ph-shimmer 1.5s ease-in-out infinite}
 body.light{--shimmer:rgba(70,50,50,.10)}
 @keyframes ph-shimmer{0%{background-position:130% 0}100%{background-position:-30% 0}}
