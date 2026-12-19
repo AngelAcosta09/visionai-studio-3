@@ -33,6 +33,9 @@ const S = {
   carpeta: "", etiquetas: "",
   tax: null, taxSel: null,      // taxonomía integrada (CLS-1): null = todas activas
   tamThumb: 220,                // ancho de miniatura de la galería (slider, dic 2026)
+  etaAbierta: null,             // etiqueta desplegada en la pestaña Etiquetas (dic 2026)
+  etaLim: 240,                  // archivos que muestra el despliegue (eta-mas amplía)
+  etaIds: null,                 // ids desplegados en la pestaña Etiquetas (visor los recorre)
 };
 
 /* ---- utilidades -----------------------------------------------------------
@@ -607,24 +610,52 @@ async function renderAlbumes() {
       : vacio("folder", "Sin álbumes", "Crea uno y añade fotos desde la galería (selección → Álbum)."));
 }
 
-/* ============================ VISTA: ETIQUETAS ============================== */
+/* ============================ VISTA: ETIQUETAS ==============================
+   Rediseño (acuerdo dic 2026): acciones en columna bajo el texto (sin
+   solaparse con el título ni entre sí) y despliegue de los archivos de cada
+   etiqueta EN ESTA PESTAÑA — ya no navega a la galería. El despliegue
+   reutiliza el pipeline de miniaturas de la galería (figFoto + carga
+   perezosa); shimmer y fondo animado intactos. */
 async function renderEtiquetas() {
   const tags = await safe("etiquetas_lista") || [];
   const max = Math.max(1, ...tags.map(t => t.n));
+  // Si la etiqueta desplegada desapareció (borrada/renombrada), contrae.
+  let abierta = S.etaAbierta;
+  if (abierta && !tags.some(t => t.nombre === abierta)) { abierta = S.etaAbierta = null; }
+  let expItems = [], expTotal = 0, expError = false;
+  S.etaIds = null;   // ids del despliegue: contexto de navegación del visor
+  if (abierta) {
+    const r = await safe("listar", {etiqueta: abierta, limite: S.etaLim, offset: 0});
+    if (r) { expItems = r.items; expTotal = r.total; S.etaIds = expItems.map(x => x.id); }
+    else expError = true;
+  }
   $("#v-etiquetas").innerHTML =
     `<div class="greet"><div class="gtext"><h1>Etiquetas</h1>` +
-    `<p>Automáticas (IA) y manuales (tuyas). Las manuales sobreviven a los rescan.</p>` +
-    `<div class="row-der">` +
+    `<p>Automáticas (IA) y manuales (tuyas). Las manuales sobreviven a los rescan. Pulsa una etiqueta para desplegar sus archivos aquí mismo.</p></div></div>` +
+    // Acciones en columna bajo el texto (acuerdo dic 2026): sin solapes.
+    `<div class="eta-acc">` +
     `<button class="btn" data-accion="ia-etiquetar" title="La IA revisa la biblioteca en segundo plano (fotos y vídeos) y propone etiquetas sugerentes para revisar; no sobrescribe las tuyas">${ic("sparkles")} Etiquetar con IA</button>` +
-    `<button class="btn pri" data-accion="etiqueta-nueva">${ic("plus")} Nueva etiqueta</button></div></div>` +
+    `<button class="btn pri" data-accion="etiqueta-nueva">${ic("plus")} Nueva etiqueta</button></div>` +
     (tags.length
-      ? `<div class="panel glass tags-panel">${tags.map(t =>
-          `<div class="tag-row" data-accion="fil-etiqueta" data-v="${esc(t.nombre)}" role="button" tabindex="0">` +
+      ? `<div class="panel glass tags-panel">` + tags.map(t =>
+          `<div class="tag-row ${abierta === t.nombre ? "on" : ""}" data-accion="fil-etiqueta" data-v="${esc(t.nombre)}" role="button" tabindex="0" aria-pressed="${abierta === t.nombre}" title="${esc(t.nombre)} — pulsa para desplegar sus archivos en esta pestaña">` +
           `<span class="nm" title="${esc(t.nombre)}">${esc(t.nombre)}</span>` +
           `<span class="badge-tipo ${t.tipo === "auto" ? "auto" : ""}">${t.tipo === "auto" ? "IA" : "tuya"}</span>` +
           `<span class="bar"><i style="width:${Math.round(100 * t.n / max)}%"></i></span>` +
-          `<span class="ct">${t.n}</span></div>`).join("")}</div>`
-      : vacio("tag", "Sin etiquetas", "Indexa con etiquetas de IA o añade las tuyas desde la galería."));
+          `<span class="ct">${t.n}</span></div>`).join("") + `</div>`
+      : vacio("tag", "Sin etiquetas", "Indexa con etiquetas de IA o añade las tuyas desde la galería.")) +
+    (abierta
+      ? `<div class="sec-head eta-exp"><h2>«${esc(abierta)}»</h2>` +
+        `<span class="mu">${expError ? "No se pudieron listar los archivos." : `${num(expTotal)} archivo${expTotal === 1 ? "" : "s"}${expTotal > expItems.length ? ` · mostrando ${num(expItems.length)}` : ""}`}</span>` +
+        `<button class="chip" data-accion="eta-cerrar" title="Cerrar el despliegue">${ic("x")} Cerrar</button></div>` +
+        (expError ? ""
+          : expItems.length
+            ? `<div class="masonry">${expItems.map(figFoto).join("")}</div>` +
+              (expTotal > expItems.length
+                ? `<div class="row-c"><button class="btn sm" data-accion="eta-mas" title="Cargar los siguientes archivos de esta etiqueta en la pestaña">${ic("eye")} Ver más (${num(expTotal - expItems.length)} restantes)</button></div>`
+                : "")
+            : vacio("image", "Sin archivos con esta etiqueta", "Los archivos que lleven esta etiqueta aparecerán aquí al desplegarla."))
+      : "");
 }
 
 /* ============================ VISTA: PERSONAS =============================== */
@@ -1588,12 +1619,17 @@ async function manejarAccion(btn) {
     case "fil-fav": S.filtros.favorito = !S.filtros.favorito; return renderVista();
     case "fil-video": S.filtros.video = !S.filtros.video; if (S.filtros.video) S.filtros.imagen = false; return renderVista();
     case "fil-imagen": S.filtros.imagen = !S.filtros.imagen; if (S.filtros.imagen) S.filtros.video = false; return renderVista();
-    /* En la galería el recuadro lateral filtra en el sitio (toggle: clic de
-       nuevo sobre la etiqueta activa la quita). Desde otras pestañas conserva
-       la navegación a la galería filtrada (el despliegue en la propia pestaña
-       de Etiquetas llega con el rediseño, fase 4). */
+    /* En la pestaña Etiquetas: despliegue en el sitio (acuerdo dic 2026 —
+       ya no navega a la galería); clic de nuevo contrae. En la galería el
+       recuadro lateral filtra en el sitio (toggle). Desde el resto de
+       pestañas conserva la navegación a la galería filtrada. */
     case "fil-etiqueta": {
       const v = btn.dataset.v;
+      if (S.vista === "etiquetas") {
+        if (S.etaAbierta !== v) S.etaLim = 240;   // etiqueta nueva: empezar de cero
+        S.etaAbierta = S.etaAbierta === v ? null : v;
+        return renderVista();
+      }
       if (S.vista === "galeria") {
         const activa = S.filtros.etiqueta === v;
         S.filtros.etiqueta = activa ? null : v;
@@ -1603,6 +1639,8 @@ async function manejarAccion(btn) {
       S.filtros.etiqueta = v; S.filtros.categoria = null; S.ctxNombre = `Etiqueta: ${v}`;
       return go("galeria", {etiqueta: v, categoria: null}, S.ctxNombre);
     }
+    case "eta-cerrar": S.etaAbierta = null; return renderVista();
+    case "eta-mas": S.etaLim += 240; return renderVista();
     case "fil-limpiar-ctx": S.filtros.etiqueta = null; S.filtros.album_id = null; S.filtros.persona_id = null; S.ctxNombre = null; return go("galeria", S.filtros, null);
     case "modo-sel": S.modoSel = !S.modoSel; $$('.ph').forEach(f => f.classList.toggle("modo-sel", S.modoSel)); btn.classList.toggle("on", S.modoSel); return;
     case "cargar-mas": return cargarMas();
@@ -1907,7 +1945,10 @@ function wireEventos() {
     if (fig && $("#visor").contains(fig)) return;
     if (fig) {
       if (ev.target.closest(".cbx") || S.modoSel) { toggleSel(Number(fig.dataset.id)); return; }
-      await abrirVisor(Number(fig.dataset.id));
+      /* Despliegue de la pestaña Etiquetas: el visor recorre los ids
+         desplegados (S.etaIds), no los obsoletos de la galería (S.items). */
+      const navEta = (fig.closest && fig.closest("#v-etiquetas") && S.etaAbierta) ? S.etaIds : null;
+      await abrirVisor(Number(fig.dataset.id), navEta);
       return;
     }
     /* cerrar scrims al pulsar el fondo */
@@ -1938,6 +1979,14 @@ function wireEventos() {
       if ($("#visor").classList.contains("on")) { cerrarVisor(); return; }
     }
     if (esCtrlK) { ev.preventDefault(); $("#q").focus(); return; }
+    /* Enter/Espacio activan las filas role=button con data-accion (las
+       etiquetas de la pestaña Etiquetas llevan tabindex desde el rediseño
+       dic 2026). Los <button> nativos ya lo gestionan ellos mismos. */
+    if (ev.key === "Enter" || ev.key === " ") {
+      const t = ev.target;
+      const rb = (t && t.closest) ? t.closest('[data-accion][role="button"]') : null;
+      if (rb) { ev.preventDefault(); rb.click(); }
+    }
     /* modal de confirmación abierto: las flechas no navegan el visor ni el
        vídeo de fondo (punto 2) — Escape sigue funcionando para cerrarlo. */
     if ($("#scrim").classList.contains("on") &&
