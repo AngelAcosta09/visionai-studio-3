@@ -409,6 +409,93 @@ class Catalog:
             raise
         return {"n_links": len(cambios), "nombre_destino": nombre_nuevo_destino}
 
+    def person_fusionar_lote(self, destino_id: int, origen_ids) -> dict:
+        """Fusiona varias personas en `destino_id` en una sola transacción y con
+        una sola corrección «person_merge» (un único «Deshacer» las devuelve
+        todas). Mismas garantías que person_fusionar: los estados previos de
+        cada enlace se registran, el destino anónimo hereda el nombre del
+        primer origen con nombre y UNIQUE(file_id, bbox, time_ms) evita choques
+        al reasignar. Los archivos originales nunca se tocan."""
+        destino_id = int(destino_id)
+        origenes = [int(i) for i in (origen_ids or [])]
+        if not origenes:
+            raise ValueError("No hay personas origen que fusionar.")
+        if destino_id in origenes:
+            raise ValueError("La persona destino no puede repetirse en la selección.")
+        p_de = self.con.execute("SELECT id, name FROM persons WHERE id=?", (destino_id,)).fetchone()
+        if p_de is None:
+            raise ValueError("Esa persona ya no existe.")
+        ph = ",".join("?" * len(origenes))
+        p_or = [dict(r) for r in self.con.execute(
+            f"SELECT id, name FROM persons WHERE id IN ({ph}) ORDER BY id", origenes)]
+        if len(p_or) != len(set(origenes)):
+            raise ValueError("Alguna de las personas a fusionar ya no existe.")
+        nombre_destino = p_de["name"]
+        if not nombre_destino:
+            for o in p_or:  # ORDER BY id: el primer origen con nombre gana
+                if o["name"]:
+                    nombre_destino = o["name"]
+                    break
+        self.con.execute("BEGIN")
+        try:
+            # los enlaces se releen DENTRO de la transacción: el estado vigente
+            # en el momento del write es el que se preserva (FAC-8)
+            cambios = [tuple(r) for r in self.con.execute(
+                f"SELECT id, person_id, state FROM face_links WHERE person_id IN ({ph}) ORDER BY id",
+                origenes)]
+            if nombre_destino != p_de["name"]:
+                self.con.execute("UPDATE persons SET name=? WHERE id=?", (nombre_destino, destino_id))
+            for lid, _pid, _st in cambios:
+                self.con.execute("UPDATE face_links SET person_id=? WHERE id=?", (destino_id, lid))
+            for o in p_or:
+                self.con.execute("DELETE FROM persons WHERE id=?", (o["id"],))
+            payload = {
+                "cambios": [{"link_id": lid, "prev_person_id": pid, "prev_state": st}
+                            for lid, pid, st in cambios],
+                "origenes": [{"id": o["id"], "nombre": o["name"]} for o in p_or],
+                "destino_id": destino_id,
+                "destino_nombre_anterior": p_de["name"],
+                "destino_nombre_nuevo": nombre_destino,
+            }
+            self.con.execute(
+                "INSERT INTO corrections(kind, file_id, person_id, payload, created_at) VALUES(?,?,?,?,?)",
+                ("person_merge", None, destino_id, json.dumps(payload), time.time()))
+            self.con.commit()
+        except BaseException:
+            self.con.rollback()
+            raise
+        return {"n_links": len(cambios), "n_origenes": len(p_or), "nombre_destino": nombre_destino}
+
+    def face_reject_personas(self, person_ids) -> list[dict]:
+        """Marca «no pertenece» (FAC-6) todos los enlaces asignados a varias
+        personas en una sola transacción y con una sola corrección
+        «face_reject» (un único «Deshacer» las devuelve). El rechazo persiste
+        anti-rescan y no toca ningún archivo original. Los enlaces ya rechazados
+        quedan con person_id NULL, así que una segunda pasada sobre las mismas
+        personas es inofensiva (devuelve lista vacía)."""
+        ids = sorted({int(i) for i in (person_ids or [])})
+        if not ids:
+            return []
+        ph = ",".join("?" * len(ids))
+        self.con.execute("BEGIN")
+        try:
+            cambios = [tuple(r) for r in self.con.execute(
+                f"SELECT id, person_id, state FROM face_links WHERE person_id IN ({ph}) ORDER BY id", ids)]
+            if cambios:
+                self.con.execute(
+                    f"UPDATE face_links SET person_id=NULL, state='rejected' WHERE person_id IN ({ph})", ids)
+                self.con.execute(
+                    "INSERT INTO corrections(kind, file_id, person_id, payload, created_at) VALUES(?,?,?,?,?)",
+                    ("face_reject", None, None,
+                     json.dumps({"cambios": [{"link_id": l, "prev_person_id": p, "prev_state": s}
+                                             for l, p, s in cambios],
+                                 "person_ids": ids}), time.time()))
+            self.con.commit()
+        except BaseException:
+            self.con.rollback()
+            raise
+        return [{"link_id": l, "prev_person_id": p, "prev_state": s} for l, p, s in cambios]
+
     # --- vínculos faciales (FAC-1..6) ---------------------------------------
     def add_face_link(self, file_id: int, bbox, person_id: int | None = None, state: str = "auto",
                       time_ms: int = -1) -> int:

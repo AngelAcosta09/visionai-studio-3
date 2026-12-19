@@ -1117,9 +1117,15 @@ class Api:
                     else:
                         cat.untag_file(c["file_id"], c["tag_id"])
                 msg = f"Cambio de etiquetas «{payload.get('etiqueta', '')}» deshecho."
-            else:  # person_merge: recrear origen (mismo id) antes de devolverle sus enlaces
-                cat.con.execute("INSERT OR IGNORE INTO persons(id, name, created_at) VALUES(?,?,?)",
-                                (payload.get("origen_id"), payload.get("origen_nombre"), time.time()))
+            else:  # person_merge: recrear los orígenes (mismo id) antes de devolverles sus enlaces
+                origenes = payload.get("origenes")
+                if not origenes:  # corrección anterior al fusionado por lotes: un solo origen
+                    origenes = [{"id": payload.get("origen_id"), "nombre": payload.get("origen_nombre")}]
+                for o in origenes:
+                    if o.get("id") is None:
+                        continue
+                    cat.con.execute("INSERT OR IGNORE INTO persons(id, name, created_at) VALUES(?,?,?)",
+                                    (o["id"], o.get("nombre"), time.time()))
                 cat.con.execute("UPDATE persons SET name=? WHERE id=?",
                                 (payload.get("destino_nombre_anterior"), payload.get("destino_id")))
                 for c in cambios:
@@ -1291,6 +1297,68 @@ class Api:
                                 "destino. Deshacible desde «Deshacer».")}
         return {"ok": True, "n": 0,
                 "mensaje": "Fusión completada (la persona origen no tenía rostros asignados). Deshacible."}
+
+    def personas_fusionar(self, ids, destino_id=None) -> dict:
+        """Fusiona varias personas seleccionadas en una sola identidad (FAC-8 en
+        lote): los rostros de todas las origen pasan a la destino y el resto de
+        tarjetas desaparece. Una sola transacción y una sola corrección
+        «person_merge» → un único «Deshacer» lo revierte todo. No toca archivos
+        originales."""
+        lista = []
+        for i in (ids or []):
+            try:
+                n = int(i)
+            except (TypeError, ValueError):
+                return {"ok": False, "mensaje": "Persona no válida."}
+            if n not in lista:
+                lista.append(n)
+        if len(lista) < 2:
+            return {"ok": False, "mensaje": "Selecciona al menos dos personas para fusionar."}
+        try:
+            destino = int(destino_id) if destino_id is not None else lista[0]
+        except (TypeError, ValueError):
+            return {"ok": False, "mensaje": "Persona no válida."}
+        if destino not in lista:
+            return {"ok": False, "mensaje": "La persona destino debe estar entre las seleccionadas."}
+        origenes = [i for i in lista if i != destino]
+        with self._cat() as cat:
+            try:
+                r = cat.person_fusionar_lote(destino, origenes)
+            except ValueError as exc:
+                return {"ok": False, "mensaje": str(exc)}
+            except Exception as exc:
+                return {"ok": False, "mensaje": f"No se pudo fusionar: {type(exc).__name__}: {exc}"}
+        if r["n_links"]:
+            return {"ok": True, "n": r["n_links"],
+                    "mensaje": (f"Fusión completada: {r['n_links']} rostro(s) de "
+                                f"{r['n_origenes']} personas pasaron a «{r['nombre_destino']}». "
+                                "Deshacible con un solo «Deshacer».")}
+        return {"ok": True, "n": 0,
+                "mensaje": ("Fusión completada (las personas origen no tenían rostros asignados). "
+                            "Deshacible con un solo «Deshacer».")}
+
+    def personas_rechazar(self, ids) -> dict:
+        """Marca «no son personas» los rostros de las personas seleccionadas: sus
+        enlaces quedan «rejected» (persisten anti-rescan; un único «Deshacer»
+        los revierte). Las tarjetas siguen existiendo y no se toca ningún
+        archivo original."""
+        try:
+            pid_ids = sorted({int(i) for i in (ids or [])})
+        except (TypeError, ValueError):
+            return {"ok": False, "mensaje": "Persona no válida."}
+        if not pid_ids:
+            return {"ok": False, "mensaje": "Selecciona primero personas."}
+        with self._cat() as cat:
+            try:
+                cambios = cat.face_reject_personas(pid_ids)
+            except Exception as exc:
+                return {"ok": False, "mensaje": f"No se pudieron marcar: {type(exc).__name__}: {exc}"}
+        if not cambios:
+            return {"ok": True, "n": 0,
+                    "mensaje": "Esas personas no tenían rostros asignados que marcar."}
+        return {"ok": True, "n": len(cambios),
+                "mensaje": (f"{len(cambios)} rostro(s) marcados como «no son personas». "
+                            "Deshacible con un solo «Deshacer».")}
 
     def agrupar_rostros(self) -> dict:
         def fn(reportar, cancelar):

@@ -724,6 +724,15 @@ body.light{--shimmer:rgba(70,50,50,.10)}
 .ph.modo-sel{cursor:cell}
 .ph.sel{outline:2.5px solid var(--acc2);outline-offset:-2.5px}
 .ph.sel .cbx{background:var(--acc2);border-color:var(--acc2);color:#fff}
+
+/* selección múltiple de tarjetas de personas (dic 2026): mismo idioma visual
+   que las fotos de la galería (.ph.sel + .cbx) */
+.card-t:has(.cbx){cursor:pointer}
+.card-t .cbx{position:absolute;top:8px;left:8px;width:24px;height:24px;border-radius:50%;background:rgba(12,10,22,.75);border:1.5px solid rgba(255,255,255,.5);color:transparent;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .15s;z-index:3;cursor:pointer}
+.card-t .cbx .ic{width:13px;height:13px}
+.card-t:hover .cbx,.card-t.sel .cbx{opacity:1}
+.card-t.sel{outline:2.5px solid var(--acc2);outline-offset:-2.5px}
+.card-t.sel .cbx{background:var(--acc2);border-color:var(--acc2);color:#fff}
 .ph .favb{position:absolute;bottom:8px;right:8px;width:24px;height:24px;border-radius:50%;background:rgba(12,10,22,.75);border:1px solid rgba(255,255,255,.3);display:flex;align-items:center;justify-content:center;z-index:2}
 .ph .favb .ic{width:13px;height:13px;fill:#FF7EA8;stroke:#FF7EA8}
 .ph .videob{position:absolute;bottom:8px;right:8px;display:flex;align-items:center;gap:4px;font-size:9px;font-weight:700;letter-spacing:.06em;color:#fff;background:rgba(12,10,22,.8);border:1px solid rgba(255,255,255,.3);border-radius:999px;padding:3px 8px;z-index:2}
@@ -737,7 +746,7 @@ body.light{--shimmer:rgba(70,50,50,.10)}
 /* tarjetas (álbumes, personas) */
 .grid-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px;margin-top:16px}
 .card-t{overflow:hidden;display:flex;flex-direction:column;border-radius:16px}
-.card-t .cover{aspect-ratio:4/3;background:var(--glass-soft);display:flex;align-items:center;justify-content:center;overflow:hidden}
+.card-t .cover{position:relative;aspect-ratio:4/3;background:var(--glass-soft);display:flex;align-items:center;justify-content:center;overflow:hidden}
 .card-t .cover img{width:100%;height:100%;object-fit:cover;display:block}
 .card-t-info{padding:10px 12px 4px}
 .card-t-info b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

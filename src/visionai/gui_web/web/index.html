@@ -152,6 +152,15 @@
       <button class="mini" data-accion="deshacer" title="Deshacer la última corrección"><svg class="ic"><use href="#i-undo"/></svg></button>
       <button class="mini" data-accion="sel-limpiar" title="Descartar selección"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
+
+    <!-- barra de selección de personas (pestaña Personas, dic 2026) -->
+    <div class="selbar glass" id="selbarPers" hidden>
+      <span class="sb-n" id="selNPers">0</span>
+      <button class="mini" data-accion="pers-fusionar-lote" title="Fusionar las tarjetas seleccionadas en una sola identidad"><svg class="ic"><use href="#i-people"/></svg> Misma persona</button>
+      <button class="mini danger" data-accion="pers-rechazar-lote" title="Marcar sus rostros como «no son personas»"><svg class="ic"><use href="#i-x"/></svg> No son personas</button>
+      <button class="mini" data-accion="deshacer" title="Deshacer la última corrección"><svg class="ic"><use href="#i-undo"/></svg></button>
+      <button class="mini" data-accion="pers-sel-limpiar" title="Descartar selección"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
   </div>
 
   <!-- ============ COLUMNA DERECHA (contextual) ============ -->

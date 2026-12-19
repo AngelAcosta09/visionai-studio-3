@@ -19,6 +19,7 @@ const S = {
   ctxNombre: null,            // nombre del filtro contextual (álbum/persona/etiqueta)
   items: [], total: 0,
   sel: new Set(),
+  persSel: new Set(),         // tarjetas de personas marcadas para acciones en lote (dic 2026)
   modoSel: false,
   dups: null,
   facetas: null,
@@ -370,6 +371,7 @@ async function renderVista(v = S.vista, cargando = true) {
   soltarDups();
   galeriaLista = false;
   paginaGaleria = null;
+  pintaSelPers();  // la barra de selección de personas solo vive en su vista
   if (cargando) sec.innerHTML = `<div class="empty"><b>Cargando…</b></div>`;
   const renderers = {inicio: renderInicio, indexar: renderIndexar, galeria: renderGaleria,
     albumes: renderAlbumes, etiquetas: renderEtiquetas, personas: renderPersonas,
@@ -673,19 +675,26 @@ async function renderEtiquetas() {
 /* ============================ VISTA: PERSONAS =============================== */
 async function renderPersonas() {
   const personas = await safe("personas_lista") || [];
-  const tarjetas = personas.map(p =>
-    `<div class="card-t glass">` +
-    `<div class="cover">${p.portada_id ? `<img data-thumb="${p.portada_id}" alt="">` : `<span class="ph-na">${ic("user")}</span>`}</div>` +
+  /* poda la selección a tarjetas que siguen existiendo (tras fusiones/borrados) */
+  const vivos = new Set(personas.map(p => p.id));
+  S.persSel = new Set(Array.from(S.persSel).filter(id => vivos.has(id)));
+  /* selección múltiple (dic 2026): pulsar una tarjeta la marca, mismo patrón
+     que las fotos de la galería; los mini-botones mandan (delegación closest) */
+  const tarjetas = personas.map(p => {
+    const sel = S.persSel.has(p.id) ? " sel" : "";
+    return `<div class="card-t glass${sel}" data-accion="pers-sel" data-id="${p.id}" title="Pulsa para seleccionarla: fusiona varias tarjetas en una identidad o márcalas «no son personas»">` +
+    `<div class="cover"><span class="cbx">${ic("check")}</span>${p.portada_id ? `<img data-thumb="${p.portada_id}" alt="">` : `<span class="ph-na">${ic("user")}</span>`}</div>` +
     `<div class="card-t-info"><b>${esc(p.nombre)}</b><span>${p.n} rostro${p.n === 1 ? "" : "s"}${p.anonyma ? " · sin nombre" : ""}</span></div>` +
     `<div class="card-t-acc">` +
     `<button class="mini" data-accion="persona-fotos" data-id="${p.id}" title="Ver sus fotos">${ic("eye")}</button>` +
     `<button class="mini" data-accion="persona-fusionar" data-id="${p.id}" data-n="${esc(p.nombre)}" title="Fusionar con otra persona (el mismo individuo en varias tarjetas)">${ic("people")}</button>` +
     `<button class="mini" data-accion="persona-renombrar" data-id="${p.id}" data-n="${esc(p.nombre)}" title="Renombrar">${ic("edit")}</button>` +
     `<button class="mini danger" data-accion="persona-borrar" data-id="${p.id}" data-n="${esc(p.nombre)}" title="Eliminar">${ic("trash")}</button>` +
-    `</div></div>`).join("");
+    `</div></div>`;
+  }).join("");
   $("#v-personas").innerHTML =
     `<div class="greet"><div class="gtext"><h1>Personas</h1>` +
-    `<p>Agrupa rostros detectados, asígnales un nombre y corrige con «No pertenece».</p></div>` +
+    `<p>Agrupa rostros detectados, asígnales un nombre y corrige con «No pertenece». Pulsa varias tarjetas para fusionarlas o marcarlas «no son personas».</p></div>` +
     `<div class="row-der">` +
     `<button class="btn" data-accion="agrupar-rostros">${ic("people")} Agrupar rostros detectados</button>` +
     `<button class="btn pri" data-accion="persona-nueva">${ic("plus")} Nueva persona</button></div></div>` +
@@ -693,6 +702,7 @@ async function renderPersonas() {
       ? `<div class="grid-cards">${tarjetas}</div>`
       : vacio("people", "Sin personas todavía",
           "Indexa fotos con rostros y pulsa «Agrupar rostros detectados», o asigna desde la galería."));
+  pintaSelPers();
 }
 
 /* ============================ VISTA: DUPLICADOS ============================= */
@@ -1452,6 +1462,18 @@ function pintaSel() {
   $("#selN").textContent = String(S.sel.size);
 }
 
+/* Selección de tarjetas de personas (dic 2026): barra propia que solo se
+   muestra en la vista Personas; las tarjetas se marcan sin re-renderizar
+   (sin reflows involuntarios, que el usuario no desea) */
+function pintaSelPers() {
+  $$("#v-personas .card-t").forEach(c => c.classList.toggle("sel", S.persSel.has(Number(c.dataset.id))));
+  const bar = $("#selbarPers");
+  if (!bar) return;
+  bar.hidden = !(S.vista === "personas" && S.persSel.size > 0);
+  const n = $("#selNPers");
+  if (n) n.textContent = String(S.persSel.size);
+}
+
 async function accionPapelera(ids) {
   const ok = await dlgConfirm({
     titulo: "Mover a la papelera",
@@ -1760,6 +1782,52 @@ async function manejarAccion(btn) {
       if (r) { toast(r.mensaje); await refrescar(); return renderVista("personas"); }
       return;
     }
+    /* selección múltiple: fusionar las tarjetas marcadas en una sola identidad
+       (el usuario elige cuál se conserva); una transacción y un solo «Deshacer».
+       No toca ningún archivo original. */
+    case "pers-fusionar-lote": {
+      const ids = Array.from(S.persSel);
+      if (ids.length < 2) { toast("Selecciona al menos dos personas para fusionar.", "alert"); return; }
+      const personas = (await safe("personas_lista") || []).filter(p => ids.includes(p.id));
+      const op = await dlgLista({
+        titulo: "Fusionar en una sola persona", buscar: true,
+        texto: `<b>${ids.length} personas</b> seleccionadas. Elige cuál <b>conservará la identidad</b>: ` +
+          `sus rostros se juntan con los de las demás en esa tarjeta y las otras desaparecen. ` +
+          `Un solo «Deshacer» revierte todo. No se toca ningún archivo.`,
+        opciones: personas.map(p => ({label: p.nombre, sub: `${p.n} rostro${p.n === 1 ? "" : "s"}`, pid: p.id})),
+      });
+      if (!op) return;
+      const r = await safe("personas_fusionar", ids, op.pid);
+      if (r) { S.persSel.clear(); toast(r.mensaje); await refrescar(); return renderVista("personas"); }
+      return;
+    }
+    /* selección múltiple: marcar los rostros de las tarjetas elegidas «no son
+       personas» (FAC-6 en lote). Persiste anti-rescan, un solo «Deshacer» y
+       las tarjetas siguen existiendo. */
+    case "pers-rechazar-lote": {
+      const ids = Array.from(S.persSel);
+      if (!ids.length) return;
+      const personas = (await safe("personas_lista") || []).filter(p => ids.includes(p.id));
+      const rostros = personas.reduce((acc, p) => acc + (p.n || 0), 0);
+      const ok = await dlgConfirm({
+        titulo: "Marcar «no son personas»", peligro: true, ok: "Marcar",
+        texto: `Los <b>${rostros} rostro${rostros === 1 ? "" : "s"}</b> de las <b>${ids.length}</b> ` +
+          `personas seleccionadas quedarán marcados como que <b>no son personas</b> (no volverán a ` +
+          `proponerse al re-indexar). Las tarjetas siguen existiendo y <b>no se borra ningún archivo</b>. ` +
+          `Un solo «Deshacer» lo revierte.`,
+      });
+      if (!ok) return;
+      const r = await safe("personas_rechazar", ids);
+      if (r) { S.persSel.clear(); toast(r.mensaje); await refrescar(); return renderVista("personas"); }
+      return;
+    }
+    case "pers-sel": {
+      const pid = Number(btn.dataset.id);
+      if (S.persSel.has(pid)) S.persSel.delete(pid); else S.persSel.add(pid);
+      pintaSelPers();
+      return;
+    }
+    case "pers-sel-limpiar": { S.persSel.clear(); pintaSelPers(); return; }
     case "agrupar-rostros": {
       const r = await safe("agrupar_rostros");
       if (r) { arrancarPoll(); return; }
