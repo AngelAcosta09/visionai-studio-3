@@ -220,6 +220,21 @@ class Classifier:
             return (stacked / stacked.norm().clamp_min(1e-8)).unsqueeze(0)
         return self.embed_images([path], on_progress=on_progress)
 
+    def text_embeddings(self, labels) -> torch.Tensor:
+        """Embeddings L2-normalizados de una lista de prompts de texto.
+
+        Separado de `zero_shot` para poder cachearlo UNA vez por corrida de
+        indexado: con la taxonomía integrada (~140 etiquetas), re-embederlas
+        por archivo son minutos de GPU tirados.
+        """
+        labels = [str(x) for x in labels]
+        if not labels:
+            return torch.zeros((0, 0))
+        tokens = self.tokenizer(labels).to(self.device)
+        with torch.no_grad():
+            txt = self.model.encode_text(tokens)
+        return txt / txt.norm(dim=-1, keepdim=True).clamp_min(1e-8)
+
     def zero_shot(
         self,
         paths,
@@ -227,20 +242,26 @@ class Classifier:
         top_k: int = 3,
         vocabulary: list[str] | None = None,
         on_progress=None,
+        prompts: list[str] | None = None,
+        txt_emb: torch.Tensor | None = None,
     ) -> list[ResultadoImagen]:
         """Cero-shot con etiquetas libres (CLS-1).
 
         `vocabulary`: subconjunto sobre el que rankea el top-k (vocabulario
         configurable de etiquetas automáticas, ETQ-1). Sus elementos deben
         estar en `labels`.
+
+        `prompts`: textos que se embeben (por defecto, `labels`). Permite
+        embeber en inglés (mejor para SigLIP 2) mientras `labels` conserva los
+        nombres mostrados en español. `txt_emb`: embeddings de texto ya
+        calculados (caché del pipeline); si viene, no se re-tokeniza nada.
         """
         labels = list(labels)
+        prompts = list(prompts) if prompts is not None else labels
         img_emb = self.embed_images(paths, on_progress=on_progress)
-        tokens = self.tokenizer(labels).to(self.device)
-        with torch.no_grad():
-            txt = self.model.encode_text(tokens)
-        txt = txt / txt.norm(dim=-1, keepdim=True).clamp_min(1e-8)
-        sims = img_emb @ txt.T  # (N, L)
+        if txt_emb is None:
+            txt_emb = self.text_embeddings(prompts)
+        sims = img_emb @ txt_emb.T  # (N, L)
         pool = [labels.index(v) for v in (vocabulary or labels)]
         sims_pool = sims[:, pool]  # (N, P)
         k = min(top_k, sims_pool.shape[1])

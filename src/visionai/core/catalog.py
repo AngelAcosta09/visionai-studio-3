@@ -11,6 +11,7 @@ Regla del plan: `core/` NO importa `gui/`. Solo stdlib + config + numpy.
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
 import sqlite3
 import time
 from pathlib import Path
@@ -40,10 +41,11 @@ CREATE TABLE IF NOT EXISTS face_links (
     id INTEGER PRIMARY KEY,
     file_id INTEGER NOT NULL REFERENCES files(id),
     bbox TEXT NOT NULL,
+    time_ms INTEGER NOT NULL DEFAULT -1,
     person_id INTEGER REFERENCES persons(id),
     state TEXT NOT NULL DEFAULT 'auto',
     created_at REAL,
-    UNIQUE(file_id, bbox)
+    UNIQUE(file_id, bbox, time_ms)
 );
 CREATE TABLE IF NOT EXISTS corrections (
     id INTEGER PRIMARY KEY,
@@ -93,6 +95,17 @@ CREATE TABLE IF NOT EXISTS analyses (
     face_labels TEXT,
     analyzed_at REAL
 );
+CREATE TABLE IF NOT EXISTS library_analysis_suggestions (
+    file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    label TEXT NOT NULL, score REAL NOT NULL, rank INTEGER NOT NULL,
+    PRIMARY KEY(file_id, label)
+);
+CREATE TABLE IF NOT EXISTS dup_keeps (
+    file_id INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
+    path TEXT NOT NULL,
+    hash TEXT,
+    decided_at REAL NOT NULL
+);
 """
 
 
@@ -101,12 +114,79 @@ class Catalog:
 
     def __init__(self, ruta: str | Path) -> None:
         self.ruta = Path(ruta)
+        self._indexando = False
         self.ruta.parent.mkdir(parents=True, exist_ok=True)
         self.con = sqlite3.connect(str(self.ruta))
         self.con.row_factory = sqlite3.Row
         self.con.execute("PRAGMA foreign_keys = ON")
+        # busy_timeout ANTES que WAL: si otra conexión sostiene el lock, espera
+        # en vez de reventar (indexado concurrente con varios workers).
+        self.con.execute("PRAGMA busy_timeout = 15000")
+        try:
+            # WAL: lecturas y escrituras no se bloquean entre sí (persistente
+            # en el fichero; las conexiones antiguas siguen funcionando).
+            self.con.execute("PRAGMA journal_mode = WAL")
+            # NORMAL es el pragma recomendado con WAL: commits rápidos sin
+            # riesgo real (la durabilidad ante caída del SO la da el WAL).
+            self.con.execute("PRAGMA synchronous = NORMAL")
+        except sqlite3.DatabaseError:
+            pass  # p. ej. fichero en red sin soporte WAL: seguimos en modo actual
         self.con.executescript(_SCHEMA)
+        self._migrar()
         self.con.commit()
+
+    def _migrar(self) -> None:
+        """Migraciones idempotentes de esquema (v3 -> v3.2).
+
+        Añade `files.size` (permite el resume rápido mtime+tamaño sin releer
+        el fichero y el SUM de bytes sin estadísticas por archivo), `files.duration`
+        (duración de vídeos en segundos, para mostrarla en la comparación de
+        duplicados) e índices para los listados paginados de la galería.
+        """
+        cols = {r[1] for r in self.con.execute("PRAGMA table_info(files)")}
+        if "size" not in cols:
+            self.con.execute("ALTER TABLE files ADD COLUMN size INTEGER")
+            self.con.commit()
+        if "duration" not in cols:
+            self.con.execute("ALTER TABLE files ADD COLUMN duration REAL")
+            self.con.commit()
+        cols_fl = {r[1] for r in self.con.execute("PRAGMA table_info(face_links)")}
+        if "time_ms" not in cols_fl:
+            # FAC-7: los rostros también viven en vídeos — la posición temporal
+            # del fotograma (ms) pasa a formar parte de la unicidad (el mismo
+            # rostro en distintos fotogramas ya no colisiona). Reconstrucción
+            # transaccional que conserva los ids (los embeddings «face:<id>» y
+            # las correcciones los referencian). time_ms = -1 marca las
+            # detecciones de foto: comportamiento idéntico al anterior.
+            self.con.execute("BEGIN")
+            try:
+                self.con.execute("""CREATE TABLE face_links_v32 (
+                    id INTEGER PRIMARY KEY,
+                    file_id INTEGER NOT NULL REFERENCES files(id),
+                    bbox TEXT NOT NULL,
+                    time_ms INTEGER NOT NULL DEFAULT -1,
+                    person_id INTEGER REFERENCES persons(id),
+                    state TEXT NOT NULL DEFAULT 'auto',
+                    created_at REAL,
+                    UNIQUE(file_id, bbox, time_ms))""")
+                self.con.execute(
+                    "INSERT INTO face_links_v32(id, file_id, bbox, time_ms, person_id, state, created_at) "
+                    "SELECT id, file_id, bbox, -1, person_id, state, created_at FROM face_links")
+                self.con.execute("DROP TABLE face_links")
+                self.con.execute("ALTER TABLE face_links_v32 RENAME TO face_links")
+                self.con.commit()
+            except BaseException:
+                self.con.rollback()
+                raise
+        for ddl in (
+            "CREATE INDEX IF NOT EXISTS idx_files_trash_mtime ON files(in_trash, mtime)",
+            "CREATE INDEX IF NOT EXISTS idx_files_trash_added ON files(in_trash, added_at)",
+            "CREATE INDEX IF NOT EXISTS idx_files_trash_size ON files(in_trash, size)",
+        ):
+            try:
+                self.con.execute(ddl)
+            except sqlite3.OperationalError:
+                pass  # otra conexión concurrente ya creó el índice
 
     # --- ciclo de vida -------------------------------------------------------
     def close(self) -> None:
@@ -118,23 +198,46 @@ class Catalog:
     def __exit__(self, *exc) -> None:
         self.close()
 
+    @contextmanager
+    def transaccion_indexado(self):
+        """Una transacción breve para un lote ya analizado; rollback atómico."""
+        if self._indexando or self.con.in_transaction:
+            raise RuntimeError("la conexión ya tiene una transacción activa")
+        self._indexando = True
+        try:
+            self.con.execute("BEGIN")
+            yield
+            self.con.commit()
+        except BaseException:
+            self.con.rollback()
+            raise
+        finally:
+            self._indexando = False
+
+    def _commit_indexado(self):
+        if not self._indexando:
+            self.con.commit()
+
     # --- archivos ------------------------------------------------------------
     def add_file(self, ruta: str | Path, *, is_video: bool = False, width: int | None = None,
-                 height: int | None = None, mtime: float | None = None, hash: str | None = None) -> int:
+                 height: int | None = None, mtime: float | None = None, hash: str | None = None,
+                 size: int | None = None, duration: float | None = None) -> int:
         """Inserta o actualiza (por ruta) un archivo; devuelve su id."""
         ruta = str(Path(ruta))
         row = self.con.execute("SELECT id FROM files WHERE path = ?", (ruta,)).fetchone()
         if row:
             fid = row["id"]
             self.con.execute(
-                "UPDATE files SET is_video=?, width=?, height=?, mtime=?, hash=COALESCE(?, hash) WHERE id=?",
-                (int(is_video), width, height, mtime, hash, fid))
-            self.con.commit()
+                "UPDATE files SET is_video=?, width=?, height=?, mtime=?, size=COALESCE(?, size), "
+                "hash=COALESCE(?, hash), duration=COALESCE(?, duration) WHERE id=?",
+                (int(is_video), width, height, mtime, size, hash, duration, fid))
+            self._commit_indexado()
             return fid
         cur = self.con.execute(
-            "INSERT INTO files(path, hash, width, height, mtime, added_at, is_video) VALUES(?,?,?,?,?,?,?)",
-            (ruta, hash, width, height, mtime, time.time(), int(is_video)))
-        self.con.commit()
+            "INSERT INTO files(path, hash, width, height, mtime, size, duration, added_at, is_video) "
+            "VALUES(?,?,?,?,?,?,?,?,?)",
+            (ruta, hash, width, height, mtime, size, duration, time.time(), int(is_video)))
+        self._commit_indexado()
         return int(cur.lastrowid)
 
     def get_file(self, file_id: int):
@@ -169,14 +272,66 @@ class Catalog:
 
     def purge_trashed(self) -> list[int]:
         """Vaciado definitivo (borra filas y sus vínculos). La confirmación
-        explícita la exige la capa GUI/CLI (DEC-5); aquí es la operación baja."""
+        explícita la exige la capa GUI/CLI (DEC-5); aquí es la operación baja.
+
+        dup_keeps: el vaciado retira TAMBIÉN las excepciones «conservar» de los
+        ids purgados (borrado explícito + ON DELETE CASCADE del esquema). Es
+        intencional y está cubierto por tests: purgado el archivo, la decisión
+        sobre él no tiene objeto. Si algún día se quisiera conservar el
+        HISTORIAL de decisiones más allá del vaciado, hay que separarlo aquí
+        (p. ej. archivando dup_keeps en una tabla de histórico) — no borrarlo
+        «por accidente» desde otro código. La papelera NO toca dup_keeps: un
+        archivo en papelera sigue conservable/listable (in_trash=1) hasta que
+        se purge."""
         ids = [r["id"] for r in self.list_trash()]
         for fid in ids:
-            for tabla in ("face_links", "file_tags", "album_files", "embeddings", "corrections", "analyses"):
+            for tabla in ("face_links", "file_tags", "album_files", "embeddings",
+                          "corrections", "analyses", "dup_keeps"):
                 self.con.execute(f"DELETE FROM {tabla} WHERE file_id = ?", (fid,))
             self.con.execute("DELETE FROM files WHERE id = ?", (fid,))
         self.con.commit()
         return ids
+
+    # --- duplicados: decisiones «conservar» (excepciones persistentes) -------
+    def dup_conservar(self, file_id: int, path: str = "", hash_: str | None = None) -> None:
+        """Marca un archivo como «conservar» (no duplicado). La decisión persiste
+        en el catálogo: futuros análisis/re-escaneos de duplicados lo excluyen
+        hasta que el usuario lo reevalúe (dup_reevaluar)."""
+        self.con.execute(
+            "INSERT OR REPLACE INTO dup_keeps(file_id, path, hash, decided_at) VALUES(?,?,?,?)",
+            (int(file_id), str(path), hash_, time.time()))
+        self.con.commit()
+
+    def dup_reevaluar(self, file_ids) -> int:
+        """Retira las excepciones «conservar» de los ids dados; devuelve cuántas."""
+        ids = [int(i) for i in file_ids]
+        if not ids:
+            return 0
+        ph = ",".join("?" * len(ids))
+        cur = self.con.execute(f"DELETE FROM dup_keeps WHERE file_id IN ({ph})", ids)
+        self.con.commit()
+        return cur.rowcount
+
+    def dup_keep_ids(self) -> set:
+        """{file_id} marcados «conservar» (se excluyen del análisis de duplicados)."""
+        return {int(r["file_id"]) for r in self.con.execute("SELECT file_id FROM dup_keeps")}
+
+    def dup_keep_hashes(self) -> set:
+        """{hash} no vacíos de las excepciones «conservar» — respaldo de la
+        exclusión por file_id: un re-indexado que reasigne ids (fila recreada)
+        conserva el hash sha256 del contenido, que sigue identificando el
+        mismo archivo. TRIM descarta también los hashes de espacios vacíos."""
+        return {str(r[0]) for r in self.con.execute(
+            "SELECT hash FROM dup_keeps "
+            "WHERE hash IS NOT NULL AND TRIM(hash) != ''")}
+
+    def dup_keeps_lista(self):
+        """Excepciones conservadas con datos actuales del catálogo (LEFT JOIN:
+        sobreviven a un vaciado del archivo)."""
+        return self.con.execute(
+            "SELECT k.file_id, k.path, k.hash, k.decided_at, f.in_trash "
+            "FROM dup_keeps k LEFT JOIN files f ON f.id = k.file_id "
+            "ORDER BY k.decided_at DESC").fetchall()
 
     # --- personas (FAC-2/3) --------------------------------------------------
     def create_person(self, name: str | None = None) -> int:
@@ -199,16 +354,64 @@ class Catalog:
         self.con.execute("DELETE FROM persons WHERE id = ?", (person_id,))
         self.con.commit()
 
+    def person_fusionar(self, origen_id: int, destino_id: int) -> dict:
+        """Fusiona `origen` en `destino` (FAC-8): todos sus enlaces faciales
+        pasan a destino y la persona origen desaparece. Transaccional y
+        deshacible: registra la corrección «person_merge» con los estados
+        previos de cada enlace y los nombres anteriores. Si destino es
+        anónimo y origen tenía nombre, destino lo hereda.
+
+        UNIQUE(file_id, bbox, time_ms) garantiza que dos personas no puedan
+        poseer el mismo enlace: la reasignación nunca choca con constraints.
+        """
+        origen_id, destino_id = int(origen_id), int(destino_id)
+        if origen_id == destino_id:
+            raise ValueError("Una persona no puede fusionarse consigo misma.")
+        p_or = self.con.execute("SELECT id, name FROM persons WHERE id=?", (origen_id,)).fetchone()
+        p_de = self.con.execute("SELECT id, name FROM persons WHERE id=?", (destino_id,)).fetchone()
+        if p_or is None or p_de is None:
+            raise ValueError("Esa persona ya no existe.")
+        cambios = [tuple(r) for r in self.con.execute(
+            "SELECT id, person_id, state FROM face_links WHERE person_id=? ORDER BY id", (origen_id,))]
+        nombre_nuevo_destino = p_de["name"]
+        if not nombre_nuevo_destino and p_or["name"]:
+            nombre_nuevo_destino = p_or["name"]
+        self.con.execute("BEGIN")
+        try:
+            if nombre_nuevo_destino != p_de["name"]:
+                self.con.execute("UPDATE persons SET name=? WHERE id=?", (nombre_nuevo_destino, destino_id))
+            for lid, _pid, _st in cambios:
+                self.con.execute("UPDATE face_links SET person_id=? WHERE id=?", (destino_id, lid))
+            self.con.execute("DELETE FROM persons WHERE id=?", (origen_id,))
+            payload = {
+                "cambios": [{"link_id": lid, "prev_person_id": pid, "prev_state": st}
+                            for lid, pid, st in cambios],
+                "origen_id": origen_id, "origen_nombre": p_or["name"],
+                "destino_id": destino_id,
+                "destino_nombre_anterior": p_de["name"],
+                "destino_nombre_nuevo": nombre_nuevo_destino,
+            }
+            self.con.execute(
+                "INSERT INTO corrections(kind, file_id, person_id, payload, created_at) VALUES(?,?,?,?,?)",
+                ("person_merge", None, destino_id, json.dumps(payload), time.time()))
+            self.con.commit()
+        except BaseException:
+            self.con.rollback()
+            raise
+        return {"n_links": len(cambios), "nombre_destino": nombre_nuevo_destino}
+
     # --- vínculos faciales (FAC-1..6) ---------------------------------------
-    def add_face_link(self, file_id: int, bbox, person_id: int | None = None, state: str = "auto") -> int:
+    def add_face_link(self, file_id: int, bbox, person_id: int | None = None, state: str = "auto",
+                      time_ms: int = -1) -> int:
         bbox_json = json.dumps([int(v) for v in bbox])
         cur = self.con.execute(
-            "INSERT OR IGNORE INTO face_links(file_id, bbox, person_id, state, created_at) VALUES(?,?,?,?,?)",
-            (file_id, bbox_json, person_id, state, time.time()))
+            "INSERT OR IGNORE INTO face_links(file_id, bbox, time_ms, person_id, state, created_at) VALUES(?,?,?,?,?,?)",
+            (file_id, bbox_json, int(time_ms), person_id, state, time.time()))
         self.con.commit()
         if cur.rowcount:
             return int(cur.lastrowid)
-        row = self.con.execute("SELECT id FROM face_links WHERE file_id = ? AND bbox = ?", (file_id, bbox_json)).fetchone()
+        row = self.con.execute("SELECT id FROM face_links WHERE file_id = ? AND bbox = ? AND time_ms = ?",
+                               (file_id, bbox_json, int(time_ms))).fetchone()
         return int(row["id"]) if row else -1
 
     def links_for_file(self, file_id: int):
@@ -247,7 +450,7 @@ class Catalog:
 
     # --- etiquetas (ETQ) -----------------------------------------------------
     def get_or_create_tag(self, name: str, kind: str = "manual") -> int:
-        row = self.con.execute("SELECT id FROM tags WHERE name = ?", (name,)).fetchone()
+        row = self.con.execute("SELECT id FROM tags WHERE name = ? AND kind = ?", (name, kind)).fetchone()
         if row:
             return int(row["id"])
         cur = self.con.execute("INSERT INTO tags(name, kind) VALUES(?, ?)", (name, kind))
@@ -313,7 +516,34 @@ class Catalog:
     def store_embedding(self, file_id: int, kind: str, vec) -> None:
         blob = np.asarray(vec, dtype=np.float32).tobytes()
         self.con.execute("INSERT OR REPLACE INTO embeddings(file_id, kind, blob) VALUES(?,?,?)", (file_id, kind, blob))
+        self._commit_indexado()
+
+    def store_embedding_blob(self, file_id: int, kind: str, blob: bytes) -> None:
+        """Guarda un blob serializado tal cual (p. ej. phash empaquetado a 8 bytes)."""
+        self.con.execute("INSERT OR REPLACE INTO embeddings(file_id, kind, blob) VALUES(?,?,?)",
+                         (file_id, kind, bytes(blob)))
         self.con.commit()
+
+    def store_embeddings_lote(self, filas) -> None:
+        """phash/vec en lote como una sola transacción: [(file_id, kind, blob), …]."""
+        self.con.executemany("INSERT OR REPLACE INTO embeddings(file_id, kind, blob) VALUES(?,?,?)",
+                             [(int(fid), str(kind), bytes(blob)) for fid, kind, blob in filas])
+        self.con.commit()
+
+    def embedding_lote(self, ids, kind: str) -> dict:
+        """{file_id: np.ndarray} para varios archivos en consultas troceadas
+        (evita el límite de variables de SQLite y las N consultas por archivo)."""
+        out: dict = {}
+        ids = [int(i) for i in ids]
+        for i in range(0, len(ids), 4000):
+            trozo = ids[i:i + 4000]
+            ph = ",".join("?" * len(trozo))
+            for r in self.con.execute(
+                    f"SELECT file_id, blob FROM embeddings WHERE kind = ? AND file_id IN ({ph})",
+                    [kind, *trozo]):
+                if r["blob"]:
+                    out[int(r["file_id"])] = np.frombuffer(r["blob"], dtype=np.float32)
+        return out
 
     def get_embedding(self, file_id: int, kind: str):
         row = self.con.execute("SELECT blob FROM embeddings WHERE file_id = ? AND kind = ?", (file_id, kind)).fetchone()
@@ -330,7 +560,7 @@ class Catalog:
                VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
             (file_id, hash, category, json.dumps(top3), json.dumps(auto_tags), decision,
              json.dumps(reasons), json.dumps(quality), n_faces, json.dumps(face_labels), time.time()))
-        self.con.commit()
+        self._commit_indexado()
 
     def get_analysis(self, file_id: int):
         return self.con.execute("SELECT * FROM analyses WHERE file_id = ?", (file_id,)).fetchone()

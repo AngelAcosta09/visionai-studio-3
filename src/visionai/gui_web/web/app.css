@@ -20,6 +20,11 @@ body{
   --sh-card:0 6px 16px rgba(0,0,0,.28);
   --sh-acc:0 4px 12px rgba(150,120,210,.35);
   --cap-hov:rgba(255,255,255,.08);
+  /* Gutters de ventana y de columnas scroll: dimensionados para que NINGUNA
+     sombra, halo o esquina redondeada de las tarjetas .glass se corte en
+     línea recta contra los contenedores overflow:auto/hidden (fix de clipping
+     global, dic 2026). Cada tema los redefine según el alcance de su sombra. */
+  --pad-app:20px; --gut-scroll:16px;
   background:var(--page); color:var(--tx);
   font-family:'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,sans-serif;
   min-height:100vh; -webkit-font-smoothing:antialiased;
@@ -68,6 +73,7 @@ body[data-th=vaporwave]{
   --sh-card:0 0 0 rgba(0,0,0,0);
   --sh-acc:0 0 18px rgba(255,113,206,.45);
   --cap-hov:rgba(255,113,206,.14);
+  --gut-scroll:12px; /* sombra dura de 3px + halos de hover: sin más alcance */
 }
 body[data-th=vaporwave]{font-family:'JetBrains Mono',ui-monospace,'Cascadia Mono','Courier New',monospace}
 body[data-th=vaporwave] .logo,body[data-th=vaporwave] .greet h1,body[data-th=vaporwave] .sec-head h2,body[data-th=vaporwave] .card h3{font-family:'Space Grotesk','Segoe UI',system-ui,sans-serif}
@@ -149,7 +155,12 @@ body[data-th=neu]{
   --mesh:none;
   --glass:#e0e5ec; --glass-strong:#e0e5ec; --glass-soft:#e0e5ec;
   --bd:rgba(224,229,236,0); --bd-soft:rgba(184,188,194,.22); --inset:rgba(255,255,255,.90);
-  --tx:#414652; --mu:#6F7581; --ic:#565C69; --ph:#9AA0AC;
+  /* contraste medido (auditoría dic 2026): --mu 3.66:1 y --ph 2.07:1 sobre
+     #e0e5ec no cumplían ni AA texto (4.5:1) ni componentes (3:1). Los nuevos
+     valores dan 4.70:1 (--mu, texto secundario/placeholder de la .tbar) y
+     3.04:1 (--ph, placeholders/iconos desactivados). hneu claro ya pasaba
+     (5.55/4.26) y no se toca. */
+  --tx:#414652; --mu:#5E6470; --ic:#565C69; --ph:#7C8290;
   --acc1:#5546E0; --acc2:#4436C8; --link:#5546E0; --acc-ink:#FFFFFF;
   --pill1:#e0e5ec; --pill2:#e0e5ec;
   --warmc:#e0e5ec; --track:#d3d8e0;
@@ -159,12 +170,17 @@ body[data-th=neu]{
   --sh-card:8px 8px 16px #b8bcc2,-8px -8px 16px #ffffff;
   --sh-acc:4px 4px 10px #b8bcc2,-4px -4px 10px #ffffff;
   --cap-hov:rgba(184,188,194,.28);
+  /* doble luz neu: 8px de offset + 16px de blur = 24px de alcance en toda dirección */
+  --pad-app:26px; --gut-scroll:24px;
 }
 body[data-th=neu] .app{background:#e0e5ec}
 body[data-th=neu] .app::before{display:none}
 body[data-th=neu] .glass{background:#e0e5ec;border:none;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:8px 8px 16px #b8bcc2,-8px -8px 16px #ffffff;border-radius:24px;transition:box-shadow .3s ease-in-out}
 body[data-th=neu] .win{border:none;border-radius:20px}
-body[data-th=neu] .tbar{background:#e0e5ec;border-bottom:none}
+/* .tbar se pinta con los tokens del tema (--glass-soft/--bd-soft/--mu/--tx/
+   --ic/--cap-hov): la regla base de .tbar ya se adapta a LOS OCHO temas/modos;
+   los overrides solo ajustan estructura (bordes/sombras), nunca colores fijos. */
+body[data-th=neu] .tbar{border-bottom:none}
 body[data-th=neu] .search{background:#e0e5ec;border:none;box-shadow:inset 4px 4px 8px #b8bcc2,inset -4px -4px 8px #ffffff;border-radius:999px}
 body[data-th=neu] .act{background:#e0e5ec;border:none;border-radius:16px;box-shadow:8px 8px 16px #b8bcc2,-8px -8px 16px #ffffff;transition:box-shadow .3s ease-in-out,transform .3s}
 body[data-th=neu] .act:hover{transform:none;box-shadow:4px 4px 8px #b8bcc2,-4px -4px 8px #ffffff}
@@ -209,19 +225,22 @@ body[data-th=neu]:not(.light){
   --sh-card:8px 8px 16px #15171B,-8px -8px 16px #424957;
   --sh-acc:4px 4px 10px #15171B,-4px -4px 10px #424957;
   --cap-hov:rgba(21,23,27,.60);
+  --pad-app:26px; --gut-scroll:24px;
 }
 body[data-th=neu]:not(.light) .app{background:#26292F}
 body[data-th=neu]:not(.light) .glass{background:#26292F;box-shadow:8px 8px 16px #15171B,-8px -8px 16px #424957}
-body[data-th=neu]:not(.light) .tbar{background:#26292F}
+/* (neu oscuro: el background ya lo da --glass-soft = #26292F del bloque de tokens) */
 body[data-th=neu]:not(.light) .search{background:#26292F;box-shadow:inset 4px 4px 8px #15171B,inset -4px -4px 8px #424957}
 body[data-th=neu]:not(.light) .act{background:#26292F;box-shadow:8px 8px 16px #15171B,-8px -8px 16px #424957}
 body[data-th=neu]:not(.light) .act:hover{box-shadow:4px 4px 8px #15171B,-4px -4px 8px #424957}
 body[data-th=neu]:not(.light) .act:active{box-shadow:inset 4px 4px 8px #15171B,inset -4px -4px 8px #424957}
 body[data-th=neu]:not(.light) .act.warm{border-left:4px solid #9D8CFF}
 body[data-th=neu]:not(.light) nav a.on{background:#26292F;box-shadow:inset 3px 3px 6px #15171B,inset -3px -3px 6px #424957;color:#9D8CFF}
-body[data-th=neu]:not(.light) .chip,body[data-th=neu]:not(.light) .mini,body[data-th=neu]:not(.light) .btn,body[data-th=neu]:not(.light) .pill,body[data-th=neu]:not(.light) .icon-btn{background:#26292F;box-shadow:4px 4px 8px #15171B,-4px -4px 8px #424957}
+body[data-th=neu]:not(.light) .chip,body[data-th=neu]:not(.light) .mini,body[data-th=neu]:not(.light) .btn,body[data-th=neu]:not(.light) .pill,body[data-th=neu]:not(.light) .icon-btn{background:#2E323A;color:#E9EBF1;box-shadow:4px 4px 9px #101318,-4px -4px 9px #4A5160}
+body[data-th=neu]:not(.light) .chip:hover,body[data-th=neu]:not(.light) .mini:hover,body[data-th=neu]:not(.light) .btn:hover,body[data-th=neu]:not(.light) .pill:hover,body[data-th=neu]:not(.light) .icon-btn:hover{background:#353A43}
+body[data-th=neu]:not(.light) .icon-btn .ic{color:#D6DAE3}
 body[data-th=neu]:not(.light) .chip.on,body[data-th=neu]:not(.light) .mini.on,body[data-th=neu]:not(.light) .tabs button.on{background:#26292F;color:#9D8CFF;box-shadow:inset 3px 3px 6px #15171B,inset -3px -3px 6px #424957}
-body[data-th=neu]:not(.light) .btn.danger{background:#26292F;color:#FF6B6B;box-shadow:4px 4px 8px #15171B,-4px -4px 8px #424957}
+body[data-th=neu]:not(.light) .btn.danger{background:#2E323A;color:#FF6B6B;box-shadow:4px 4px 9px #101318,-4px -4px 9px #4A5160}
 body[data-th=neu]:not(.light) .mini.danger:hover{background:#26292F;color:#FF6B6B}
 body[data-th=neu]:not(.light) .bar{background:#26292F;box-shadow:inset 2px 2px 5px #15171B,inset -2px -2px 5px #424957}
 body[data-th=neu]:not(.light) .bar i{background:rgba(157,140,255,.85)}
@@ -264,6 +283,9 @@ body[data-th=hneu]{
   --sh-card:10px 10px 22px #050000,-10px -10px 22px #3A0808;
   --sh-acc:5px 5px 12px #050000,-5px -5px 12px #320707;
   --cap-hov:rgba(255,80,80,.08);
+  /* doble luz hneu: 10px + 22px = 32px de alcance; 26px cubre el cuerpo de la
+     sombra (la cola final del blur es casi transparente) */
+  --pad-app:26px; --gut-scroll:26px;
 }
 body[data-th=hneu]{font-family:'JetBrains Mono',ui-monospace,'Cascadia Mono','Courier New',monospace}
 body[data-th=hneu] .logo,body[data-th=hneu] .greet h1,body[data-th=hneu] .sec-head h2{font-family:'Pirata One','UnifrakturMaguntia',Georgia,serif;font-weight:400}
@@ -274,7 +296,7 @@ body[data-th=hneu] .logo{font-size:22px;letter-spacing:.04em}
 body[data-th=hneu] .card h3{text-transform:uppercase;letter-spacing:.16em;font-size:10px}
 body[data-th=hneu] .glass{background:#1A0000;border:none;backdrop-filter:none;-webkit-backdrop-filter:none;border-radius:16px;box-shadow:10px 10px 22px #050000,-10px -10px 22px #3A0808;transition:box-shadow .2s ease-out,transform .2s ease-out}
 body[data-th=hneu] .win{border:none;border-radius:20px}
-body[data-th=hneu] .tbar{background:#1A0000;border-bottom:none;box-shadow:0 6px 14px -6px #000}
+body[data-th=hneu] .tbar{border-bottom:none;box-shadow:0 6px 14px -6px #000}
 body[data-th=hneu] .search{background:#1A0000;border:none;border-radius:999px;box-shadow:inset 5px 5px 11px #050000,inset -5px -5px 11px #3A0808}
 body[data-th=hneu] .search:focus-within{box-shadow:inset 5px 5px 11px #050000,inset -5px -5px 11px #3A0808,0 0 0 2px #FF5050}
 body[data-th=hneu] .act{background:#1A0000;border:none;border-radius:16px;box-shadow:10px 10px 22px #050000,-10px -10px 22px #3A0808}
@@ -283,9 +305,11 @@ body[data-th=hneu] .act:active{transform:none;box-shadow:inset 6px 6px 13px #050
 body[data-th=hneu] .act.warm{border-left:4px solid #8B0000}
 body[data-th=hneu] nav a{border:none;border-radius:999px}
 body[data-th=hneu] nav a.on{background:#1A0000;border:none;box-shadow:inset 4px 4px 9px #050000,inset -4px -4px 9px #3A0808;color:#FF5050;text-shadow:0 0 10px rgba(255,0,0,.40)}
-body[data-th=hneu] .chip,body[data-th=hneu] .mini,body[data-th=hneu] .btn,body[data-th=hneu] .pill,body[data-th=hneu] .icon-btn{border:none;border-radius:999px;background:#1A0000;box-shadow:5px 5px 12px #050000,-5px -5px 12px #320707}
+body[data-th=hneu] .chip,body[data-th=hneu] .mini,body[data-th=hneu] .btn,body[data-th=hneu] .pill,body[data-th=hneu] .icon-btn{border:none;border-radius:999px;background:#240505;color:#F2E4E4;box-shadow:5px 5px 12px #0A0000,-5px -5px 12px #3E0B0B}
+body[data-th=hneu] .chip:hover,body[data-th=hneu] .mini:hover,body[data-th=hneu] .btn:hover,body[data-th=hneu] .pill:hover,body[data-th=hneu] .icon-btn:hover{background:#2C0707;box-shadow:5px 5px 12px #0A0000,-5px -5px 12px #4A0D0D}
+body[data-th=hneu] .icon-btn .ic{color:#E8C9C9}
 body[data-th=hneu] .chip.on,body[data-th=hneu] .mini.on,body[data-th=hneu] .tabs button.on{background:#1A0000;color:#FF5050;box-shadow:inset 4px 4px 9px #050000,inset -4px -4px 9px #3A0808;text-shadow:0 0 8px rgba(255,0,0,.35)}
-body[data-th=hneu] .btn.danger{background:#1A0000;color:#FF5050;box-shadow:5px 5px 12px #050000,-5px -5px 12px #320707,0 0 12px rgba(255,80,80,.15)}
+body[data-th=hneu] .btn.danger{background:#2A0505;color:#FF5050;box-shadow:5px 5px 12px #050000,-5px -5px 12px #320707,inset 0 0 0 1.5px rgba(255,80,80,.28)}
 body[data-th=hneu] .mini.danger:hover{background:#1A0000;color:#FF5050}
 body[data-th=hneu] #dlgOk{background:linear-gradient(180deg,#A31220,#8B0000);color:#FFE9E9;border:none;border-radius:999px;box-shadow:5px 5px 12px #050000,-5px -5px 12px #320707,0 0 16px rgba(255,80,80,.25);font-weight:700;text-shadow:0 1px 2px rgba(0,0,0,.5)}
 body[data-th=hneu] #dlgOk:hover{background:linear-gradient(180deg,#B21626,#960000);box-shadow:6px 6px 16px #050000,-6px -6px 16px #3A0808,0 0 22px rgba(255,80,80,.35)}
@@ -332,20 +356,27 @@ body[data-th=hneu].light{
   --sh-card:10px 10px 22px #C4B8AC,-10px -10px 22px #F5EFE7;
   --sh-acc:5px 5px 12px #C4B8AC,-5px -5px 12px #F5EFE7;
   --cap-hov:rgba(163,18,32,.08);
+  --pad-app:26px; --gut-scroll:26px;
 }
 body[data-th=hneu].light .greet h1{color:#2E1414;text-shadow:0 0 8px rgba(163,18,32,.18)}
 body[data-th=hneu].light .glass{background:#E4DCD2;box-shadow:10px 10px 22px #C4B8AC,-10px -10px 22px #F5EFE7}
-body[data-th=hneu].light .tbar{background:#E4DCD2;box-shadow:0 6px 14px -6px rgba(94,74,64,.4)}
+body[data-th=hneu].light .tbar{box-shadow:0 6px 14px -6px rgba(94,74,64,.4)}
 body[data-th=hneu].light .search{background:#E4DCD2;box-shadow:inset 5px 5px 11px #BFB2A4,inset -5px -5px 11px #F7F2EA}
 body[data-th=hneu].light .search:focus-within{box-shadow:inset 5px 5px 11px #BFB2A4,inset -5px -5px 11px #F7F2EA,0 0 0 2px #A31220}
 body[data-th=hneu].light .act{background:#E4DCD2;box-shadow:10px 10px 22px #C4B8AC,-10px -10px 22px #F5EFE7}
 body[data-th=hneu].light .act:hover{box-shadow:8px 8px 20px #B4A798,-8px -8px 20px #F7F2EA}
 body[data-th=hneu].light .act:active{box-shadow:inset 6px 6px 13px #BFB2A4,inset -6px -6px 13px #F7F2EA}
 body[data-th=hneu].light nav a.on{background:#E4DCD2;box-shadow:inset 4px 4px 9px #BFB2A4,inset -4px -4px 9px #F7F2EA;color:#A31220;text-shadow:none}
-body[data-th=hneu].light .chip,body[data-th=hneu].light .mini,body[data-th=hneu].light .btn,body[data-th=hneu].light .pill,body[data-th=hneu].light .icon-btn{background:#E4DCD2;box-shadow:5px 5px 12px #C4B8AC,-5px -5px 12px #F5EFE7}
+/* botones con relieve real: antes compartían el fondo exacto de la página
+   (#E4DCD2) y parecían invisibles; degradado + sombra más marcada + hairline
+   los separan del fondo sin romper la estética neumórfica */
+body[data-th=hneu].light .chip,body[data-th=hneu].light .mini,body[data-th=hneu].light .btn,body[data-th=hneu].light .pill,body[data-th=hneu].light .icon-btn{background:linear-gradient(145deg,#F0E8DE,#D9CFC2);box-shadow:5px 5px 12px #B4A798,-5px -5px 12px #FBF7F0;border:1px solid rgba(255,255,255,.55);color:#33201E}
+body[data-th=hneu].light .chip:hover,body[data-th=hneu].light .mini:hover,body[data-th=hneu].light .btn:hover,body[data-th=hneu].light .pill:hover,body[data-th=hneu].light .icon-btn:hover{filter:brightness(1.05)}
+body[data-th=hneu].light .chip:active,body[data-th=hneu].light .mini:active,body[data-th=hneu].light .btn:active,body[data-th=hneu].light .pill:active,body[data-th=hneu].light .icon-btn:active{box-shadow:inset 4px 4px 9px #BFB2A4,inset -4px -4px 9px #F7F2EA;filter:none}
+body[data-th=hneu].light .btn.pri{background:linear-gradient(180deg,#A31220,#7A0C18);color:#FFE9E9;border-color:transparent}
 body[data-th=hneu].light .chip.on,body[data-th=hneu].light .mini.on,body[data-th=hneu].light .tabs button.on{background:#E4DCD2;color:#A31220;box-shadow:inset 4px 4px 9px #BFB2A4,inset -4px -4px 9px #F7F2EA;text-shadow:none}
-body[data-th=hneu].light .btn.danger{background:#E4DCD2;color:#A31220;box-shadow:5px 5px 12px #C4B8AC,-5px -5px 12px #F5EFE7}
-body[data-th=hneu].light .mini.danger:hover{background:#E4DCD2;color:#A31220}
+body[data-th=hneu].light .btn.danger{background:linear-gradient(145deg,#F0E8DE,#D9CFC2);color:#8A0E1B;box-shadow:5px 5px 12px #B4A798,-5px -5px 12px #FBF7F0;border:1px solid rgba(255,255,255,.55)}
+body[data-th=hneu].light .mini.danger:hover{color:#A31220}
 body[data-th=hneu].light #dlgOk{background:linear-gradient(180deg,#A31220,#7A0C18);color:#FFE9E9;box-shadow:5px 5px 12px #B4A798,-5px -5px 12px #F5EFE7;text-shadow:0 1px 2px rgba(0,0,0,.35)}
 body[data-th=hneu].light #dlgOk:hover{background:linear-gradient(180deg,#B21626,#8A0E1B);box-shadow:6px 6px 16px #A99C8E,-6px -6px 16px #F7F2EA}
 body[data-th=hneu].light #dlgCancel{background:#E4DCD2;color:#241A1A;box-shadow:5px 5px 12px #C4B8AC,-5px -5px 12px #F5EFE7}
@@ -372,28 +403,29 @@ body[data-th=hneu].light :focus-visible{outline:2px solid #A31220;outline-offset
 svg{display:block}
 .ic{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
 /* ============ SHELL AURORA ============ */
-.app{position:relative;height:100%;display:grid;grid-template-columns:224px minmax(0,1fr) 284px;gap:18px;padding:20px;background:var(--app-bg)}
+.app{position:relative;flex:1;min-height:0;display:grid;grid-template-columns:224px minmax(0,1fr) 284px;gap:18px;padding:var(--pad-app);background:var(--app-bg)}
 .app::before{content:"";position:absolute;inset:0;background-image:var(--mesh);background-size:100% 100%;background-position:center;transform-origin:50% 50%;animation:drift 36s ease-in-out infinite alternate;pointer-events:none}
 .app>*{position:relative;z-index:1}
 @keyframes drift{from{transform:scale(1)}to{transform:scale(1.14)}}
 .glass{background:var(--glass);backdrop-filter:blur(20px) saturate(140%);-webkit-backdrop-filter:blur(20px) saturate(140%);border:1px solid var(--bd);box-shadow:inset 0 1px 0 var(--inset), var(--sh-card);border-radius:16px}
-/* scrollbars sutiles (teñidas por tema) */
-.mid-scroll,.col-right,nav{scrollbar-width:thin;scrollbar-color:var(--sb) transparent}
-.mid-scroll::-webkit-scrollbar,.col-right::-webkit-scrollbar,nav::-webkit-scrollbar{width:7px;height:7px}
-.mid-scroll::-webkit-scrollbar-track,.col-right::-webkit-scrollbar-track,nav::-webkit-scrollbar-track{background:transparent}
-.mid-scroll::-webkit-scrollbar-thumb,.col-right::-webkit-scrollbar-thumb,nav::-webkit-scrollbar-thumb{background:var(--sb);border-radius:99px;border:2px solid transparent;background-clip:padding-box}
-.mid-scroll::-webkit-scrollbar-thumb:hover,.col-right::-webkit-scrollbar-thumb:hover,nav::-webkit-scrollbar-thumb:hover{background:var(--sb-hi);border:2px solid transparent;background-clip:padding-box}
-html{scrollbar-width:thin;scrollbar-color:var(--sb) transparent}
-html::-webkit-scrollbar{width:9px}
-html::-webkit-scrollbar-track{background:transparent}
-html::-webkit-scrollbar-thumb{background:var(--sb);border-radius:99px;border:2px solid transparent;background-clip:padding-box}
+/* Scrollbars sutiles TEÑIDAS POR TEMA en todos los contenedores desplazables
+   (dic 2026): antes sólo cubrían .mid-scroll/.col-right/nav/html; el visor
+   (.visor-info/.visor-panel) y los diálogos (.dlg-list) mostraban la barra gris
+   de Windows, que desentonaba con los temas. Con el selector universal, toda
+   zona scrollable hereda --sb/--sb-hi del tema activo (8 bloques de tokens:
+   4 temas × modo claro/oscuro). */
+*{scrollbar-width:thin;scrollbar-color:var(--sb) transparent}
+*::-webkit-scrollbar{width:8px;height:8px}
+*::-webkit-scrollbar-track{background:transparent}
+*::-webkit-scrollbar-thumb{background:var(--sb);border-radius:99px;border:2px solid transparent;background-clip:padding-box}
+*::-webkit-scrollbar-thumb:hover{background:var(--sb-hi);border:2px solid transparent;background-clip:padding-box}
 /* ---- sidebar ---- */
 .col-side{display:flex;flex-direction:column;padding:16px 13px;min-height:0}
 .logo{display:flex;align-items:center;gap:10px;font-size:15.5px;font-weight:700;letter-spacing:-.01em;padding:2px 8px 14px}
 .orb{width:22px;height:22px;border-radius:50%;flex:none;position:relative;background:radial-gradient(circle at 32% 28%, #FFF6FB 0%, #F3C9E2 26%, #C9B6F2 58%, #A9C6EE 82%, #FBE0C0 100%);box-shadow:0 2px 6px rgba(120,90,160,.35)}
 .orb::after{content:"";position:absolute;left:-8px;right:-8px;top:50%;height:9px;margin-top:-4.5px;border:1.5px solid rgba(201,182,242,.9);border-radius:50%;transform:rotate(-18deg)}
 body.light .orb::after{border-color:rgba(160,130,215,.65)}
-nav{display:flex;flex-direction:column;gap:2px;overflow-y:auto;min-height:0}
+nav{display:flex;flex-direction:column;gap:2px;overflow-y:auto;min-height:0;padding:4px 0 12px}
 nav a{display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:12px;font-size:13px;font-weight:500;color:var(--tx);text-decoration:none;border:1px solid transparent;transition:background .15s}
 nav a .ic{width:17px;height:17px;color:var(--ic)}
 nav a .cnt{margin-left:auto;font-size:10.5px;color:var(--mu);font-weight:500}
@@ -407,14 +439,18 @@ body.light nav a.on .ic{color:var(--tx)}
 .user span{display:block;font-size:10.5px;color:var(--mu)}
 /* ---- columna central ---- */
 .col-mid{display:flex;flex-direction:column;min-height:0;min-width:0}
-.mid-scroll{flex:1;overflow-y:auto;min-height:0;padding:2px 6px 8px 2px}
+.mid-scroll{flex:1;overflow-y:auto;min-height:0;padding:var(--gut-scroll)}
 .search{display:flex;align-items:center;gap:10px;padding:0 16px;height:44px;border-radius:999px;flex:none}
 .search .ic{color:var(--ph)}
 .search input{flex:1;background:none;border:none;outline:none;font:inherit;font-size:13.5px;color:var(--tx);min-width:0}
 .search input::placeholder{color:var(--ph)}
-.greet{margin:22px 4px 0;display:flex;align-items:center}
+/* Cabecera de vista (Álbumes/Personas/Duplicados/…): bloque de título+subtítulo
+   a la izquierda que absorbe el espacio (flex:1) y grupo de botones anclado al
+   borde derecho. flex-wrap conserva orden/alineación en pantallas estrechas. */
+.greet{margin:22px 4px 0;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
 .greet h1{font-size:28px;font-weight:600;letter-spacing:-.015em;line-height:1.15}
-.greet .gtext{min-width:0}
+.greet .gtext{flex:1;min-width:0}
+.greet .row-der{flex:none;margin:0 0 0 auto;gap:12px}
 .greet p{font-size:13px;color:var(--mu);margin-top:5px}
 .actions{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:20px 2px 0}
 .act{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;height:96px;border-radius:16px;cursor:pointer;font-family:inherit;transition:transform .15s, box-shadow .15s}
@@ -426,7 +462,8 @@ body.light nav a.on .ic{color:var(--tx)}
 .sec-head{display:flex;align-items:baseline;gap:12px;margin:26px 4px 12px;flex-wrap:wrap}
 .sec-head h2{font-size:15px;font-weight:600;letter-spacing:-.01em}
 .sec-head .mu{font-size:11.5px;color:var(--mu)}
-.sec-head a{margin-left:auto;display:flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:var(--link);text-decoration:none;cursor:pointer}
+.sec-head a{margin-left:auto;display:flex;align-items:center;gap:5px;font-size:13px;font-weight:600;color:var(--link);text-decoration:none;cursor:pointer}
+.sec-head a:hover{text-decoration:underline}
 .sec-head a .ic{width:13px;height:13px}
 .sec-head .push{margin-left:auto}
 /* ---- masonry / fotos ---- */
@@ -437,14 +474,14 @@ body.light nav a.on .ic{color:var(--tx)}
 .ph:focus-visible{box-shadow:0 0 0 2px var(--acc2), 0 2px 8px rgba(40,30,60,.12)}
 .ph .ov{position:absolute;inset:0;opacity:0;transition:opacity .18s;background:linear-gradient(180deg,rgba(20,16,34,0) 42%,rgba(20,16,34,.62))}
 .ph:hover .ov,.ph:focus-visible .ov{opacity:1}
-.ph .ia{position:absolute;top:8px;left:8px;display:flex;align-items:center;gap:4px;font-size:9.5px;font-weight:700;letter-spacing:.04em;color:#fff;background:rgba(15,12,26,.62);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.3);border-radius:999px;padding:3px 8px}
+.ph .ia{position:absolute;top:8px;left:8px;display:flex;align-items:center;gap:4px;font-size:9.5px;font-weight:700;letter-spacing:.04em;color:#fff;background:rgba(15,12,26,.8);border:1px solid rgba(255,255,255,.3);border-radius:999px;padding:3px 8px}
 .ph .ia .ic{width:11px;height:11px}
-.ph .dupb{position:absolute;top:8px;right:8px;width:24px;height:24px;border-radius:50%;background:rgba(15,12,26,.68);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.32);display:flex;align-items:center;justify-content:center;color:#fff}
+.ph .dupb{position:absolute;top:8px;right:8px;width:24px;height:24px;border-radius:50%;background:rgba(15,12,26,.85);border:1px solid rgba(255,255,255,.32);display:flex;align-items:center;justify-content:center;color:#fff}
 .ph .dupb .ic{width:12px;height:12px}
 .ph .tags{position:absolute;left:8px;right:8px;bottom:8px;display:flex;gap:5px;flex-wrap:wrap}
-.ph .tg{background:rgba(255,255,255,.22);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.25);color:#fff;font-size:10px;font-weight:600;padding:3px 8px;border-radius:999px}
+.ph .tg{background:rgba(255,255,255,.3);border:1px solid rgba(255,255,255,.25);color:#fff;font-size:10px;font-weight:600;padding:3px 8px;border-radius:999px}
 /* ---- panel derecho ---- */
-.col-right{display:flex;flex-direction:column;gap:14px;min-height:0;overflow-y:auto;padding:2px 2px 8px}
+.col-right{display:flex;flex-direction:column;gap:14px;min-height:0;overflow-y:auto;padding:var(--gut-scroll)}
 .r-head{display:flex;align-items:center;gap:8px;flex:none}
 .icon-btn{position:relative;width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--ic);font-family:inherit}
 .icon-btn .ic{width:16px;height:16px}
@@ -463,7 +500,7 @@ body.light nav a.on .ic{color:var(--tx)}
 .bar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--acc1),var(--acc2))}
 .card p.mu{font-size:11px;color:var(--mu);margin-top:8px}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
-.chip-t{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:500;color:var(--tx);background:var(--glass-soft);border:1px solid var(--bd-soft);border-radius:999px;padding:4px 10px;cursor:pointer}
+.chip-t{display:inline-flex;align-items:center;gap:5px;font-family:inherit;font-size:11px;font-weight:500;color:var(--tx);background:var(--glass-soft);border:1px solid var(--bd-soft);border-radius:999px;padding:4px 10px;cursor:pointer}
 .chip-t b{font-size:10px;color:var(--mu);font-weight:600}
 .tag-row{display:flex;align-items:center;gap:9px;padding:5px 0;font-size:12px}
 .tag-row+.tag-row{border-top:1px solid var(--bd-soft)}
@@ -484,14 +521,27 @@ body.light nav a.on .ic{color:var(--tx)}
 .chip.on{background:linear-gradient(135deg,var(--acc1),var(--acc2));border-color:transparent;color:var(--acc-ink);font-weight:600;box-shadow:var(--sh-acc)}
 .chip.sort{margin-left:auto}
 /* ---- duplicados ---- */
-.dup-card{padding:16px;margin-bottom:14px}
+/* tarjetas de duplicados: con >1500 grupos el DOM no puede renderizarse todo —
+   paginado JS (40 grupos/lote) + content-visibility para que las fuera de
+   pantalla ni se pinten (ahorra blur/sombra de .glass en el scroll) */
+.dup-card{padding:16px;margin-bottom:14px;content-visibility:auto;contain-intrinsic-size:auto 340px}
+/* pie del paginado de duplicados: botón «Cargar más» + sentinel de carga automática */
+.dups-mas{display:flex;justify-content:center;padding:6px 0 18px}
 .dup-pair{display:grid;grid-template-columns:minmax(0,1fr) 92px minmax(0,1fr);align-items:center}
 figure.dup{margin:0;min-width:0}
 .dup img{width:100%;height:186px;object-fit:cover;border-radius:12px;display:block;box-shadow:0 2px 8px rgba(40,30,60,.14)}
 .dup figcaption{margin-top:9px;font-size:11px;color:var(--mu)}
 .dup figcaption b{display:block;font-size:11.5px;color:var(--tx);font-weight:600;margin-bottom:2px;word-break:break-all}
 .dup-btns{display:flex;gap:6px;margin-top:8px}
-.mini{border:1px solid var(--bd);background:var(--glass-soft);border-radius:999px;padding:4px 11px;font-size:11px;font-weight:600;color:var(--tx);cursor:pointer;font-family:inherit;display:inline-flex;gap:5px;align-items:center;transition:all .15s}
+/* excepciones «conservar» de duplicados (decisión persistente en dup_keeps) */
+.exc-head{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.exc-head h3{margin:0}
+.exc-head .btn{margin-left:auto}
+.exc-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px dashed var(--bd-soft)}
+.exc-row:last-of-type{border-bottom:none}
+.exc-row .nm{flex:1;min-width:0;font-size:12.5px;color:var(--tx);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.exc-row .cu{font-size:11px;color:var(--mu);flex:none}
+.mini{border:1px solid var(--bd);background:var(--glass-soft);border-radius:999px;padding:4px 11px;font-size:11px;font-weight:600;color:var(--tx);cursor:pointer;font-family:inherit;display:inline-flex;gap:5px;align-items:center;white-space:nowrap;transition:all .15s}
 .mini .ic{width:12px;height:12px}
 .mini.on{background:linear-gradient(135deg,var(--acc1),var(--acc2));color:var(--acc-ink);border-color:transparent;box-shadow:var(--sh-acc)}
 .mini.danger:hover{color:#fff;background:var(--danger);border-color:transparent}
@@ -518,7 +568,7 @@ figure.dup{margin:0;min-width:0}
 .how-row b{color:var(--tx);font-weight:600}
 .btn-wide{width:100%;justify-content:center;margin-top:10px;padding:7px 12px}
 /* ---- botones, modal y toast ---- */
-.btn{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:8px 16px;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;border:1px solid var(--bd);background:var(--glass-soft);color:var(--tx);transition:filter .15s,background .15s}
+.btn{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:8px 16px;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;border:1px solid var(--bd);background:var(--glass-soft);color:var(--tx);white-space:nowrap;transition:filter .15s,background .15s}
 .btn .ic{width:14px;height:14px}
 .btn.sm{padding:5px 12px;font-size:11.5px}
 .btn.danger{background:var(--danger);border-color:transparent;color:#fff}
@@ -555,6 +605,28 @@ figure.dup{margin:0;min-width:0}
 
 /* ============ SHELL DE LA APP (ventana completa, chrome nativo de Windows) ============ */
 html,body{height:100%;overflow:hidden}
+/* Columna flex para la barra de título integrada (mockup 5): .tbar fija arriba
+   + .app que ocupa el resto. El sprite SVG y los overlays son position:absolute/
+   fixed, así que no entran al flujo flex. */
+body{display:flex;flex-direction:column}
+/* ---- BARRA DE TÍTULO INTEGRADA (mockup 5) ----------------------------------
+   Superficie continua con la ventana (mismos tokens que el resto del chrome).
+   `.tbar-drag` es la única región arrastrable; los botones de ventana viven en
+   `.caps`, fuera de ella, así que nunca arrastran la ventana ni se bloquean.
+   Los bloques por tema (neu/hneu/vaporwave) ya sobreescriben fondo y orb. */
+.tbar{display:flex;align-items:center;gap:9px;height:40px;flex:none;padding:0 0 0 14px;border-bottom:1px solid var(--bd-soft);font-size:12px;color:var(--mu);background:var(--glass-soft);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.tbar-drag{display:flex;align-items:center;gap:9px;flex:1;min-width:0;height:100%}
+.tbar .orb-sm{width:15px;height:15px;border-radius:50%;flex:none;position:relative;background:radial-gradient(circle at 35% 30%, #FFF9 0%, transparent 45%),conic-gradient(from 210deg, var(--acc1), var(--acc2), var(--acc1));box-shadow:0 2px 10px -2px var(--acc1)}
+.tbar .ttl{font-weight:500;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tbar .kbd{margin-left:auto;font-size:10.5px}
+.tbar .kbd:hover{color:var(--tx)}
+.borde-ventana{position:fixed;z-index:99999;touch-action:none;user-select:none}
+.caps{display:flex;margin-left:10px;flex:none}
+.cap{width:46px;height:40px;display:flex;align-items:center;justify-content:center;border:none;background:none;color:var(--ic);cursor:pointer;transition:background .12s,color .12s}
+.cap svg{width:11px;height:11px;fill:none;stroke:currentColor;stroke-width:1.15;stroke-linecap:round;stroke-linejoin:round}
+.cap:hover{background:var(--cap-hov)}
+/* hover de cierre con el token de peligro del tema (sin colores fijos) */
+.cap.close:hover{background:var(--danger);color:#fff}
 .vista{display:none;min-width:0}
 .vista.on{display:block}
 .col-mid{position:relative}
@@ -608,15 +680,22 @@ html,body{height:100%;overflow:hidden}
 
 /* fotos: selección, favoritos, vídeo, placeholders */
 img[data-thumb]{background:var(--glass-soft);min-height:60px}
-.ph .cbx{position:absolute;top:8px;left:8px;width:24px;height:24px;border-radius:50%;background:rgba(12,10,22,.55);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border:1.5px solid rgba(255,255,255,.5);color:transparent;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .15s;z-index:3;cursor:pointer}
+/* las miniaturas se cargan bajo demanda (IntersectionObserver): mientras
+   tanto, la tarjeta muestra un placeholder de altura completa con shimmer —
+   antes el <img> colapsaba a 0 y los badges «VÍDEO»/flotaban en el vacío */
+.ph img[data-thumb]{width:100%;display:block;min-height:150px;object-fit:cover}
+.ph img[data-thumb]:not([src]){background-color:var(--glass-soft);background-image:linear-gradient(110deg,transparent 30%,var(--shimmer,rgba(255,255,255,.09)) 48%,transparent 62%);background-size:220% 100%;background-repeat:no-repeat;animation:ph-shimmer 1.5s ease-in-out infinite}
+body.light{--shimmer:rgba(70,50,50,.10)}
+@keyframes ph-shimmer{0%{background-position:130% 0}100%{background-position:-30% 0}}
+.ph .cbx{position:absolute;top:8px;left:8px;width:24px;height:24px;border-radius:50%;background:rgba(12,10,22,.75);border:1.5px solid rgba(255,255,255,.5);color:transparent;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .15s;z-index:3;cursor:pointer}
 .ph .cbx .ic{width:13px;height:13px}
 .ph:hover .cbx,.ph.sel .cbx,.ph.modo-sel .cbx{opacity:1}
 .ph.modo-sel{cursor:cell}
 .ph.sel{outline:2.5px solid var(--acc2);outline-offset:-2.5px}
 .ph.sel .cbx{background:var(--acc2);border-color:var(--acc2);color:#fff}
-.ph .favb{position:absolute;bottom:8px;right:8px;width:24px;height:24px;border-radius:50%;background:rgba(12,10,22,.55);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.3);display:flex;align-items:center;justify-content:center;z-index:2}
+.ph .favb{position:absolute;bottom:8px;right:8px;width:24px;height:24px;border-radius:50%;background:rgba(12,10,22,.75);border:1px solid rgba(255,255,255,.3);display:flex;align-items:center;justify-content:center;z-index:2}
 .ph .favb .ic{width:13px;height:13px;fill:#FF7EA8;stroke:#FF7EA8}
-.ph .videob{position:absolute;bottom:8px;right:8px;display:flex;align-items:center;gap:4px;font-size:9px;font-weight:700;letter-spacing:.06em;color:#fff;background:rgba(12,10,22,.62);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.3);border-radius:999px;padding:3px 8px;z-index:2}
+.ph .videob{position:absolute;bottom:8px;right:8px;display:flex;align-items:center;gap:4px;font-size:9px;font-weight:700;letter-spacing:.06em;color:#fff;background:rgba(12,10,22,.8);border:1px solid rgba(255,255,255,.3);border-radius:999px;padding:3px 8px;z-index:2}
 .ph .videob .ic{width:11px;height:11px}
 .ph .videob i{font-style:normal}
 .ph-na{display:flex;align-items:center;justify-content:center;width:100%;min-height:130px;aspect-ratio:4/3;background:var(--glass-soft);color:var(--ph)}
@@ -635,6 +714,13 @@ img[data-thumb]{background:var(--glass-soft);min-height:60px}
 .card-t-acc{display:flex;gap:6px;padding:8px 12px 12px}
 
 /* etiquetas */
+.tags-panel{margin-top:18px}
+.tags-panel .tag-row{display:grid;grid-template-columns:minmax(0,200px) 48px minmax(40px,1fr) 40px;gap:12px;min-width:0}
+.tags-panel .tag-row .nm{width:auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tags-panel .tag-row .badge-tipo{justify-self:start}
+.tags-panel .tag-row .bar{width:100%;min-width:0}
+.tags-panel .tag-row .ct{width:auto}
+.tag-row:not(.tags-panel .tag-row) .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .badge-tipo{font-size:9px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;border-radius:999px;padding:2px 7px;background:var(--pill2);color:var(--link);border:1px solid var(--bd-soft);flex:none}
 .badge-tipo.auto{background:color-mix(in srgb,var(--acc1) 22%,transparent)}
 
@@ -661,6 +747,16 @@ img[data-thumb]{background:var(--glass-soft);min-height:60px}
 .visor-img{position:relative;background:rgba(8,6,14,.55);display:flex;align-items:center;justify-content:center;min-height:340px;max-height:92vh;overflow:hidden}
 .visor-img img{max-width:100%;max-height:92vh;object-fit:contain;display:block}
 .visor-x{position:absolute;top:10px;right:10px;background:rgba(10,8,18,.55);color:#fff;border:1px solid rgba(255,255,255,.28);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+/* navegación anterior/siguiente del visor (botones + flechas del teclado):
+   discretos, integrados sobre la imagen, con estado hover y disabled claros. */
+.visor-nav{position:absolute;top:50%;transform:translateY(-50%);width:38px;height:38px;background:rgba(10,8,18,.55);color:#fff;border:1px solid rgba(255,255,255,.28);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);opacity:.85;transition:opacity .15s,background .15s;z-index:6}
+/* indicador de posición dentro del contexto de navegación (punto 2: «2 / 4») */
+.visor-contador{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:6;font-size:11.5px;font-weight:600;color:#fff;background:rgba(10,8,18,.6);border:1px solid rgba(255,255,255,.28);border-radius:999px;padding:4px 12px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.visor-nav:hover{opacity:1;background:rgba(30,26,50,.8)}
+.visor-nav:disabled{opacity:.25;cursor:default;pointer-events:none}
+.visor-nav.anterior{left:14px}
+.visor-nav.siguiente{right:14px}
+.visor-nav .ic{width:20px;height:20px}
 .visor-info{padding:20px 22px;overflow-y:auto;display:flex;flex-direction:column;gap:13px;min-width:0}
 .visor-info h2{font-size:16.5px;font-weight:650;word-break:break-all;letter-spacing:-.01em}
 .ruta{font-size:10.5px;color:var(--mu);word-break:break-all;line-height:1.5}
@@ -683,8 +779,11 @@ img[data-thumb]{background:var(--glass-soft);min-height:60px}
 /* duplicados: cuadrícula de miembros */
 .dup-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}
 .dup-m{margin:0;min-width:0}
-.dup-m .cover{aspect-ratio:4/3;border-radius:10px;overflow:hidden;background:var(--glass-soft);display:flex;align-items:center;justify-content:center}
+.dup-m .cover{position:relative;aspect-ratio:4/3;border-radius:10px;overflow:hidden;background:var(--glass-soft);display:flex;align-items:center;justify-content:center}
 .dup-m .cover img{width:100%;height:100%;object-fit:cover;display:block}
+/* insignia «Vídeo + duración» sobre la miniatura (punto 4) */
+.dup-vid{position:absolute;bottom:6px;left:6px;z-index:2;display:flex;align-items:center;gap:3px;font-size:9px;font-weight:700;letter-spacing:.05em;color:#fff;background:rgba(12,10,22,.72);border:1px solid rgba(255,255,255,.3);border-radius:999px;padding:2px 7px}
+.dup-vid .ic{width:10px;height:10px}
 .dup-m.mejor .cover{outline:2.5px solid var(--green);outline-offset:-2.5px}
 .dup-m figcaption{margin-top:7px}
 .dup-m figcaption b{display:block;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -711,4 +810,86 @@ img[data-thumb]{background:var(--glass-soft);min-height:60px}
   .stats4{grid-template-columns:repeat(2,1fr)}
   .visor-panel{grid-template-columns:minmax(0,1fr);overflow-y:auto}
   .visor-img{max-height:46vh}
+  .vp{min-height:44vh;max-height:52vh}
 }
+
+/* ============ REPRODUCTOR DE VÍDEO INTEGRADO (dic 2026) ============
+   El <video> del visor se sirve desde el servidor loopback 127.0.0.1
+   (media_server.py) con soporte de Range para poder hacer seek.
+   Los controles son propios (bloque .vp más abajo): la barra nativa de
+   <video controls> era gris y ajena a los temas. */
+.visor-aviso{margin-top:12px;font-size:12px;line-height:1.6;display:flex;gap:8px;align-items:flex-start;text-align:left}
+.visor-aviso .ic{width:15px;height:15px;margin-top:2px;color:var(--acc1)}
+/* resumen de la biblioteca en la barra lateral: una sola línea con ellipsis */
+#bibliotecaResumen{display:block;font-size:10.5px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+/* panel derecho: el texto nunca se corta por desborde */
+.col-right{overflow-wrap:break-word}
+
+/* ================== REPRODUCTOR INTEGRADO: controles propios ================
+   Todo con tokens del tema activo: play/pausa, seek, tiempo, silencio y
+   pantalla completa. La zona del vídeo es negra (como cualquier reproductor)
+   pero la barra y los controles siguen el tema. */
+.vp{position:relative;display:flex;flex-direction:column;width:100%;height:100%;min-height:340px;background:#000}
+.vp-video{flex:1;min-height:0;width:100%;object-fit:contain;background:#000;cursor:pointer}
+.visor-img .vp-video{max-height:none}
+.vp-error{position:absolute;left:8%;right:8%;top:12%;z-index:7;color:#fff;background:rgba(35,12,22,.95);border:1px solid var(--bd-soft);border-radius:12px;padding:12px;font-size:13px;line-height:1.5}
+.vp-error[hidden]{display:none}
+.vp-big{position:absolute;inset:0;margin:auto;width:84px;height:84px;border:none;border-radius:50%;background:rgba(10,8,18,.55);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;opacity:0;transition:opacity .18s;pointer-events:none}
+.vp-big .ic{width:40px;height:40px;fill:currentColor;stroke:none}
+.vp:not(.playing) .vp-big{opacity:1;pointer-events:auto}
+.vp.playing .vp-big{opacity:0}
+.vp-bar{display:flex;align-items:center;gap:10px;padding:9px 13px;background:var(--glass-strong);border-top:1px solid var(--bd-soft)}
+.vp-btn{width:34px;height:34px;flex:none;border:none;border-radius:50%;background:transparent;color:var(--tx);display:flex;align-items:center;justify-content:center;cursor:pointer;transition:background .15s}
+.vp-btn:hover{background:var(--cap-hov,rgba(127,127,127,.14))}
+.vp-btn .ic{width:19px;height:19px}
+.vp-t{font-family:var(--mono,monospace);font-size:11.5px;color:var(--mu);white-space:nowrap;flex:none}
+.vp-seek{flex:1;min-width:60px;-webkit-appearance:none;appearance:none;height:5px;border-radius:99px;background:var(--track);outline:none;cursor:pointer}
+.vp-seek::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:14px;height:14px;border-radius:50%;background:var(--acc1);border:2px solid var(--glass-strong);box-shadow:0 1px 5px rgba(0,0,0,.45)}
+.vp-seek::-moz-range-thumb{width:12px;height:12px;border-radius:50%;background:var(--acc1);border:2px solid var(--glass-strong)}
+/* slider de volumen (punto 4): ancho fijo para no competir con el seek */
+.vp-vol{width:84px;flex:none;-webkit-appearance:none;appearance:none;height:5px;border-radius:99px;background:var(--track);outline:none;cursor:pointer}
+.vp-vol::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:13px;height:13px;border-radius:50%;background:var(--tx);border:2px solid var(--glass-strong);box-shadow:0 1px 4px rgba(0,0,0,.4)}
+.vp-vol::-moz-range-thumb{width:11px;height:11px;border-radius:50%;background:var(--tx);border:2px solid var(--glass-strong)}
+.vp:fullscreen{height:100vh;min-height:100vh}
+
+/* ================== DROPDOWN DE ORDEN (propio, tematizado) ==================
+   El <select> nativo abría un popup blanco pintado por el SO que desentonaba
+   con los temas oscuros; ahora es un listbox propio con tokens del tema. */
+.dd{position:relative;display:inline-flex}
+.dd-btn .ic{width:13px;height:13px;opacity:.75}
+.dd-menu{position:absolute;top:calc(100% + 7px);left:0;min-width:176px;z-index:90;padding:6px;border-radius:14px;background:var(--glass-strong);border:1px solid var(--bd-soft);box-shadow:0 16px 38px rgba(0,0,0,.38);display:flex;flex-direction:column;gap:2px}
+.dd-menu[hidden]{display:none}
+.dd-opt{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;border:none;border-radius:9px;background:transparent;color:var(--tx);font:inherit;font-size:13px;cursor:pointer;text-align:left}
+.dd-opt:hover{background:var(--cap-hov,rgba(127,127,127,.12))}
+.dd-opt.on{color:var(--acc1);font-weight:650}
+.dd-opt .ic{width:14px;height:14px}
+
+/* ================== TAXONOMÍA DE ETIQUETAS (CLS-1/ETQ-1) =================== */
+.tax-box{margin-top:14px;border:1px solid var(--bd-soft);border-radius:14px;padding:12px 14px;background:var(--glass-soft)}
+.tax-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;flex-wrap:wrap}
+.tax-head b{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--tx)}
+.tax-head b .ic{width:15px;height:15px;color:var(--acc1)}
+.tax-cat{border:1px solid var(--bd-soft);border-radius:11px;padding:7px 11px;margin-bottom:7px;background:transparent}
+.tax-cat summary{cursor:pointer;font-size:12.5px;font-weight:600;color:var(--tx);list-style:none;display:flex;gap:8px;align-items:center;user-select:none}
+.tax-cat summary::-webkit-details-marker{display:none}
+.tax-cat summary b{font-size:10.5px;color:var(--mu);font-weight:600}
+.tax-cat summary::before{content:"";width:7px;height:7px;border-right:1.6px solid var(--mu);border-bottom:1.6px solid var(--mu);transform:rotate(-45deg);transition:transform .15s;flex:none}
+.tax-cat[open] summary::before{transform:rotate(45deg)}
+.tax-cat[open] summary{margin-bottom:9px}
+.tax-cat .chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip-t.on{background:var(--acc1);border-color:var(--acc1);color:var(--acc-ink)}
+.chip-t.on b{color:var(--acc-ink)}
+.nota-mini{font-size:11.5px;margin:8px 0 0}
+
+/* ================== DUPLICADOS: ver en grande =============================== */
+.dup-m .cover{position:relative;cursor:pointer}
+.dup-m .cover .ic{position:absolute;top:8px;right:8px;width:17px;height:17px;color:#fff;opacity:0;filter:drop-shadow(0 1px 3px rgba(0,0,0,.6));transition:opacity .15s;z-index:2}
+.dup-m .cover:hover .ic{opacity:1}
+.dup-m .cover:hover{outline:2px solid var(--acc1);outline-offset:-2px}
+
+/* ================== VISOR: panel siempre tematizado =========================
+   Regla explícita al final del archivo (gana a los bloques de tema por
+   orden): el panel del visor usa --glass-strong del tema activo, nunca un
+   fondo claro fijo — el «recuadro blanco» sobre temas oscuros que reportó
+   el usuario venía de ahí. */
+.visor-panel.glass{background:var(--glass-strong)}

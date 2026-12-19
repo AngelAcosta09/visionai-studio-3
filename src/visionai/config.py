@@ -64,6 +64,14 @@ class Config:
     confianza_ambiguedad: float = 0.05
     # Rostros (FAC-4)
     similitud_facal: float = 0.40       # default documentado; ver tradeoffs en FAC-4
+    # Detección facial (FAC-7): confianza mínima del detector (det_score de
+    # InsightFace) y lado mínimo (px) de la caja. Por debajo se descartan las
+    # detecciones: los falsos positivos suelen ser detecciones débiles (paredes,
+    # objetos, mascotas). Subir rostro_confianza reduce falsos positivos pero
+    # puede perder rostros reales pequeños o de perfil; el reanálisis facial
+    # sustituye solo los enlaces «auto» (nunca decisiones humanas).
+    rostro_confianza: float = 0.65
+    rostro_min_px: int = 32
     # Calidad (DEC-3)
     blur_varianza_min: float = 100.0    # varianza laplaciana por debajo = borrosa
     exposicion_baja: float = 0.05       # fracción de píxeles casi negros
@@ -87,6 +95,10 @@ class Config:
             raise ValueError("confianza_ambiguedad debe estar en [0, 1]")
         if not 0.0 <= self.similitud_facal <= 1.0:
             raise ValueError("similitud_facal debe estar en [0, 1]")
+        if not 0.0 <= self.rostro_confianza <= 1.0:
+            raise ValueError("rostro_confianza debe estar en [0, 1]")
+        if self.rostro_min_px < 0:
+            raise ValueError("rostro_min_px no puede ser negativo")
         if self.blur_varianza_min < 0:
             raise ValueError("blur_varianza_min no puede ser negativa")
         if not 0.0 <= self.exposicion_baja <= 1.0:

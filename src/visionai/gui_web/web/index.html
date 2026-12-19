@@ -12,7 +12,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VisionAI Studio 3</title>
+<title>VisionAI — Biblioteca de Alex</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body data-th="aurora">
@@ -36,6 +36,8 @@
     <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.8v2M12 19.2v2M2.8 12h2M19.2 12h2M5.2 5.2l1.4 1.4M17.4 17.4l1.4 1.4M18.8 5.2l-1.4 1.4M6.6 17.4l-1.4 1.4"/></symbol>
     <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.2A8.4 8.4 0 0 1 9.8 4 8.5 8.5 0 1 0 20 14.2z"/></symbol>
     <symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9.5 12 15.5 18 9.5"/></symbol>
+    <symbol id="i-chevl" viewBox="0 0 24 24"><path d="M14.5 5.5 8 12l6.5 6.5"/></symbol>
+    <symbol id="i-chevr" viewBox="0 0 24 24"><path d="M9.5 5.5 16 12l-6.5 6.5"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M4.5 12.5 9.5 17.5 19.5 6.5"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></symbol>
     <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2"/><circle cx="8.5" cy="10" r="1.7"/><path d="M4.5 17.5 10 12.5 13.5 16 16 13.5 19.5 17"/></symbol>
@@ -54,19 +56,41 @@
     <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5.2l3.2 1.9"/></symbol>
     <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
     <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.7"/><path d="M4.5 5.5v13c0 1.5 3.4 2.7 7.5 2.7s7.5-1.2 7.5-2.7v-13"/><path d="M4.5 12c0 1.5 3.4 2.7 7.5 2.7s7.5-1.2 7.5-2.7"/></symbol>
-    <symbol id="i-play" viewBox="0 0 24 24"><path d="M9.5 6.8v10.4l8.5-5.2z"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7.75 6.8v10.4l8.5-5.2z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="7" y="5" width="3.4" height="14" rx="1.2"/><rect x="13.6" y="5" width="3.4" height="14" rx="1.2"/></symbol>
+    <symbol id="i-vol" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13L7.5 14.5H4z"/><path d="M15.5 9.2a4 4 0 0 1 0 5.6M18.2 6.6a7.8 7.8 0 0 1 0 10.8"/></symbol>
+    <symbol id="i-volx" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13L7.5 14.5H4z"/><path d="M16 9.8l5 4.4M21 9.8l-5 4.4"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
     <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 5.8v5.4c0 4.4 2.9 7.6 7 9.3 4.1-1.7 7-4.9 7-9.3V5.8z"/><path d="M9 12l2.2 2.2L15.5 9.8"/></symbol>
   </defs>
 </svg>
+
+<!-- ============ BARRA DE TÍTULO INTEGRADA (mockup 5) ============
+     La ventana es frameless: esta barra es el chrome. `.tbar-drag` es la
+     ÚNICA región arrastrable (pywebview: .pywebview-drag-region); los botones
+     de ventana y el acceso rápido de búsqueda quedan FUERA de ella (no-drag
+     real: nunca arrastran la ventana y siempre son clicables). Doble clic en
+     la región maximiza/restaura. -->
+<div class="tbar" id="tbar">
+  <div class="tbar-drag pywebview-drag-region" id="tbarDrag" title="Arrastra para mover la ventana · doble clic para maximizar">
+    <span class="orb-sm" aria-hidden="true"></span>
+    <span class="ttl">VisionAI — Biblioteca de Alex</span>
+    <span class="kbd" data-accion="focar-buscar" title="Buscar (Ctrl+K)">Ctrl K&ensp;Buscar</span>
+  </div>
+  <span class="caps">
+    <button class="cap" data-accion="win-min" aria-label="Minimizar" title="Minimizar"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8"/></svg></button>
+    <button class="cap" data-accion="win-max" aria-label="Maximizar o restaurar" title="Maximizar / restaurar"><svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="0.8"/></svg></button>
+    <button class="cap close" data-accion="win-cerrar" aria-label="Cerrar" title="Cerrar"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="m2.5 2.5 7 7M9.5 2.5l-7 7"/></svg></button>
+  </span>
+</div>
 
 <div class="app">
   <!-- ============ BARRA LATERAL ============ -->
   <aside class="col-side glass">
     <div class="logo"><span class="orb"></span> VisionAI</div>
     <nav id="nav" aria-label="Secciones">
-      <a href="#" data-vista="inicio" class="on"><svg class="ic"><use href="#i-home"/></svg> Inicio</a>
+      <a href="#" data-vista="galeria" class="on"><svg class="ic"><use href="#i-grid"/></svg> Galería <span class="cnt" id="cntGaleria"></span></a>
       <a href="#" data-vista="indexar"><svg class="ic"><use href="#i-scan"/></svg> Indexar</a>
-      <a href="#" data-vista="galeria"><svg class="ic"><use href="#i-grid"/></svg> Galería <span class="cnt" id="cntGaleria"></span></a>
       <a href="#" data-vista="albumes"><svg class="ic"><use href="#i-folder"/></svg> Álbumes <span class="cnt" id="cntAlbumes"></span></a>
       <a href="#" data-vista="etiquetas"><svg class="ic"><use href="#i-tag"/></svg> Etiquetas <span class="cnt" id="cntEtiquetas"></span></a>
       <a href="#" data-vista="personas"><svg class="ic"><use href="#i-people"/></svg> Personas <span class="cnt" id="cntPersonas"></span></a>
@@ -103,9 +127,8 @@
     </div>
 
     <div class="mid-scroll" id="mid">
-      <section class="vista on" id="v-inicio" aria-label="Inicio"></section>
+      <section class="vista on" id="v-galeria" aria-label="Galería"></section>
       <section class="vista" id="v-indexar" aria-label="Indexar"></section>
-      <section class="vista" id="v-galeria" aria-label="Galería"></section>
       <section class="vista" id="v-albumes" aria-label="Álbumes"></section>
       <section class="vista" id="v-etiquetas" aria-label="Etiquetas"></section>
       <section class="vista" id="v-personas" aria-label="Personas"></section>

@@ -3,18 +3,32 @@
 Escanea una carpeta, analiza cada archivo (calidad + clasificación SigLIP 2 +
 rostros buffalo_l), enruta (`organize`/`revision`), deduplica y persiste en el
 catálogo + un manifest por corrida. El *resume* reutiliza el análisis de un
-archivo cuyo hash no cambió (ORG-5/T16b).
+archivo que no cambió (ORG-5/T16b): primero por mtime+tamaño+análisis (sin
+releer el fichero) y, si hace falta, por hash.
+
+Rendimiento (R-velocidad, dic 2026):
+- Indexado concurrente con `workers` hilos (un catálogo SQLite por worker, WAL).
+- En modo serial se prepara cada análisis sin bloqueo y se guarda en lotes de
+  hasta 32; la transacción es corta y la cancelación conserva lo ya procesado.
+- Los vídeos NO pasan por la calidad de imagen (PIL no decodifica vídeo): solo
+  dimensiones vía OpenCV; un contenedor ilegible va a `revision` con motivo
+  honesto en vez del falso «UnidentifiedImageError».
+- El phash del dedup se cachea en el catálogo (kind='phash') y se calcula en
+  paralelo: las corridas siguientes y el análisis bajo demanda no lo repiten.
 
 Regla del plan: `core/` no importa `gui/`. Los originales JAMÁS se mueven,
-renuevan ni borran (const. #3): la exportación física es OPCIONAL y solo COPIA
+renombran ni borran (const. #3): la exportación física es OPCIONAL y solo COPIA
 (D-1/ALB). Un archivo corrupto se enruta a `revision` sin abortar la corrida
-(T15/ORG-6).
+(T15/ORG-6). Cancelación (ORG-3): `cancelar()` o un `on_progress` que devuelva
+falsy detienen la corrida; el manifest solo se escribe si terminó entera.
 """
 from __future__ import annotations
 
 import json
 import shutil
+import threading
 import time
+from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -22,6 +36,7 @@ import numpy as np
 
 from .. import config
 from ..engines import classify, dedup, faces as faces_mod, quality
+from ..engines.work_queue import Cancelada, completar
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
 VIDEO_EXTS = getattr(classify, "VIDEO_EXTS", {".mp4", ".mov", ".avi", ".mkv", ".webm"})
@@ -61,15 +76,65 @@ def _safe_name(name: str) -> str:
     return limpio or "sin-categoría"
 
 
+def _video_dims(path: Path):
+    """(ancho, alto, duración en segundos) de un vídeo vía OpenCV;
+    (None, None, None) si no se puede abrir.
+
+    La calidad de imagen (borrosidad/exposición) NO aplica a vídeos: PIL no
+    decodifica contenedores de vídeo y antes esto terminaba en «ilegible/
+    corrupto» para TODOS los vídeos de la biblioteca.
+    """
+    try:
+        import cv2  # diferido: solo vídeos
+        cap = cv2.VideoCapture(str(path))
+        try:
+            if not cap.isOpened():
+                return None, None, None
+            w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
+            h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
+            if w <= 0 or h <= 0:
+                return None, None, None
+            # duración = fotogramas / fps (algunos contenedores no reportan fps)
+            fps = float(cap.get(cv2.CAP_PROP_FPS) or 0)
+            n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+            dur = (n / fps) if (n > 0 and fps > 0) else None
+            return w, h, dur
+        finally:
+            cap.release()
+    except Exception:
+        return None, None, None
+
+
+def _analisis_obsoleto(an, is_video: bool, tiene_labels: bool = False) -> bool:
+    """Análisis heredado de una versión anterior que hay que rehacer.
+
+    - Los vídeos indexados con el bug de calidad (PIL sobre bytes de vídeo)
+      quedaron marcados «archivo ilegible/corrupto»; con el arreglo, merecen
+      un re-análisis real la próxima corrida.
+    - Con `tiene_labels`, todo archivo que se indexó ANTES de tener etiquetas
+      (sin categoría ni auto_tags) también se rehace: así una corrida nueva
+      con la taxonomía integrada clasifica la biblioteca ya existente.
+    """
+    reasons = an["reasons"] or ""
+    if is_video and "archivo ilegible/corrupto" in str(reasons):
+        return True
+    if tiene_labels and not (an["category"] or json.loads(an["auto_tags"] or "[]")):
+        return True
+    return False
+
+
 class Pipeline:
     """Orquesta escaneo → análisis → enrutado → dedup → manifest (+ exportación opcional)."""
 
     def __init__(self, catalog, *, classifier=None, face_engine=None, labels=None,
-                 margen_minimo=None, cfg=None):
+                 prompts=None, margen_minimo=None, cfg=None):
         self.catalog = catalog
         self._classifier = classifier
         self._face_engine = face_engine
         self.labels = list(labels or [])
+        # textos que se embeben (inglés para SigLIP 2); por defecto, las
+        # etiquetas de display (comportamiento histórico)
+        self.prompts = list(prompts) if prompts is not None else list(self.labels)
         self.cfg = cfg or config.load_config()
         self.margen_minimo = (margen_minimo if margen_minimo is not None
                               else self.cfg.confianza_ambiguedad)
@@ -86,6 +151,21 @@ class Pipeline:
             self._face_engine = faces_mod.FaceEngine()
         return self._face_engine
 
+    def _textos(self):
+        """Embeddings de texto de los prompts, calculados UNA vez por corrida.
+
+        Sin caché, `zero_shot` re-embedería la taxonomía completa (~140
+        prompts) en CADA archivo. Devuelve None si el clasificador no soporta
+        la optimización (p. ej. los FakeCls de los tests) y se cae al camino
+        antiguo.
+        """
+        cached = getattr(self, "_txt_cache", "__missing__")
+        if cached != "__missing__":
+            return cached
+        fn = getattr(self.classifier, "text_embeddings", None)
+        self._txt_cache = fn(self.prompts) if callable(fn) else None
+        return self._txt_cache
+
     # --- escaneo -------------------------------------------------------------
     def scan(self, folder, recursive=True):
         folder = Path(folder)
@@ -101,14 +181,15 @@ class Pipeline:
                 reasons.append("sin clasificación disponible")
             elif top3[0][2] < self.margen_minimo:
                 reasons.append(f"margen de confianza bajo ({top3[0][2]:.3f} < {self.margen_minimo:.3f})")
-        if q.es_borrosa:
-            reasons.append("imagen borrosa")
-        if q.es_subexpuesta:
-            reasons.append("subexpuesta")
-        if q.es_sobreexpuesta:
-            reasons.append("sobreexpuesta")
-        if q.es_baja_resolucion:
-            reasons.append("baja resolución")
+        if q is not None:  # los vídeos no tienen calidad de imagen (q=None)
+            if q.es_borrosa:
+                reasons.append("imagen borrosa")
+            if q.es_subexpuesta:
+                reasons.append("subexpuesta")
+            if q.es_sobreexpuesta:
+                reasons.append("sobreexpuesta")
+            if q.es_baja_resolucion:
+                reasons.append("baja resolución")
         return ("revision" if reasons else "organize"), reasons
 
     @staticmethod
@@ -120,8 +201,9 @@ class Pipeline:
             "es_screenshot": q.es_screenshot, "score": q.score,
         }
 
-    def _result_from_analysis(self, path, h, fid) -> FileResult:
-        an = self.catalog.get_analysis(fid)
+    def _result_from_analysis(self, path, h, fid, *, cat=None) -> FileResult:
+        cat = cat if cat is not None else self.catalog
+        an = cat.get_analysis(fid)
         q = json.loads(an["quality"]) if an["quality"] else {}
         return FileResult(
             path=str(path), hash=h, is_video=path.suffix.lower() in VIDEO_EXTS,
@@ -131,95 +213,276 @@ class Pipeline:
             face_labels=json.loads(an["face_labels"] or "[]"), quality=q, file_id=fid)
 
     # --- análisis de un archivo ---------------------------------------------
-    def process_file(self, path) -> FileResult:
+    def process_file(self, path, *, cat=None, cancelar=None) -> FileResult:
+        """Analiza y guarda un archivo; las corridas agrupan escrituras por lotes."""
+        return self._process_file(path, cat=cat, cancelar=cancelar, preparar=False)
+
+    def _process_file(self, path, *, cat=None, cancelar=None, preparar=False):
         path = Path(path)
-        h = classify.sha256_file(path)
+        cat = cat if cat is not None else self.catalog
         is_video = path.suffix.lower() in VIDEO_EXTS
-        row = self.catalog.get_file_by_path(path)
+        stat = path.stat()
+
+        # resume rápido (ORG-5/T16b): sin releer el fichero si mtime + tamaño +
+        # análisis guardado coinciden (los `size` de filas heredadas son NULL y
+        # caen al camino de hash, que sigue funcionando).
+        row = cat.get_file_by_path(path)
+        if row is not None:
+            an = cat.get_analysis(int(row["id"]))
+            if (an is not None and row["mtime"] == stat.st_mtime
+                    and row["size"] == stat.st_size
+                    and not _analisis_obsoleto(an, is_video, bool(self.labels))):
+                return self._result_from_analysis(path, an["hash"] or "", int(row["id"]), cat=cat)
+
+        h = classify.sha256_file(path)
+        if cancelar is not None and cancelar():
+            raise dedup.Cancelada()
         fid = int(row["id"]) if row else None
-        # resume (ORG-5/T16b): mismo hash + análisis guardado -> reutilizar
         if fid is not None:
-            an = self.catalog.get_analysis(fid)
-            if an is not None and an["hash"] == h:
-                return self._result_from_analysis(path, h, fid)
-        # calidad (T12); corrupto -> revision sin abortar (T15/ORG-6)
+            an = cat.get_analysis(fid)
+            if an is not None and an["hash"] == h and not _analisis_obsoleto(an, is_video, bool(self.labels)):
+                return self._result_from_analysis(path, h, fid, cat=cat)
+
+        # calidad (T12); los vídeos NO pasan por PIL (bug del falso «ilegible»).
+        # corrupto -> revision sin abortar (T15/ORG-6)
+        q, ancho, alto, dur = None, None, None, None
         try:
-            q = quality.analyze(path)
+            if is_video:
+                ancho, alto, dur = _video_dims(path)
+                if ancho is None:
+                    return self._persist(path, h, is_video, cat=cat, stat=stat, cancelar=cancelar, preparar=preparar,
+                                         decision="revision",
+                                         reasons=["vídeo ilegible (sin fotogramas legibles)"])
+            else:
+                q = quality.analyze(path)
         except Exception as exc:
-            return self._persist(path, h, is_video, decision="revision",
+            return self._persist(path, h, is_video, cat=cat, stat=stat, cancelar=cancelar, preparar=preparar,
+                                 decision="revision",
                                  reasons=[f"archivo ilegible/corrupto ({type(exc).__name__})"],
                                  error=str(exc))
+
         # clasificación SigLIP 2 (CLS-1) + etiquetas automáticas (ETQ-1)
         category, top3, auto_tags = None, [], []
         if self.labels:
             try:
-                res = self.classifier.zero_shot([path], self.labels, top_k=3)[0]
+                txt = self._textos()
+                if txt is not None:
+                    res = self.classifier.zero_shot([path], self.labels, top_k=3,
+                                                    prompts=self.prompts, txt_emb=txt)[0]
+                else:
+                    res = self.classifier.zero_shot([path], self.labels, top_k=3)[0]
                 top3 = [(l, s, m) for (l, s, m) in res.top]
                 category = top3[0][0] if top3 else None
                 auto_tags = classify.auto_tags(res, k=3)
             except Exception:
                 pass
-        # rostros buffalo_l (FAC-1/2) — solo imágenes
+        # rostros buffalo_l (FAC-1/2) — solo imágenes; las detecciones débiles
+        # (falsos positivos, FAC-7) no se cuentan ni etiquetan
         n_faces, face_labels = 0, []
         if not is_video:
             try:
-                rs = self.face_engine.rostros(path)
+                rs = faces_mod.filtro_detecciones(self.face_engine.rostros(path),
+                                                  self.cfg.rostro_confianza, self.cfg.rostro_min_px)
                 n_faces = len(rs)
                 if rs:
                     face_labels = faces_mod.cluster_faces(
                         [f.embedding for f in rs], self.cfg.similitud_facal)
             except Exception:
                 pass
+        if cancelar is not None and cancelar():
+            raise dedup.Cancelada()
         decision, reasons = self._route(top3, q)
-        return self._persist(path, h, is_video, decision=decision, reasons=reasons,
-                             category=category, top3=top3, auto_tags=auto_tags,
-                             n_faces=n_faces, face_labels=face_labels, quality=q)
+        return self._persist(path, h, is_video, cat=cat, stat=stat, cancelar=cancelar, preparar=preparar, decision=decision,
+                             reasons=reasons, category=category, top3=top3,
+                             auto_tags=auto_tags, n_faces=n_faces, face_labels=face_labels,
+                             quality=q, width=ancho, height=alto, duration=dur)
 
     def _persist(self, path, h, is_video, *, decision, reasons, category=None, top3=None,
                  auto_tags=None, n_faces=0, face_labels=None, quality=None,
-                 error=None) -> FileResult:
+                 error=None, cat=None, stat=None, width=None, height=None,
+                 duration=None, cancelar=None, preparar=False):
         path = Path(path)
-        stat = path.stat()
+        cat = cat if cat is not None else self.catalog
+        stat = stat if stat is not None else path.stat()
         qd = self._quality_dict(quality) if quality is not None else {}
-        fid = self.catalog.add_file(path, is_video=is_video,
-                                    width=quality.ancho if quality is not None else None,
-                                    height=quality.alto if quality is not None else None,
-                                    mtime=stat.st_mtime, hash=h)
-        # embedding para el coseno de dedup (NFR-1)
+        ancho = quality.ancho if quality is not None else width
+        alto = quality.alto if quality is not None else height
+        # La inferencia no debe mantener el bloqueo de escritura de SQLite.
         try:
             emb = np.asarray(self.classifier.embed_media(path), dtype=np.float32).reshape(-1)
-            self.catalog.store_embedding(fid, "clip", emb)
         except Exception:
-            pass
-        self.catalog.store_analysis(fid, hash=h, category=category, top3=top3 or [],
-                                    auto_tags=auto_tags or [], decision=decision,
-                                    reasons=reasons, quality=qd, n_faces=n_faces,
-                                    face_labels=face_labels or [])
-        return FileResult(path=str(path), hash=h, is_video=is_video, decision=decision,
-                          reasons=reasons, category=category, top3=top3 or [],
-                          auto_tags=auto_tags or [], n_faces=n_faces,
-                          face_labels=face_labels or [], quality=qd, file_id=fid, error=error)
+            emb = None
+        if cancelar is not None and cancelar():
+            raise Cancelada()
+        resultado = FileResult(path=str(path), hash=h, is_video=is_video, decision=decision,
+                               reasons=reasons, category=category, top3=top3 or [],
+                               auto_tags=auto_tags or [], n_faces=n_faces,
+                               face_labels=face_labels or [], quality=qd, error=error)
+        datos = {"stat": stat, "width": ancho, "height": alto,
+                 "duration": duration, "embedding": emb}
+        if preparar:
+            return resultado, datos
+        self._guardar_preparados(cat, [(resultado, datos)])
+        return resultado
+
+    @staticmethod
+    def _guardar_preparados(cat, preparados):
+        if not preparados:
+            return
+        asignados = []
+        with cat.transaccion_indexado():
+            for resultado, datos in preparados:
+                stat = datos["stat"]
+                fid = cat.add_file(resultado.path, is_video=resultado.is_video,
+                                   width=datos["width"], height=datos["height"],
+                                   mtime=stat.st_mtime, hash=resultado.hash,
+                                   size=stat.st_size, duration=datos["duration"])
+                if datos["embedding"] is not None:
+                    cat.store_embedding(fid, "clip", datos["embedding"])
+                cat.store_analysis(fid, hash=resultado.hash, category=resultado.category,
+                                   top3=resultado.top3, auto_tags=resultado.auto_tags,
+                                   decision=resultado.decision, reasons=resultado.reasons,
+                                   quality=resultado.quality, n_faces=resultado.n_faces,
+                                   face_labels=resultado.face_labels)
+                asignados.append((resultado, fid))
+        for resultado, fid in asignados:
+            resultado.file_id = fid
+
+    # --- indexado (serial o concurrente) -------------------------------------
+    def _run_serial(self, paths, on_progress, cancelar):
+        results: list[FileResult] = []
+        preparados = []
+        def guardar():
+            self._guardar_preparados(self.catalog, preparados)
+            preparados.clear()
+        for i, p in enumerate(paths):
+            try:
+                preparado = self._process_file(p, cancelar=cancelar, preparar=True)
+                if isinstance(preparado, tuple):
+                    resultado, datos = preparado
+                    preparados.append((resultado, datos))
+                else:
+                    resultado = preparado  # análisis reutilizado, sin escritura
+                results.append(resultado)
+            except dedup.Cancelada:
+                guardar()
+                return results, True
+            except Exception as exc:  # un archivo nunca aborta la corrida
+                results.append(self._error_result(p, exc))
+            if len(preparados) >= 32:
+                guardar()
+            if on_progress is not None and not on_progress(i + 1, len(paths)):
+                guardar()
+                return results, True
+            if cancelar is not None and cancelar():
+                guardar()
+                return results, True
+        guardar()
+        return results, False
+
+    def _run_paralelo(self, paths, on_progress, cancelar, workers):
+        """Indexado concurrente con backpressure y cierre cooperativo."""
+        stop = threading.Event()
+
+        def detenido():
+            return stop.is_set() or (cancelar is not None and cancelar())
+
+        if detenido():
+            return [], True
+        # precarga única de modelos: evita carreras de carga perezosa por worker
+        for getter in (lambda: self.classifier, lambda: self.face_engine):
+            try:
+                getter()
+            except Exception:
+                pass  # sin pesos: el stub lanzará por archivo y se registra
+
+        def worker(p):
+            cat = type(self.catalog)(self.catalog.ruta)
+            try:
+                return self.process_file(p, cat=cat, cancelar=detenido)
+            finally:
+                cat.close()
+
+        results: list[FileResult] = []
+        try:
+            with closing(completar(worker, paths, workers=int(workers),
+                                   cancelar=detenido, nombre="indexado")) as completados:
+                try:
+                    for p, fut in completados:
+                        try:
+                            results.append(fut.result())
+                        except dedup.Cancelada:
+                            raise Cancelada() from None
+                        except Exception as exc:  # un archivo nunca aborta la corrida
+                            results.append(self._error_result(p, exc))
+                        if on_progress is not None and not on_progress(len(results), len(paths)):
+                            raise Cancelada()
+                except BaseException:
+                    stop.set()  # antes de cerrar y esperar a los workers en vuelo
+                    raise
+        except Cancelada:
+            return results, True
+        return results, detenido()
+
+    @staticmethod
+    def _error_result(p, exc) -> FileResult:
+        return FileResult(path=str(p), hash="", is_video=p.suffix.lower() in VIDEO_EXTS,
+                          decision="revision",
+                          reasons=[f"error interno ({type(exc).__name__})"], error=str(exc))
 
     # --- dedup sobre el lote (DEC-2) ----------------------------------------
-    def _dedup(self, results):
-        imgs = [r for r in results if not r.is_video and r.error is None]
+    def _dedup(self, results, cancelar=None, workers=1):
+        # «Conservar» persistente (dup_keeps): lo marcado como no duplicado no se
+        # reagrupa en futuros escaneos hasta que el usuario reevalúe la excepción.
+        # Incluye VÍDEOS (punto 4): su phash es la «hoja de contactos» de
+        # fotogramas muestreados (dedup.phash), así que entran al mismo
+        # mecanismo BK-tree + coseno que las fotos.
+        keeps = self.catalog.dup_keep_ids()
+        keeps_h = self.catalog.dup_keep_hashes()  # respaldo por contenido (re-indexados)
+        imgs = [r for r in results if r.error is None and r.file_id is not None
+                and int(r.file_id) not in keeps
+                and not (r.hash and str(r.hash) in keeps_h)]
         if len(imgs) < 2:
             return
-        paths = [Path(r.path) for r in imgs]
-        embs = {}
-        for r in imgs:
-            if r.file_id is not None:
-                e = self.catalog.get_embedding(r.file_id, "clip")
-                if e is not None:
-                    embs[str(r.path)] = e
-        grupos = dedup.find_duplicates(paths, embeddings=embs or None)
+        from .duplicates import catalog_groups
+        from ..engines.work_queue import workers_duplicados
+
+        lookup = {str(Path(r.path)): r for r in imgs}
+        grupos, _, _ = catalog_groups(
+            self.catalog, ({"id": r.file_id, "path": r.path} for r in imgs),
+            workers=min(workers_duplicados(), workers), cancelar=cancelar)
         for gi, g in enumerate(grupos):
-            gset = {str(p) for p in g}
-            members = [r for r in imgs if str(r.path) in gset]
-            best = max(members, key=lambda r: r.quality.get("score", 0.0))  # DEC-2/GAL-5
+            members = [lookup[str(p)] for p in g]
+            best = max(members, key=self._mejor_key(members))  # DEC-2/GAL-5
             for r in members:
                 r.duplicate_group = gi
                 r.is_best_of_group = (r is best)
+
+    def _mejor_key(self, members):
+        """Criterio «mejor copia» (DEC-2/GAL-5): puntuación de calidad y, como
+        desempate, duración + resolución. Los vídeos no pasan por quality.py
+        (score 0), así que entre dos vídeos casi idénticos gana el de más
+        duración/píxeles. Los metadatos se precargan en UNA consulta por lote
+        (troceada para IN gigantes) — antes era una get_file() por miembro,
+        N consultas por grupo."""
+        vid: dict[int, tuple] = {}
+        ids_vid = sorted({int(r.file_id) for r in members
+                          if r.is_video and r.file_id is not None})
+        for i in range(0, len(ids_vid), 900):
+            trozo = ids_vid[i:i + 900]
+            ph = ",".join("?" * len(trozo))
+            for row in self.catalog.con.execute(
+                    f"SELECT id, width, height, duration FROM files WHERE id IN ({ph})",
+                    trozo):
+                vid[int(row["id"])] = (
+                    float(row["duration"] or 0.0),
+                    int((row["width"] or 0) * (row["height"] or 0)))
+
+        def key(r):
+            d, a = vid.get(int(r.file_id), (0.0, 0))
+            return (float(r.quality.get("score", 0.0)), d, a)
+        return key
+
 
     # --- manifest + exportación ---------------------------------------------
     def _build_manifest(self, folder, results, started, finished) -> dict:
@@ -253,25 +516,25 @@ class Pipeline:
                 shutil.copy2(src, tgt)
 
     def run(self, folder, *, on_progress=None, export=False, output_dir=None,
-            manifest_path=None) -> dict:
+            manifest_path=None, workers=1, cancelar=None) -> dict:
         folder = Path(folder)
         started = time.time()
         paths = self.scan(folder)
-        results: list[FileResult] = []
-        for i, p in enumerate(paths):
+        if workers and workers > 1 and len(paths) > 1:
+            results, cancelado = self._run_paralelo(paths, on_progress, cancelar, workers)
+        else:
+            results, cancelado = self._run_serial(paths, on_progress, cancelar)
+        if not cancelado:
             try:
-                results.append(self.process_file(p))
-            except Exception as exc:  # un archivo nunca aborta la corrida
-                results.append(FileResult(path=str(p), hash="", is_video=p.suffix.lower() in VIDEO_EXTS,
-                                          decision="revision",
-                                          reasons=[f"error interno ({type(exc).__name__})"], error=str(exc)))
-            if on_progress is not None and not on_progress(i + 1, len(paths)):
-                break  # cancelación (ORG-3)
-        self._dedup(results)
+                self._dedup(results, cancelar=cancelar, workers=max(1, int(workers or 1)))
+            except dedup.Cancelada:
+                cancelado = True
+        # una corrida cancelada NO escribe manifest (el último bueno se conserva)
         manifest = self._build_manifest(folder, results, started, time.time())
-        if manifest_path:
+        manifest["cancelado"] = cancelado
+        if manifest_path and not cancelado:
             Path(manifest_path).write_text(json.dumps(manifest, ensure_ascii=False, indent=2),
                                            encoding="utf-8")
-        if export and output_dir:
+        if export and output_dir and not cancelado:
             self._export(results, Path(output_dir))
         return manifest

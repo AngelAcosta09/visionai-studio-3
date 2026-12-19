@@ -13,6 +13,14 @@ from __future__ import annotations
 import base64
 import hashlib
 import io
+import os
+import re
+import stat
+import tempfile
+import threading
+import time
+from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -20,9 +28,197 @@ if TYPE_CHECKING:  # solo para el chequeador de tipos
     from PIL.Image import Image
 
 
-def ruta_cache(cache_dir: Path, file_id: int, mtime: float | None, tam: int) -> Path:
-    key = hashlib.sha1(f"{file_id}|{mtime}|{tam}".encode("utf-8")).hexdigest()[:20]
+CACHE_TTL_SECONDS = 30 * 24 * 60 * 60
+CACHE_MAX_BYTES = 256 * 1024 * 1024
+_RESCAN_SECONDS = 60
+_CACHE_LOCK = threading.Lock()
+_CACHE_VERSION = "visionai-v1"
+_CACHE_NAME = re.compile(r"[0-9a-f]{20}\.jpg")
+_TEMP_NAME = re.compile(r"\.thumb-[a-z0-9_]+\.part")
+_JPEG_START = b"\xff\xd8"
+_OWNER = b"VisionAI thumbnail cache v1"
+_OWNED_START = _JPEG_START + b"\xff\xfe" + (len(_OWNER) + 2).to_bytes(2, "big") + _OWNER
+
+
+@dataclass
+class _CacheIndex:
+    entries: dict[Path, os.stat_result] = field(default_factory=dict)
+    bytes: int = 0
+    last_scan: float = float("-inf")
+
+    def update(self, path: Path, entry: os.stat_result | None) -> None:
+        previous = self.entries.pop(path, None)
+        if previous is not None:
+            self.bytes -= previous.st_size
+        if entry is not None:
+            self.entries[path] = entry
+            self.bytes += entry.st_size
+
+
+@lru_cache(maxsize=8)
+def _index(directory: Path) -> _CacheIndex:
+    return _CacheIndex()
+
+
+def _is_redirect(entry: os.stat_result) -> bool:
+    return stat.S_ISLNK(entry.st_mode) or bool(
+        getattr(entry, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def _safe_directory(directory: Path, *, create: bool = False) -> bool:
+    # lstat de cada componente, antes de usarlo: no atravesar enlaces ni junctions
+    # ni resolverlos hacia discos/carpetas de originales. No se recorre el árbol.
+    for path in (*reversed(directory.parents), directory):
+        try:
+            entry = path.lstat()
+        except FileNotFoundError:
+            if not create:
+                return False
+            path.mkdir(exist_ok=True)
+            entry = path.lstat()
+        if _is_redirect(entry) or not stat.S_ISDIR(entry.st_mode):
+            return False
+    return True
+
+
+def _regular(path: Path) -> os.stat_result | None:
+    try:
+        entry = path.lstat()
+    except FileNotFoundError:
+        return None
+    if _is_redirect(entry) or not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1:
+        return None
+    return entry
+
+
+def _fingerprint(entry: os.stat_result | None) -> tuple | None:
+    if entry is None:
+        return None
+    # Leer para comprobar la firma puede cambiar atime. No es identidad.
+    return (entry.st_dev, entry.st_ino, entry.st_size, entry.st_mtime_ns)
+
+
+def _owns(f, expected: os.stat_result) -> bool:
+    return (_fingerprint(os.fstat(f.fileno())) == _fingerprint(expected)
+            and f.read(len(_OWNED_START)) == _OWNED_START)
+
+
+def _remove_owned(path: Path, expected: os.stat_result) -> bool:
+    # Nunca se borra por nombre solamente; también se comprueba la firma propia
+    # y que no se haya sustituido el fichero observado antes del borrado.
+    try:
+        if not _safe_directory(path.parent) or _fingerprint(_regular(path)) != _fingerprint(expected):
+            return False
+        with path.open("rb") as f:
+            if not _owns(f, expected):
+                return False
+        if not _safe_directory(path.parent) or _fingerprint(_regular(path)) != _fingerprint(expected):
+            return False
+        path.unlink()
+        return True
+    except OSError:
+        return False
+
+
+def _scan(directory: Path, state: _CacheIndex, now: float) -> None:
+    tick = time.monotonic()
+    if tick - state.last_scan < _RESCAN_SECONDS:
+        return
+    entries = _CacheIndex()
+    for path in directory.iterdir():
+        final = _CACHE_NAME.fullmatch(path.name)
+        if not final and not _TEMP_NAME.fullmatch(path.name):
+            continue
+        entry = _regular(path)
+        if entry is None:
+            continue
+        if now - entry.st_mtime >= CACHE_TTL_SECONDS:
+            if _remove_owned(path, entry):
+                continue
+        if final:
+            # La firma se lee al acceder o al decidir una expulsión. No abrir
+            # miles de JPEG en cada arranque solo para calcular su tamaño.
+            entries.update(path, entry)
+    state.entries, state.bytes, state.last_scan = entries.entries, entries.bytes, tick
+
+
+def _trim(state: _CacheIndex) -> None:
+    if state.bytes <= CACHE_MAX_BYTES:
+        return
+    # Al superar el tope, dejar margen para no ordenar en cada inserción.
+    target = CACHE_MAX_BYTES * 9 // 10
+    for path, entry in sorted(state.entries.items(), key=lambda pair: pair[1].st_mtime_ns):
+        if _remove_owned(path, entry) or _fingerprint(_regular(path)) != _fingerprint(entry):
+            state.update(path, None)
+        elif _safe_directory(path.parent):
+            # Un JPEG ajeno puede coincidir con el nombre; no cuenta para el tope.
+            with path.open("rb") as f:
+                if not _owns(f, entry):
+                    state.update(path, None)
+        if state.bytes <= target:
+            break
+
+
+def ruta_cache(cache_dir: Path, file_id: int, mtime: float | None, tam: int, *, origen: str = "") -> Path:
+    identidad = f"{file_id}|{mtime}|{tam}" + (f"|{origen}" if origen else "")
+    key = hashlib.sha1(identidad.encode("utf-8")).hexdigest()[:20]
     return Path(cache_dir) / f"{key}.jpg"
+
+
+def _read_cache(path: Path, now: float) -> bytes | None:
+    entry = _regular(path)
+    if entry is None:
+        return None
+    if now - entry.st_mtime >= CACHE_TTL_SECONDS:
+        if _remove_owned(path, entry):
+            _index(path.parent).update(path, None)
+        return None
+    with path.open("rb") as f:
+        if not _owns(f, entry):
+            return None
+        body = f.read()
+    if body.endswith(b"\xff\xd9"):
+        return _JPEG_START + body
+    if _remove_owned(path, entry):
+        _index(path.parent).update(path, None)
+    return None
+
+
+def _write_cache(path: Path, raw: bytes) -> None:
+    if not raw.startswith(_JPEG_START) or len(raw) + len(_OWNED_START) > CACHE_MAX_BYTES:
+        return
+    if not _safe_directory(path.parent, create=True):
+        return
+    state = _index(path.parent)
+    now = time.time()
+    _scan(path.parent, state, now)
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        # Ni siquiera sobrescribir un fichero ajeno que coincida con la clave.
+        # Otra petición concurrente ya pudo publicar la misma miniatura.
+        return
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".thumb-", suffix=".part", delete=False) as f:
+            tmp = Path(f.name)
+            f.write(_OWNED_START)
+            f.write(raw[len(_JPEG_START):])
+        if not _safe_directory(path.parent):
+            return
+        # Publicación atómica SIN sustituir un destino ajeno concurrente.
+        # rename en Windows ya ofrece esa garantía; en POSIX se usa hard link.
+        if os.name == "nt":
+            tmp.rename(path)
+        else:
+            os.link(tmp, path)
+    finally:
+        if tmp is not None and _safe_directory(path.parent):
+            tmp.unlink(missing_ok=True)
+    state.update(path, _regular(path))
+    _trim(state)
 
 
 def _frame_video(ruta: Path) -> "Image | None":
@@ -70,11 +266,19 @@ def generar_bytes(ruta, tam: int = 320, *, es_video: bool = False) -> bytes | No
         else:
             from PIL import Image, ImageOps
             img = Image.open(ruta)
+            # JPEG de cámara: decodificación «draft» a escala reducida (libjpeg
+            # baja a 1/2, 1/4… del tamaño pedido). En fotos de 12-50 MP es 3-8×
+            # más rápido y para una miniatura de 320 px el resultado es idéntico.
+            if hasattr(img, "draft"):
+                try:
+                    img.draft("YCbCr", (tam * 4, tam * 4))
+                except Exception:
+                    pass
             img = ImageOps.exif_transpose(img)  # NFR-2: orientación EXIF
         img = img.convert("RGB")
         img.thumbnail((tam, tam))
         buf = io.BytesIO()
-        img.save(buf, "JPEG", quality=78, optimize=True)
+        img.save(buf, "JPEG", quality=78)
         return buf.getvalue()
     except Exception:
         return None
@@ -83,19 +287,29 @@ def generar_bytes(ruta, tam: int = 320, *, es_video: bool = False) -> bytes | No
 def data_uri(ruta, file_id: int, mtime: float | None, tam: int, cache_dir,
              es_video: bool = False) -> str | None:
     """Data-URI JPEG con caché en disco; None si no se puede generar."""
-    cache_dir = Path(cache_dir)
-    p = ruta_cache(cache_dir, file_id, mtime, tam)
+    # Espacio propio y versión nuevos; el caché anterior no tenía firma y no
+    # se puede distinguir de un JPEG original, así que nunca se purga.
+    directory = Path(os.path.abspath(cache_dir)) / _CACHE_VERSION
+    source_key = os.path.normcase(os.path.abspath(ruta))
+    p = ruta_cache(directory, file_id, mtime, tam, origen=f"{int(es_video)}|{source_key}")
+    raw = None
     try:
-        if p.exists() and p.stat().st_size > 0:
-            raw = p.read_bytes()
-        else:
-            raw = generar_bytes(ruta, tam, es_video=es_video)
-            if raw is None:
-                return None
-            cache_dir.mkdir(parents=True, exist_ok=True)
-            tmp = p.with_suffix(".part")
-            tmp.write_bytes(raw)
-            tmp.replace(p)  # escritura atómica: sin cachés a medias
-    except Exception:
-        return None
+        with _CACHE_LOCK:
+            if _safe_directory(directory):
+                now = time.time()
+                state = _index(directory)
+                _scan(directory, state, now)
+                _trim(state)
+                raw = _read_cache(p, now)
+    except OSError:
+        pass  # el caché es prescindible; no perder una miniatura legible
+    if raw is None:
+        raw = generar_bytes(ruta, tam, es_video=es_video)
+        if raw is None:
+            return None
+        try:
+            with _CACHE_LOCK:
+                _write_cache(p, raw)
+        except OSError:
+            pass
     return "data:image/jpeg;base64," + base64.b64encode(raw).decode("ascii")

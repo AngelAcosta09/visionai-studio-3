@@ -1,7 +1,10 @@
 @echo off
 chcp 65001 >nul
 rem ============================================================
-rem  VisionAI Studio 3 - lanzador de la app (F8 / T24, R8: GUI web)
+rem  VisionAI Studio 3 - lanzador DE DEPURACION (F8 / T24, R8).
+rem  Muestra la consola a proposito: util para ver errores.
+rem  El uso diario es el acceso directo del escritorio, que
+rem  lanza launcher.pyw con pythonw.exe (sin ventana negra).
 rem  Usa el venv del proyecto y apunta PYTHONPATH a src (const. #7).
 rem  100%% local: ninguna llamada de red en ejecucion (const. #5).
 rem ============================================================

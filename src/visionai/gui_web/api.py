@@ -10,11 +10,15 @@ Seguridad de datos (const. #3 / DEC-5): los originales NUNCA se mueven,
 renombran ni borran; borrar = marcar en el catálogo (papelera reversible de
 30 días); el vaciado definitivo exige confirmación explícita de la UI.
 Exportación física opcional = solo copia (D-1). Cero red en ejecución
-(const. #5): miniaturas locales, fuentes empaquetadas.
+(const. #5): miniaturas locales, fuentes empaquetadas. Única excepción
+medida: el servidor de medios loopback (127.0.0.1) que permite el
+reproductor de vídeo integrado — sin salida a Internet, se apaga con la
+ventana y solo sirve archivos ya presentes en el catálogo local.
 """
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sqlite3
 import subprocess
@@ -25,11 +29,15 @@ from pathlib import Path
 import numpy as np
 
 from .. import config
+from .. import labels as etiquetas_mod
 from ..core.catalog import Catalog
-from ..core.organize import Pipeline
 from ..core.report import build as build_informe
 from ..gallery import FaceGallery
 from . import thumbs
+from . import chrome
+from .media_server import MediaServer, REPRODUCIBLES_WEB
+
+_log = logging.getLogger("visionai.gui_web")
 
 MANIFESTO_NOMBRE = "ultimo_manifest.json"
 TEMAS_WEB = {"aurora": "Aurora", "vaporwave": "Vaporwave",
@@ -53,6 +61,12 @@ class _SinPesos:
 
     def rostros(self, ruta):  # noqa: ANN001
         raise RuntimeError("pesos faciales no disponibles")
+
+
+def _video_dims(path):
+    """Carga el decodificador sólo para metadatos de vídeos antiguos."""
+    from ..core.organize import _video_dims as dims
+    return dims(path)
 
 
 def _json_lista(texto):
@@ -81,8 +95,19 @@ class Api:
         self._lock = threading.Lock()
         self._tarea = self._tarea_nueva()
         self._dups = None            # caché {"fuente", "grupos"} del análisis en vivo
+        self._keeps = None           # caché {file_id} «conservar» (dup_keeps)
+        self._keeps_hashes = None    # caché {hash} de dup_keeps (respaldo tras re-indexados)
         self._manifest_cache = None  # (mtime, dict|None)
         self._bytes_cache = None     # (ts, total|None)
+        self._bytes_extra = {}       # stat() cacheado por ruta (filas heredadas sin size)
+        self._sim_cache = None       # caché de la matriz CLIP para «similares»
+        self._gen_emb = 0            # se incrementa al indexar/cambiar el catálogo
+        self._media = None           # MediaServer perezoso (reproductor de vídeo)
+        self._media_lock = threading.Lock()
+        # executor acotado de miniaturas a nivel de instancia (antes se creaba
+        # uno nuevo por cada lote de 200 ids); se cierra limpiamente en cerrar()
+        self._thumbs_ex = None
+        self._thumbs_ex_lock = threading.Lock()
         self._window = None         # lo inyecta app.py (diálogos nativos); privado:
                             # pywebview introspecciona attrs públicos del js_api y
                             # tocar window.native revienta con recursión COM
@@ -143,6 +168,23 @@ class Api:
         threading.Thread(target=wrap, daemon=True, name=f"tarea-{tipo}").start()
         return {"ok": True}
 
+    def _diferir(self, fn, intentos: int = 12, intervalo: float = 0.5) -> None:
+        """Reintenta fn() en un hilo daemon hasta que devuelva truthy o agotar
+        los intentos. Para lo que depende de la ventana nativa: en boot() la UI
+        puede llamarnos antes de que exista win.native.Handle. acotado a propósito:
+        un reintento infinito envenenaría el arranque."""
+        def _loop():
+            for i in range(intentos):
+                try:
+                    if fn():
+                        return
+                except Exception as exc:
+                    _log.debug("reintento diferido %d/%d falló: %s", i + 1, intentos, exc)
+                time.sleep(intervalo)
+            _log.warning("reintento diferido agotado tras %d intentos; el motivo viaja "
+                         "en la última respuesta de la API", intentos)
+        threading.Thread(target=_loop, daemon=True, name="reintento-diferido").start()
+
     # --- ajustes / preferencias ------------------------------------------------
     def _leer_ajustes(self) -> dict:
         try:
@@ -185,7 +227,14 @@ class Api:
         self._escribir_ajustes(catalogo=str(r))
         self._manifest_cache = None
         self._bytes_cache = None
+        self._bytes_extra = {}  # las rutas medidas eran del catálogo anterior
         self._dups = None
+        self._keeps = None  # las excepciones «conservar» eran del catálogo anterior
+        self._keeps_hashes = None  # ídem: el respaldo por hash es del catálogo viejo
+        with self._media_lock:  # el servidor de medios apuntaba al catálogo viejo
+            if self._media is not None:
+                self._media.stop()
+                self._media = None
         return {"ok": True, "ruta": str(r)}
 
     # --- estado ----------------------------------------------------------------
@@ -248,14 +297,37 @@ class Api:
         ahora = time.time()
         if self._bytes_cache and ahora - self._bytes_cache[0] < 30:
             return self._bytes_cache[1]
-        total = 0
+        total = None
         try:
             with self._cat() as cat:
-                for r in cat.list_files(in_trash=False):
-                    try:
-                        total += Path(r["path"]).stat().st_size
-                    except OSError:
-                        pass
+                # columna `size` (poblada en indexados nuevos): SUM en SQLite.
+                # Las filas heredadas sin tamaño se completan con stat() por
+                # ruta, medido una sola vez (caché _bytes_extra).
+                fila = cat.con.execute(
+                    "SELECT SUM(size) s, COUNT(*) n FROM files WHERE in_trash=0").fetchone()
+                if fila is not None and fila["s"] is not None:
+                    total = int(fila["s"])
+                    if fila["n"]:
+                        faltan = cat.con.execute(
+                            "SELECT path FROM files WHERE in_trash=0 AND size IS NULL").fetchall()
+                        if faltan:
+                            # Caché POR RUTA: el catálogo heredado puede traer
+                            # miles de filas sin `size`; antes cada expiración
+                            # de 30 s volvía a hacer stat() de todas (costoso
+                            # en discos lentos, y estado() corre en cada
+                            # refrescar()). Ahora cada ruta se mide una sola
+                            # vez; las que ya no existen en disco no se
+                            # cachean y se reintenta en la próxima expiración.
+                            extra = 0
+                            for r in faltan:
+                                p = r["path"]
+                                if p not in self._bytes_extra:
+                                    try:
+                                        self._bytes_extra[p] = Path(p).stat().st_size
+                                    except OSError:
+                                        continue
+                                extra += self._bytes_extra[p]
+                            total += extra
         except sqlite3.Error:
             total = None
         self._bytes_cache = (ahora, total)
@@ -294,17 +366,48 @@ class Api:
             return {"ok": False, "mensaje": f"{type(exc).__name__}: {exc}"}
 
     # --- indexado ----------------------------------------------------------------
-    def indexar(self, carpeta, etiquetas="", exportar=False) -> dict:
+    def _workers_indexado(self) -> int:
+        """Hilos de indexado: I/O + decode + inferencia. Con GPU el cuello es
+        el disco/CPU, así que unos pocos hilos bastan (24 lógicos -> 6)."""
+        return max(2, min(6, (os.cpu_count() or 4) // 4))
+
+    @staticmethod
+    def _resolver_etiquetas(customs: list, tax) -> tuple:
+        """(etiquetas_display, prompts_modelo) según el modo elegido en la UI.
+
+        `tax` viene de la interfaz: "todas" (taxonomía integrada completa),
+        "sel" (lista concreta), "ninguna" (sin clasificación) o "personal"
+        (solo lo escrito a mano). `None` conserva el comportamiento antiguo:
+        texto libre; si además está vacío, taxonomía completa por defecto.
+
+        Los nombres de la taxonomía se EMBEBEN en inglés (SigLIP 2 es
+        monolingüe y rinde mejor así) y se MUESTRAN en español; lo escrito a
+        mano pasa a los dos lados tal cual.
+        """
+        t = str(tax or "").lower()
+        if t == "ninguna":
+            return [], []
+        if t == "todas" or (not t and not customs):
+            return list(etiquetas_mod.LISTA_ES), list(etiquetas_mod.LISTA_PROMPTS)
+        if t == "sel":
+            return list(customs), [etiquetas_mod.MAP_ES_EN.get(x, x) for x in customs]
+        # "personal" o texto libre del modo antiguo
+        return list(customs), list(customs)
+
+    def indexar(self, carpeta, etiquetas="", exportar=False, tax=None) -> dict:
         carp = Path(str(carpeta or "").strip().strip('"'))
         if not carp.is_dir():
             return {"ok": False, "mensaje": f"La carpeta no existe: {carp}"}
-        labels = [s.strip() for s in str(etiquetas or "").split(",") if s.strip()]
+        customs = [s.strip() for s in str(etiquetas or "").split(",") if s.strip()]
+        labels, prompts = self._resolver_etiquetas(customs, tax)
         exportar = bool(exportar)
         ts = time.strftime("%Y%m%d_%H%M%S")
         outdir = self.salida / f"organizado_{ts}"
         manifiesto = self._ruta_manifiesto()
+        workers = self._workers_indexado()
 
         def fn(reportar, cancelar):
+            from ..core.organize import Pipeline
             classifier = self._classifier
             face_engine = self._face_engine
             if classifier is None and not self._estado_modelos()["siglip2"]:
@@ -312,22 +415,93 @@ class Api:
             if face_engine is None and not self._estado_modelos()["buffalo"]:
                 face_engine = _SinPesos()
             with self._cat() as cat:
-                pipe = Pipeline(cat, classifier=classifier, face_engine=face_engine, labels=labels)
+                pipe = Pipeline(cat, classifier=classifier, face_engine=face_engine,
+                                labels=labels, prompts=prompts)
                 def prog(hecho, total):
                     reportar(hecho, total, f"{hecho} de {total} archivos")
                     return not cancelar()
                 man = pipe.run(carp, on_progress=prog, export=exportar,
                                output_dir=str(outdir) if exportar else None,
-                               manifest_path=str(manifiesto))
+                               manifest_path=str(manifiesto),
+                               workers=workers, cancelar=cancelar)
+                cancelado = bool(man.get("cancelado"))
             self._manifest_cache = None
             self._bytes_cache = None
-            self._escribir_ajustes(ultima_carpeta=str(carp), etiquetas=", ".join(labels))
-            return {"total": man.get("total"), "organizadas": man.get("organized"),
+            self._bytes_extra = {}  # el reindex puede haber cambiado tamaños
+            self._sim_cache = None
+            with self._lock:
+                self._gen_emb += 1
+            self._escribir_ajustes(ultima_carpeta=str(carp), etiquetas=str(etiquetas or ""))
+            if cancelado:
+                return {"cancelado": True, "total": man.get("total"),
+                        "procesados": man.get("total"), "mensaje": "Indexado cancelado."}
+            return {"cancelado": False, "total": man.get("total"), "organizadas": man.get("organized"),
                     "revision": man.get("revision"), "grupos": man.get("duplicate_groups"),
                     "errores": man.get("errors"), "duracion_s": man.get("duration_s"),
                     "copias": str(outdir) if exportar else None}
 
         return self._lanzar("indexar", fn, "Preparando indexado…")
+
+    def analizar_biblioteca(self, etiquetas="", tax=None, rostros=True) -> dict:
+        """Analiza filas existentes sin importar ni modificar originales."""
+        customs = [s.strip() for s in str(etiquetas or "").split(",") if s.strip()]
+        if tax not in (None, "todas", "sel", "personal", "ninguna"):
+            return {"ok": False, "mensaje": "Modo de etiquetas desconocido."}
+        labels, prompts = self._resolver_etiquetas(customs, tax)
+        if not labels and not rostros:
+            return {"ok": False, "mensaje": "Selecciona etiquetas o rostros."}
+        estado = self._estado_modelos()
+        faltan = []
+        siglip_path = config.find_model(config.SIGLIP2_ARCH) if labels and self._classifier is None else None
+        if labels and self._classifier is None and (not estado["siglip2"] or not siglip_path or
+                not any(p.is_file() for pattern in ("*.safetensors", "*.bin", "*.pth", "*.pt")
+                        for p in Path(siglip_path).glob(pattern))):
+            faltan.append("SigLIP 2")
+        buffalo_path = config.find_model(config.BUFFALO_L) if rostros and self._face_engine is None else None
+        if rostros and self._face_engine is None and (not estado["buffalo"] or not buffalo_path or
+                not any(p.is_file() for p in Path(buffalo_path).glob('*.onnx'))):
+            faltan.append("buffalo_l")
+        if faltan:
+            return {"ok": False, "mensaje": "Faltan modelos: " + ", ".join(faltan), "modelos_faltantes": faltan}
+
+        def fn(reportar, cancelar):
+            from ..core.library_analysis import analizar
+            classifier = self._classifier
+            face_engine = self._face_engine
+            if labels and classifier is None:
+                from ..engines.classify import Classifier
+                classifier = Classifier.load()
+            if rostros and face_engine is None:
+                from ..engines.faces import FaceEngine
+                face_engine = FaceEngine()
+            with self._cat() as cat:
+                return analizar(cat, labels=labels, prompts=prompts,
+                                classifier=classifier if labels else None,
+                                face_engine=face_engine if rostros else None,
+                                reportar=reportar, cancelar=cancelar)
+        return self._lanzar("analizar_biblioteca", fn, "Preparando análisis de biblioteca…")
+
+    def sugerencias_biblioteca(self, file_id) -> dict:
+        """Similitudes de coseno no calibradas: sugerencias, no etiquetas asignadas."""
+        fid = int(file_id)
+        with self._cat() as cat:
+            file = cat.get_file(fid)
+            if file is None:
+                return {"ok": False, "mensaje": "Archivo no encontrado."}
+            has_state = cat.con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='library_analysis_state'").fetchone()
+            state = cat.con.execute("SELECT mtime_ns,size FROM library_analysis_state WHERE file_id=? AND kind='tags'", (fid,)).fetchone() if has_state else None
+            try:
+                stat = Path(file['path']).stat()
+                vigente = bool(state and stat.st_mtime_ns == state['mtime_ns'] and stat.st_size == state['size'])
+            except OSError:
+                vigente = False
+            rows = cat.con.execute("""SELECT s.label, s.score,
+                EXISTS (SELECT 1 FROM tags t JOIN file_tags ft ON ft.tag_id=t.id
+                        WHERE ft.file_id=s.file_id AND t.name=s.label AND t.kind='manual') AS accepted
+                FROM library_analysis_suggestions s WHERE s.file_id=? ORDER BY s.rank""", (fid,)).fetchall()
+        return {"ok": True, "revisables": True, "vigentes": vigente,
+                "sugerencias": [{"nombre": r["label"], "similitud": float(r["score"]),
+                                 "aceptada": bool(r["accepted"])} for r in rows] if vigente else []}
 
     def progreso(self) -> dict:
         with self._lock:
@@ -343,19 +517,68 @@ class Api:
             self._tarea["cancelar"] = True
         return {"ok": True, "mensaje": "Cancelando…"}
 
+    def etiquetas_sugeridas(self) -> dict:
+        """Taxonomía integrada para la clasificación automática (CLS-1/ETQ-1).
+
+        Devuelve los nombres en ESPAÑOL por categoría (lo que ve y busca el
+        usuario); el motor embebe sus equivalentes en inglés (mejor
+        rendimiento de SigLIP 2) vía `MAP_EN_ES`.
+        """
+        return {"ok": True,
+                "categorias": {k: [es for es, _en in v] for k, v in etiquetas_mod.TAXONOMIA.items()},
+                "total": etiquetas_mod.TOTAL}
+
+    def pintar_titulo(self, rgb=0, oscuro=True, _reintentando: bool = False) -> dict:
+        """Tiñe la barra de título NATIVA (DWM) para que siga el tema de la app.
+
+        La UI la llama al cambiar tema/modo con el color de la barra superior
+        ya resuelto por CSS (COLORREF BGR: 0x00BBGGRR). En Windows 11 además
+        fija el color del caption y del texto. Best-effort: si algo falla
+        (build antigua), el motivo viaja en «mensaje» en vez de fallar en
+        silencio. Si win.native.Handle aún no existe (la UI arrancó antes que
+        la ventana), se programa un reintento diferido idempotente."""
+        hwnd = self._hwnd()
+        if not hwnd:
+            if not _reintentando:
+                self._diferir(lambda: bool(self.pintar_titulo(rgb, oscuro, True).get("ok")))
+                _log.info("pintar_titulo: la ventana nativa aún no tiene Handle; "
+                          "reintento diferido programado")
+            return {"ok": False,
+                    "mensaje": ("La ventana nativa aún no existe (la UI llamó antes "
+                                "de crearla); se reintentará automáticamente.")}
+        try:
+            import ctypes
+            dwm = ctypes.windll.dwmapi
+            color = ctypes.c_int(int(rgb) & 0xFFFFFF)
+            modo = ctypes.c_int(1 if oscuro else 0)
+            texto = ctypes.c_int(0xFFFFFF if oscuro else 0x001010)
+            dwm.DwmSetWindowAttribute(ctypes.c_void_p(hwnd), 20,
+                                      ctypes.byref(modo), ctypes.sizeof(modo))   # modo oscuro inmersivo
+            dwm.DwmSetWindowAttribute(ctypes.c_void_p(hwnd), 35,
+                                      ctypes.byref(color), ctypes.sizeof(color))  # color del caption (Win11)
+            dwm.DwmSetWindowAttribute(ctypes.c_void_p(hwnd), 36,
+                                      ctypes.byref(texto), ctypes.sizeof(texto))  # color del texto (Win11)
+            return {"ok": True}
+        except Exception as exc:  # la UI no puede pintarlo: decir por qué, sin romper nada
+            _log.warning("pintar_titulo falló: %s: %s", type(exc).__name__, exc)
+            return {"ok": False, "mensaje": f"No se pudo tiñir la barra nativa: {type(exc).__name__}: {exc}"}
+
     # --- listado / facetas --------------------------------------------------------
     def listar(self, filtros=None) -> dict:
         f = filtros or {}
-        where, args = ["f.in_trash = ?"], [1 if f.get("papelera") else 0]
+        where: list = ["f.in_trash = ?"]
+        args: list = [1 if f.get("papelera") else 0]
         q = str(f.get("q") or "").strip()
         if q:
             like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
             where.append("(f.path LIKE ? ESCAPE '\\' "
                          "OR EXISTS(SELECT 1 FROM file_tags ft2 JOIN tags t2 ON t2.id=ft2.tag_id "
                          "  WHERE ft2.file_id=f.id AND t2.name LIKE ? ESCAPE '\\') "
+                         "OR EXISTS(SELECT 1 FROM face_links fl3 JOIN persons p3 ON p3.id=fl3.person_id "
+                         "  WHERE fl3.file_id=f.id AND fl3.state!='rejected' AND p3.name LIKE ? ESCAPE '\\') "
                          "OR EXISTS(SELECT 1 FROM analyses a2 WHERE a2.file_id=f.id "
                          "  AND (a2.category LIKE ? ESCAPE '\\' OR a2.top3 LIKE ? ESCAPE '\\')))")
-            args += [like] * 4
+            args += [like] * 5
         if f.get("categoria"):
             where.append("EXISTS(SELECT 1 FROM analyses a WHERE a.file_id=f.id AND a.category=?)")
             args.append(str(f["categoria"]))
@@ -462,16 +685,55 @@ class Api:
     def detalle(self, file_id: int) -> dict:
         fid = int(file_id)
         with self._cat() as cat:
-            r = cat.con.execute(
-                "SELECT f.*, a.category, a.decision, a.reasons, a.top3, a.auto_tags, "
-                "a.quality, a.n_faces, a.analyzed_at FROM files f "
-                "LEFT JOIN analyses a ON a.file_id=f.id WHERE f.id=?", (fid,)).fetchone()
+            def _q():
+                return cat.con.execute(
+                    "SELECT f.*, a.category, a.decision, a.reasons, a.top3, a.auto_tags, "
+                    "a.quality, a.n_faces, a.analyzed_at FROM files f "
+                    "LEFT JOIN analyses a ON a.file_id=f.id WHERE f.id=?", (fid,)).fetchone()
+            r = _q()
             if r is None:
                 return {"ok": False, "mensaje": "Ese archivo ya no está en el catálogo."}
+            if r["is_video"] and r["width"] is None:
+                # vídeos indexados antes de guardar dimensiones: backfill perezoso
+                # (antes salía «Dimensiones: —» en el panel del visor).
+                # _video_dims devuelve (ancho, alto, duración): la duración se
+                # completa SOLO si aún no hay (COALESCE), nunca pisa un valor real.
+                w2, h2, dur2 = _video_dims(Path(r["path"]))
+                if w2:
+                    cat.con.execute(
+                        "UPDATE files SET width=?, height=?, duration=COALESCE(duration, ?) "
+                        "WHERE id=?", (w2, h2, dur2, fid))
+                    cat.con.commit()
+                    r = _q()
             item = self._item(cat, r)
             self._anotar_lote(cat, [item])
+            links = cat.links_for_file(fid)
+            tiene_estado = cat.con.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='library_analysis_state'"
+            ).fetchone()
+            estado = cat.con.execute(
+                "SELECT mtime_ns, size FROM library_analysis_state WHERE file_id=? AND kind='faces'",
+                (fid,)).fetchone() if tiene_estado else None
+            try:
+                stat = Path(r["path"]).stat()
+                tamano = stat.st_size
+            except OSError:
+                stat = None
+                tamano = None
+            # Sin huella de origen no se puede atribuir una caja al original.
+            if stat is None:
+                vigente, motivo = False, "archivo_no_disponible"
+            elif estado is None:
+                vigente, motivo = None, "sin_huella_origen" if links else "sin_analizar"
+            elif (stat.st_mtime_ns, stat.st_size) != (estado["mtime_ns"], estado["size"]):
+                vigente, motivo = False, "archivo_modificado"
+            else:
+                vigente, motivo = True, None
+            rostros_estado = {"vigentes": vigente,
+                              "requiere_revision": bool(links) and vigente is not True,
+                              "motivo": motivo}
             caras = []
-            for l in cat.links_for_file(fid):
+            for l in links if vigente is True else []:
                 nombre_persona = None
                 if l["person_id"] is not None:
                     fila = cat.con.execute("SELECT name FROM persons WHERE id=?",
@@ -480,36 +742,200 @@ class Api:
                                       else f"Persona {l['person_id']}")
                 caras.append({"link_id": int(l["id"]), "bbox": json.loads(l["bbox"]),
                               "state": l["state"], "persona_id": l["person_id"],
-                              "persona": nombre_persona})
-            try:
-                tamano = Path(r["path"]).stat().st_size
-            except OSError:
-                tamano = None
+                              "persona": nombre_persona,
+                              # time_ms >= 0: detección de vídeo (el visor usa el
+                              # tiempo para saltar al fotograma del rostro).
+                              "time_ms": int(l["time_ms"]) if "time_ms" in l.keys() else -1})
             grande = thumbs.data_uri(r["path"], fid, r["mtime"], 1280, self._dir_thumbs(),
                                      es_video=bool(r["is_video"]))
             similar = self._similares(cat, fid)
             quality = json.loads(r["quality"]) if r["quality"] else {}
+        # El visor usa VLC. La URL web anterior sigue disponible bajo demanda
+        # mediante video_src(), sin iniciar un servidor al abrir el detalle.
+        video_src = None
+        reproducible = None
+        if r["is_video"]:
+            ext = Path(r["path"]).suffix.lower()
+            reproducible = ext in REPRODUCIBLES_WEB
+
         return {"ok": True, "item": item, "grande": grande, "caras": caras,
-                "similar": similar, "tamano_bytes": tamano, "quality": quality}
+                "similar": similar, "tamano_bytes": tamano, "quality": quality,
+                "video_src": video_src, "reproducible": reproducible,
+                "rostros_estado": rostros_estado}
+
+    # --- reproductor de vídeo ---------------------------------------------------
+    def video_src(self, file_id: int) -> dict:
+        """URL del archivo para el <video> del visor (servidor loopback 127.0.0.1)."""
+        fid = int(file_id)
+        with self._cat() as cat:
+            row = cat.get_file(fid)
+        if row is None or not row["is_video"] or row["in_trash"]:
+            return {"ok": False, "mensaje": "Ese archivo ya no está en el catálogo."}
+        ext = Path(row["path"]).suffix.lower()
+        if ext not in REPRODUCIBLES_WEB:
+            return {"ok": False, "reproducible": False,
+                    "mensaje": (f"El formato {ext or '(sin extensión)'} no lo reproduce el "
+                                "navegador integrado. Ábrelo con «Abrir archivo» o conviértelo "
+                                "a MP4 (H.264/AAC).")}
+        if not Path(row["path"]).is_file():
+            return {"ok": False, "mensaje": "El archivo ya no existe en disco."}
+        with self._media_lock:
+            if self._media is None:
+                # se pasa la RUTA (no una conexión): el servidor abre la suya
+                # por petición (sqlite3 no comparte conexiones entre hilos)
+                self._media = MediaServer(self.ruta_catalogo)
+                self._media.start()
+            url_base = self._media.url_base
+        if not url_base:
+            return {"ok": False, "mensaje": "No se pudo iniciar el servidor de medios."}
+        return {"ok": True, "src": url_base + str(fid), "reproducible": True}
+
+    def cerrar(self) -> dict:
+        """Solicita cancelar tareas y apaga servidor y pool de miniaturas.
+
+        La cancelación es cooperativa; no espera inferencia en el hilo de ventana.
+        """
+        with self._lock:
+            if self._tarea["activa"]:
+                self._tarea["cancelar"] = True
+        with self._media_lock:
+            if self._media is not None:
+                self._media.stop()
+                self._media = None
+        with self._thumbs_ex_lock:
+            ex, self._thumbs_ex = self._thumbs_ex, None
+        if ex is not None:
+            # cancel_futures: los lotes de miniaturas en cola no retienen el
+            # cierre; wait=False para no bloquear el evento de ventana.
+            ex.shutdown(wait=False, cancel_futures=True)
+        return {"ok": True}
+
+    # --- chrome de ventana (barra de título integrada, mockup 5) -----------------
+    def _hwnd(self) -> int:
+        """Handle nativo de la ventana (0 si aún no hay ventana inyectada)."""
+        win = getattr(self, "_window", None)
+        if win is None:
+            return 0
+        try:
+            handle = getattr(getattr(win, "native", None), "Handle", None)
+            if handle is None:
+                return 0
+            # Python.NET expone System.IntPtr, no convertible con int(ptr).
+            return handle.ToInt64() if hasattr(handle, "ToInt64") else int(handle)
+        except Exception:
+            _log.exception("No se pudo consultar el identificador de ventana")
+            return 0
+
+    def ventana_redimensionar(self, borde, ancho, alto) -> dict:
+        """Mantiene fijo el lado opuesto y respeta el mínimo de la ventana."""
+        from webview.window import FixPoint
+        win = self._window
+        hwnd = self._hwnd()
+        if win is None or not hwnd or borde not in ("n", "s", "e", "w", "nw", "ne", "sw", "se"):
+            return {"ok": False, "mensaje": "Ventana o borde no disponible."}
+        if chrome.maximizada(hwnd):
+            return {"ok": True}
+        fijo = FixPoint.EAST if "w" in borde else FixPoint.WEST
+        fijo |= FixPoint.SOUTH if "n" in borde else FixPoint.NORTH
+        mw, mh = win.min_size
+        win.resize(max(mw, int(ancho)), max(mh, int(alto)), fijo)
+        return {"ok": True}
+
+    def ventana_minimizar(self) -> dict:
+        win = getattr(self, "_window", None)
+        if win is None:
+            return {"ok": False, "mensaje": "Sin ventana."}
+        try:
+            win.minimize()
+            return {"ok": True}
+        except Exception as exc:
+            return {"ok": False, "mensaje": f"No se pudo minimizar: {exc}"}
+
+    def ventana_alternar_maximizar(self) -> dict:
+        """Maximiza/restaura: doble clic en la barra de título o botón □."""
+        win = getattr(self, "_window", None)
+        if win is None:
+            return {"ok": False, "mensaje": "Sin ventana."}
+        try:
+            # WinForms: Form.WindowState 2 = Maximized (win.state es un dict de
+            # estado JS, no el estado de la ventana).
+            form = getattr(win, "native", None)
+            maximizado = form is not None and int(getattr(form, "WindowState", 0)) == 2
+            if maximizado:
+                win.restore()
+            else:
+                win.maximize()
+            return {"ok": True}
+        except Exception as exc:
+            return {"ok": False, "mensaje": f"No se pudo maximizar: {exc}"}
+
+    def ventana_cerrar(self) -> dict:
+        """Cierra la ventana con su pipeline normal (eventos.closed -> cerrar()).
+        PostMessage desde el hilo de la UI evita llamar a la API COM fuera de hilo."""
+        hwnd = self._hwnd()
+        if not hwnd:
+            return {"ok": False, "mensaje": "Sin ventana nativa."}
+        # Dar tiempo al puente para responder antes de liberar WebView2.
+        def cerrar_despues():
+            if self._hwnd() == hwnd and not chrome.enviar_wm_close(hwnd):
+                _log.error("Windows rechazó WM_CLOSE")
+        threading.Timer(0.12, cerrar_despues).start()
+        return {"ok": True}
+
+    def _matriz_clip(self, cat: Catalog):
+        """Matriz CLIP (ids × dim, float16) del catálogo activo, cacheada.
+
+        La clave incluye conteos de la BD (archivos vivos + embeddings), así
+        que se invalida sola al indexar, papelar o restaurar; `indexar` además
+        limpia la caché explícitamente. Sin caché, abrir el detalle de un
+        archivo releía TODOS los embeddings del catálogo con numpy en Python
+        puro (lento a partir de miles de fotos).
+        """
+        n_act = cat.con.execute("SELECT COUNT(*) n FROM files WHERE in_trash=0").fetchone()["n"]
+        st = cat.con.execute(
+            "SELECT COUNT(*) n, COALESCE(MAX(file_id),0) mx FROM embeddings WHERE kind='clip'"
+        ).fetchone()
+        clave = (self._gen_emb, n_act, st["n"], st["mx"])
+        caché = self._sim_cache
+        if caché is not None and caché[0] == clave:
+            return caché[1], caché[2]
+        filas = cat.con.execute(
+            "SELECT e.file_id, e.blob FROM embeddings e JOIN files f ON f.id=e.file_id "
+            "WHERE e.kind='clip' AND f.in_trash=0").fetchall()
+        pares = [(int(f_["file_id"]), np.frombuffer(f_["blob"], dtype=np.float32))
+                 for f_ in filas]
+        if pares:
+            dim = pares[0][1].shape[0]
+            pares = [(i, m) for i, m in pares if m.shape == (dim,)]
+            ids = np.array([i for i, _ in pares], dtype=np.int64)
+            mat = np.vstack([m for _, m in pares]).astype(np.float16) if pares \
+                else np.zeros((0, dim), np.float16)
+        else:
+            ids = np.zeros(0, np.int64)
+            mat = np.zeros((0, 0), np.float16)
+        self._sim_cache = (clave, ids, mat)
+        return ids, mat
 
     def _similares(self, cat: Catalog, fid: int, k: int = 6) -> list:
         emb = cat.get_embedding(fid, "clip")
         if emb is None:
             return []
-        filas = cat.con.execute(
-            "SELECT e.file_id, e.blob FROM embeddings e JOIN files f ON f.id=e.file_id "
-            "WHERE e.kind='clip' AND f.in_trash=0 AND e.file_id != ?", (fid,)).fetchall()
-        puntuados = []
-        for fila in filas:
-            vec = np.frombuffer(fila["blob"], dtype=np.float32)
-            if vec.shape == emb.shape:
-                puntuados.append((float(np.dot(emb, vec)), int(fila["file_id"])))
-        puntuados.sort(reverse=True)
+        ids, mat = self._matriz_clip(cat)
+        if len(ids) == 0 or mat.shape[1] != emb.shape[0]:
+            return []
+        m = ids != fid
+        ids2, mat2 = ids[m], mat[m]
+        if len(ids2) == 0:
+            return []
+        puntuados = mat2 @ emb.astype(np.float16)
+        k = min(k, len(puntuados))
+        top = np.argpartition(puntuados, -k)[-k:]
+        top = top[np.argsort(puntuados[top])[::-1]]
         out = []
-        for _sim, otro in puntuados[:k]:
-            row = cat.get_file(otro)
+        for j in top:
+            row = cat.get_file(int(ids2[j]))
             if row is not None:
-                out.append({"id": otro, "nombre": Path(row["path"]).name})
+                out.append({"id": int(ids2[j]), "nombre": Path(row["path"]).name})
         return out
 
     def miniaturas(self, ids, tam=320) -> dict:
@@ -521,14 +947,33 @@ class Api:
         with self._cat() as cat:
             filas = {int(r["id"]): r for r in cat.con.execute(
                 f"SELECT * FROM files WHERE id IN ({ph})", ids)}
-        for i in ids:
+
+        def _una(i):
             r = filas.get(i)
             if r is None:
-                out[str(i)] = None
-                continue
-            out[str(i)] = thumbs.data_uri(r["path"], i, r["mtime"], int(tam),
-                                          self._dir_thumbs(), es_video=bool(r["is_video"]))
-        return out
+                return str(i), None
+            return str(i), thumbs.data_uri(r["path"], i, r["mtime"], int(tam),
+                                           self._dir_thumbs(), es_video=bool(r["is_video"]))
+
+        # generación paralela: PIL/cv2 sueltan el GIL decodificando; con 200
+        # ids por lote y fotos de cámara (~100 ms cada una) se nota mucho.
+        # Executor acotado a nivel de instancia (se cierra en cerrar()): antes
+        # se creaba y destruía uno por lote, pagando el arranque de hilos en
+        # cada scroll.
+        if len(ids) > 2:
+            pares = list(self._executor_thumbs().map(_una, ids))
+        else:
+            pares = [_una(i) for i in ids]
+        return dict(pares)
+
+    def _executor_thumbs(self):
+        """Executor de miniaturas (creado perezosamente; cerrarlo en cerrar())."""
+        from concurrent.futures import ThreadPoolExecutor
+        with self._thumbs_ex_lock:
+            if self._thumbs_ex is None:
+                self._thumbs_ex = ThreadPoolExecutor(max_workers=8,
+                                                     thread_name_prefix="thumbs")
+            return self._thumbs_ex
 
     # --- acciones sobre archivos ----------------------------------------------------
     def favorito(self, ids, valor) -> dict:
@@ -545,6 +990,7 @@ class Api:
             for fid in ids:
                 cat.trash_file(int(fid))
                 n += 1
+        self._dups = None  # los grupos de duplicados pueden quedar obsoletos
         return {"ok": True, "n": n, "mensaje": f"{n} archivo(s) en la papelera (recuperables 30 días)."}
 
     def restaurar(self, ids) -> dict:
@@ -553,23 +999,37 @@ class Api:
             for fid in ids:
                 cat.restore_file(int(fid))
                 n += 1
+        self._dups = None
         return {"ok": True, "n": n}
 
     def vaciar_papelera(self) -> dict:
         with self._cat() as cat:
             ids = cat.purge_trashed()
         self._bytes_cache = None
+        self._bytes_extra = {}  # rutas purgadas o re-indexadas después
+        self._dups = None
+        self._sim_cache = None
+        # purge_trashed retira también las excepciones dup_keeps de los ids
+        # purgados: las cachés en memoria quedarían obsoletas y sus hashes
+        # seguirían excluyendo archivos idénticos re-indexados después.
+        self._keeps = None
+        self._keeps_hashes = None
         return {"ok": True, "n": len(ids),
                 "mensaje": f"{len(ids)} archivo(s) retirados del catálogo. Los originales en disco no se tocaron."}
 
     def deshacer(self) -> dict:
         with self._cat() as cat:
-            corr = cat.undo_last()
-            if corr is None:
+            # Se valida el tipo ANTES de consumir: un tipo no reconocido no debe
+            # borrar la corrección (antes undo_last() la eliminaba primero).
+            row = cat.con.execute("SELECT kind FROM corrections ORDER BY id DESC LIMIT 1").fetchone()
+            if row is None:
                 return {"ok": False, "mensaje": "No hay correcciones que deshacer."}
+            kind = row["kind"]
+            if kind not in ("face_assign", "face_reject", "tag_batch", "person_merge"):
+                return {"ok": False, "mensaje": f"Corrección no reconocida ({kind})."}
+            corr = cat.undo_last(kind)  # consume exactamente la última validada
             payload = corr.get("payload") or {}
             cambios = payload.get("cambios", [])
-            kind = corr.get("kind")
             if kind in ("face_assign", "face_reject"):
                 for c in cambios:
                     cat.set_link_person(c["link_id"], c["prev_person_id"], c["prev_state"])
@@ -581,8 +1041,15 @@ class Api:
                     else:
                         cat.untag_file(c["file_id"], c["tag_id"])
                 msg = f"Cambio de etiquetas «{payload.get('etiqueta', '')}» deshecho."
-            else:
-                return {"ok": False, "mensaje": f"Corrección no reconocida ({kind})."}
+            else:  # person_merge: recrear origen (mismo id) antes de devolverle sus enlaces
+                cat.con.execute("INSERT OR IGNORE INTO persons(id, name, created_at) VALUES(?,?,?)",
+                                (payload.get("origen_id"), payload.get("origen_nombre"), time.time()))
+                cat.con.execute("UPDATE persons SET name=? WHERE id=?",
+                                (payload.get("destino_nombre_anterior"), payload.get("destino_id")))
+                for c in cambios:
+                    cat.set_link_person(c["link_id"], c["prev_person_id"], c["prev_state"])
+                cat.con.commit()
+                msg = "Fusión de personas deshecha."
         return {"ok": True, "mensaje": msg}
 
     # --- etiquetas (ETQ) ---------------------------------------------------------------
@@ -725,12 +1192,35 @@ class Api:
             cat.delete_person(int(person_id))
         return {"ok": True, "mensaje": "Persona eliminada; sus rostros quedaron sin asignar."}
 
+    def persona_fusionar(self, origen_id, destino_id) -> dict:
+        """Fusiona la persona origen en la destino: sus rostros pasan a destino
+        y origen desaparece (deshacible con «Deshacer»). Para cuando el
+        reconocimiento fragmentó a la misma persona en varias tarjetas."""
+        try:
+            o, d = int(origen_id), int(destino_id)
+        except (TypeError, ValueError):
+            return {"ok": False, "mensaje": "Persona no válida."}
+        if o == d:
+            return {"ok": False, "mensaje": "Elige dos personas distintas."}
+        with self._cat() as cat:
+            try:
+                r = cat.person_fusionar(o, d)
+            except ValueError as exc:
+                return {"ok": False, "mensaje": str(exc)}
+            except Exception as exc:
+                return {"ok": False, "mensaje": f"No se pudo fusionar: {type(exc).__name__}: {exc}"}
+        if r["n_links"]:
+            return {"ok": True, "n": r["n_links"],
+                    "mensaje": (f"Fusión completada: {r['n_links']} rostro(s) pasaron a la persona "
+                                "destino. Deshacible desde «Deshacer».")}
+        return {"ok": True, "n": 0,
+                "mensaje": "Fusión completada (la persona origen no tenía rostros asignados). Deshacible."}
+
     def agrupar_rostros(self) -> dict:
         def fn(reportar, cancelar):
-            reportar(0, 1, "Agrupando rostros detectados…")
+            from ..core.library_analysis import agrupar_pendientes
             with self._cat() as cat:
-                personas = FaceGallery(cat, engine=self._face_engine).cluster()
-            return {"personas": len(personas)}
+                return agrupar_pendientes(cat, reportar, cancelar)
         return self._lanzar("agrupar", fn, "Agrupando rostros…")
 
     def caras_asociar(self, ids, person_id) -> dict:
@@ -781,9 +1271,94 @@ class Api:
         return self._lanzar("caras", fn, "Marcando rostros como «no pertenece»…")
 
     # --- duplicados (GAL-5 / DEC-2) ---------------------------------------------------------
+    def _keeps_set(self) -> set:
+        """{file_id} marcados «conservar» (dup_keeps). Caché invalidada al
+        conservar/reevaluar o al cambiar de catálogo."""
+        if self._keeps is None:
+            try:
+                with self._cat() as cat:
+                    self._keeps = cat.dup_keep_ids()
+            except Exception:
+                self._keeps = set()  # catálogo inaccesible: no se excluye nada
+        return self._keeps
+
+    def _keeps_hashes_set(self) -> set:
+        """{hash} no vacíos de dup_keeps — respaldo de la exclusión por file_id.
+        Un re-indexado que reasigne ids (fila recreada) conserva el hash sha256
+        del contenido; sin este respaldo, la excepción «conservar» se perdería
+        en la práctica. Se invalida junto con _keeps."""
+        if self._keeps_hashes is None:
+            try:
+                with self._cat() as cat:
+                    self._keeps_hashes = cat.dup_keep_hashes()
+            except Exception:
+                self._keeps_hashes = set()  # catálogo inaccesible: no se excluye nada
+        return self._keeps_hashes
+
+    def _excluir_conservados(self, estado):
+        """Censura de los grupos los miembros marcados «conservar»: la decisión
+        persiste y un re-escaneo no debe reabrirlos. La exclusión es por
+        file_id y, como respaldo, por hash no vacío (sobrevive a re-indexados
+        que reasignan ids). Un grupo que se queda con menos de 2 miembros deja
+        de ser un duplicado."""
+        keeps = self._keeps_set()
+        keeps_h = self._keeps_hashes_set()
+        if not keeps and not keeps_h:
+            return estado
+        grupos = []
+        for g in estado["grupos"]:
+            miembros = [dict(m) for m in g["miembros"]
+                        if m.get("file_id") not in keeps
+                        and not (m.get("hash") and str(m["hash"]) in keeps_h)]
+            if len(miembros) >= 2:
+                mejor = max(miembros, key=self._clave_mejor)
+                for m in miembros:
+                    m["mejor"] = m is mejor
+                grupos.append({"grupo": g["grupo"], "miembros": miembros})
+        return {"fuente": estado["fuente"], "grupos": grupos}
+
+    @staticmethod
+    def _clave_mejor(m) -> tuple:
+        """«Mejor copia» (DEC-2/GAL-5): puntuación de calidad y, como desempate,
+        duración + resolución (los vídeos tienen score 0)."""
+        return (float(m.get("score") or 0.0), float(m.get("duracion") or 0.0),
+                int(m.get("ancho") or 0) * int(m.get("alto") or 0))
+
+    def _enriquecer_miembros(self, grupos) -> None:
+        """Añade a los miembros los metadatos de vídeo (video/duración/resolución).
+
+        `grupos`: lista de {"grupo", "miembros"} (la forma que devuelve el
+        manifest). El manifest no trae esos metadatos, pero el catálogo es la
+        fuente de verdad (el pipeline los guardó en `files`). Best-effort: si
+        un archivo desapareció del catálogo, los campos quedan en None/False."""
+        ids = sorted({m["file_id"] for g in grupos for m in g["miembros"]
+                      if m.get("file_id") is not None})
+        if not ids:
+            return
+        info: dict = {}
+        with self._cat() as cat:
+            for i in range(0, len(ids), 900):
+                trozo = ids[i:i + 900]
+                ph = ",".join("?" * len(trozo))
+                for r in cat.con.execute(
+                        f"SELECT id, is_video, width, height, duration "
+                        f"FROM files WHERE id IN ({ph})", trozo):
+                    info[int(r["id"])] = r
+        for g in grupos:
+            for m in g["miembros"]:
+                r = info.get(m.get("file_id"))
+                m["video"] = bool(r["is_video"]) if r else False
+                m["duracion"] = r["duration"] if r else None
+                m["ancho"] = r["width"] if r else None
+                m["alto"] = r["height"] if r else None
+
     def _dups_estado(self):
         """Grupos de duplicados: del último manifest si existe, si no del
-        análisis en vivo cacheado."""
+        análisis en vivo cacheado. El análisis solicitado por el usuario tiene
+        prelación, incluso si ya no quedan grupos. Las excepciones se mantienen.
+        """
+        if self._dups is not None:
+            return self._excluir_conservados(self._dups)
         man = self._manifest()
         if man is not None:
             grupos: dict = {}
@@ -796,15 +1371,19 @@ class Api:
                     "file_id": f.get("file_id"), "path": f.get("path"),
                     "nombre": Path(f.get("path") or "").name,
                     "score": round(float(score or 0.0), 3),
+                    # hash sha256 del contenido: respaldo de la exclusión
+                    # «conservar» cuando un re-indexado reasigna file_ids
+                    "hash": f.get("hash"),
                     "mejor": bool(f.get("is_best_of_group"))})
             if grupos:
                 salida = [{"grupo": g, "miembros": m} for g, m in sorted(grupos.items())]
+                self._enriquecer_miembros(salida)
                 for g in salida:
-                    mejor = max(g["miembros"], key=lambda m: m["score"])
+                    mejor = max(g["miembros"], key=self._clave_mejor)
                     for m in g["miembros"]:
                         m["mejor"] = m is mejor
-                return {"fuente": "manifest", "grupos": salida}
-        return self._dups
+                return self._excluir_conservados({"fuente": "manifest", "grupos": salida})
+        return None
 
     def duplicados(self) -> dict:
         estado = self._dups_estado()
@@ -815,52 +1394,124 @@ class Api:
 
     def duplicados_analizar(self) -> dict:
         def fn(reportar, cancelar):
-            from ..engines import dedup  # import pesado, solo aquí
-            with self._cat() as cat:
-                pares = []
-                for r in cat.list_files(in_trash=False):
-                    if r["is_video"]:
-                        continue
-                    p = Path(r["path"])
-                    if p.exists():
-                        pares.append((int(r["id"]), p))
-                reportar(0, len(pares), "Calculando hashes perceptuales…")
-                if cancelar():
-                    return {"grupos": 0}
-                embs = {}
-                for i, (fid, p) in enumerate(pares):
-                    e = cat.get_embedding(fid, "clip")
-                    if e is not None:
-                        embs[str(p)] = e
-                    if i % 25 == 0:
-                        reportar(i, len(pares), "Preparando similitud…")
-                        if cancelar():
-                            return {"grupos": 0}
-                rutas = [p for _, p in pares]
-                grupos = dedup.find_duplicates(rutas, embeddings=embs or None)
-                scores = {}
-                for fid, _p in pares:
-                    an = cat.get_analysis(fid)
-                    scores[fid] = round(float(json.loads(an["quality"]).get("score", 0.0))
-                                         if an and an["quality"] else 0.0, 3)
-                salida = []
-                for gi, g in enumerate(grupos):
-                    miembros = []
-                    for p in g:
-                        row = cat.get_file_by_path(p)
-                        if row is None:
-                            continue
-                        miembros.append({"file_id": int(row["id"]), "path": str(p),
-                                         "nombre": p.name,
-                                         "score": scores.get(int(row["id"]), 0.0)})
-                    if len(miembros) >= 2:
-                        mejor = max(miembros, key=lambda m: m["score"])
+            from ..core.duplicates import catalog_groups
+            from ..engines.work_queue import Cancelada, comprobar
+
+            try:
+                with self._cat() as cat:
+                    keeps = cat.dup_keep_ids()
+                    keeps_h = cat.dup_keep_hashes()
+                    rows = {}
+                    for r in cat.con.execute("""SELECT id, path, hash, is_video, duration, width, height
+                                               FROM files WHERE in_trash=0 ORDER BY id"""):
+                        comprobar(cancelar)
+                        if r["id"] not in keeps and r["hash"] not in keeps_h:
+                            rows[r["path"]] = r
+                    grupos, stats, fingerprints = catalog_groups(cat, rows.values(),
+                                                                cancelar=cancelar, reportar=reportar)
+                    ids = [rows[str(p)]["id"] for g in grupos for p in g]
+                    scores = {}
+                    for i in range(0, len(ids), 900):
+                        comprobar(cancelar)
+                        batch = ids[i:i+900]
+                        for r in cat.con.execute(
+                                f"SELECT file_id, quality FROM analyses WHERE file_id IN ({','.join('?'*len(batch))})", batch):
+                            try:
+                                scores[r["file_id"]] = round(float(json.loads(r["quality"] or "{}").get("score", 0)), 3)
+                            except (ValueError, TypeError, AttributeError):
+                                pass
+                    salida = []
+                    for gi, group in enumerate(grupos):
+                        comprobar(cancelar)
+                        miembros = []
+                        for p in group:
+                            r = rows[str(p)]
+                            huella = fingerprints[str(p)]
+                            miembros.append({"file_id": r["id"], "path": str(p), "nombre": p.name,
+                                             "score": scores.get(r["id"], 0.0),
+                                             "hash": huella.full or r["hash"], "video": bool(r["is_video"]),
+                                             "duracion": r["duration"], "ancho": r["width"], "alto": r["height"]})
+                        mejor = max(miembros, key=self._clave_mejor)
                         for m in miembros:
                             m["mejor"] = m is mejor
                         salida.append({"grupo": gi, "miembros": miembros})
+                    comprobar(cancelar)
+            except Cancelada:
+                return {"cancelado": True, "grupos": 0}
             self._dups = {"fuente": "catalogo", "grupos": salida}
-            return {"grupos": len(salida)}
+            _log.info("duplicados: %s", stats)
+            return {"cancelado": False, "grupos": len(salida), "medicion": stats}
         return self._lanzar("duplicados", fn, "Analizando duplicados…")
+
+    # --- duplicados: conservar / excepciones persistentes -------------------------
+    @staticmethod
+    def _ids_validos(ids) -> list:
+        out = []
+        for i in ids or []:
+            try:
+                out.append(int(i))
+            except (TypeError, ValueError):
+                continue
+        return out
+
+    def dups_conservar(self, ids) -> dict:
+        """Marca archivos como «conservar» (no duplicado). La decisión persiste
+        en el catálogo (tabla dup_keeps) y se excluye de futuros análisis y
+        re-escaneos hasta reevaluarla desde «Excepciones conservadas»."""
+        ids = self._ids_validos(ids)
+        if not ids:
+            return {"ok": False, "mensaje": "No hay archivos que conservar."}
+        conservados = 0
+        with self._cat() as cat:
+            for fid in ids:
+                fila = cat.get_file(fid)
+                if fila is None:
+                    continue
+                cat.dup_conservar(fid, str(fila["path"]), fila["hash"])
+                conservados += 1
+        self._keeps = None  # la caché de excepciones es obsoleta
+        self._keeps_hashes = None  # ídem: el respaldo por hash
+        self._dups = None  # el análisis en vivo cacheado puede quedar obsoleto:
+                           # se reconstruye del manifest/catálogo al pedirlo.
+                           # Si no hay manifest, duplicados() pedirá reanalizar
+                           # (mejor que servir grupos con la excepción vigente).
+        if not conservados:
+            return {"ok": False, "mensaje": "Esos archivos ya no están en el catálogo."}
+        return {"ok": True, "n": conservados,
+                "mensaje": ("Conservado: no reaparecerá como duplicado en futuros "
+                            "análisis. Puedes reevaluarlo en «Excepciones conservadas»."
+                            if conservados == 1 else
+                            f"{conservados} archivos conservados: no reaparecerán como "
+                            "duplicados. Puedes reevaluarlos en «Excepciones conservadas».")}
+
+    def dups_reevaluar(self, ids) -> dict:
+        """Retira excepciones «conservar»: los archivos vuelven a poder entrar en
+        futuros análisis de duplicados."""
+        ids = self._ids_validos(ids)
+        if not ids:
+            return {"ok": False, "mensaje": "No hay excepciones que reevaluar."}
+        with self._cat() as cat:
+            n = cat.dup_reevaluar(ids)
+        # invalidación coherente: ambas cachés de excepciones y el análisis en
+        # vivo cacheado (los grupos que se filtraron vuelven a ser válidos)
+        self._keeps = None
+        self._keeps_hashes = None
+        self._dups = None
+        return {"ok": True, "n": n,
+                "mensaje": (f"{n} excepción reevaluada: volverá a analizarse." if n == 1
+                            else f"{n} excepciones reevaluadas: volverán a analizarse.")}
+
+    def dups_excepciones(self) -> dict:
+        """Listado de archivos marcados «conservar» (con datos actuales del
+        catálogo; los que ya no existen siguen listados con su ruta guardada)."""
+        with self._cat() as cat:
+            filas = cat.dup_keeps_lista()
+        return {"ok": True, "excepciones": [
+            {"file_id": int(r["file_id"]),
+             "nombre": Path(r["path"]).name or r["path"],
+             "ruta": r["path"],
+             "cuando": time.strftime("%d/%m/%Y %H:%M", time.localtime(r["decided_at"])),
+             "papelera": bool(r["in_trash"])} for r in filas]}
 
     # --- informe (ORG-4) --------------------------------------------------------------------
     def informe(self):
