@@ -186,13 +186,17 @@ class Api:
         threading.Thread(target=_loop, daemon=True, name="reintento-diferido").start()
 
     # --- ajustes / preferencias ------------------------------------------------
-    # Ancho de miniatura de la galería (slider): rango, paso y defecto únicos
-    # para API y UI. Se persiste en gui_settings.json junto a tema/modo.
+    # Ancho de miniatura de la galería (slider): rango y defecto únicos para
+    # API y UI. Se persiste en gui_settings.json junto a tema/modo. El valor se
+    # guarda tal cual (solo se acota al rango): el paso continuo evita los
+    # «puntos muertos» del arrastre; las miniaturas se siguen pidiendo en
+    # tamaños cuantizados (buckets de tamPedidoThumbs) para no multiplicar la
+    # caché. TAM_THUMB_PASO queda definido por compatibilidad, sin uso.
     TAM_THUMB_DEF, TAM_THUMB_MIN, TAM_THUMB_MAX, TAM_THUMB_PASO = 220, 160, 320, 20
 
     @classmethod
     def _tam_thumb(cls, v, por_defecto=None) -> int:
-        """Entero en [MIN, MAX] alineado al paso; no numérico cae al defecto."""
+        """Entero en [MIN, MAX]; no numérico cae al defecto."""
         if por_defecto is None:
             por_defecto = cls.TAM_THUMB_DEF
         try:
@@ -200,7 +204,7 @@ class Api:
         except (TypeError, ValueError):
             return por_defecto
         v = max(cls.TAM_THUMB_MIN, min(cls.TAM_THUMB_MAX, v))
-        return ((v + cls.TAM_THUMB_PASO // 2) // cls.TAM_THUMB_PASO) * cls.TAM_THUMB_PASO
+        return v
 
     def _leer_ajustes(self) -> dict:
         try:

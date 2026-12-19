@@ -1,8 +1,9 @@
 """Persistencia del ancho de miniatura (slider de galería, dic 2026).
 
 Regla acordada: guardar el tamaño del slider no debe sobrescribir otros
-ajustes (tema/modo) y viceversa; los valores inválidos se acotan o alinean
-al paso, nunca rompen la API ni dejan el ajuste sin valor usable.
+ajustes (tema/modo) y viceversa. El valor se conserva continuo (sin alinear
+al paso: los «puntos muertos» del arrastre se eliminaron, dic 2026), se
+acota al rango [160, 320] y los no numéricos caen al defecto.
 """
 from visionai.core.catalog import Catalog
 from visionai.gui_web.api import Api
@@ -24,11 +25,15 @@ def test_tam_thumb_por_defecto_220(tmp_path):
         a.cerrar()
 
 
-def test_tam_thumb_se_valida_alinea_y_acota(tmp_path):
+def test_tam_thumb_se_valida_con_servidor_continuo(tmp_path):
     a = _api(tmp_path)
     try:
-        a.guardar_ajustes("aurora", "claro", 237)       # alinea al paso 20 -> 240
-        assert a._ajustes_web()["tam_thumb"] == 240
+        a.guardar_ajustes("aurora", "claro", 237)       # continuo: 237 se conserva
+        assert a._ajustes_web()["tam_thumb"] == 237
+        a.guardar_ajustes("aurora", "claro", 238)       # valor consecutivo distinto
+        assert a._ajustes_web()["tam_thumb"] == 238
+        a.guardar_ajustes("aurora", "claro", 237.9)     # flotante -> entero (trunca)
+        assert a._ajustes_web()["tam_thumb"] == 237
         a.guardar_ajustes("aurora", "claro", 9999)      # acota al máximo
         assert a._ajustes_web()["tam_thumb"] == 320
         a.guardar_ajustes("aurora", "claro", -5)        # acota al mínimo

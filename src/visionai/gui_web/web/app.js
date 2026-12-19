@@ -209,12 +209,13 @@ function tamPedidoThumbs() {
   return TAMS_THUMB.find(s => s >= nec) || 480;
 }
 function aplicarTamThumb(v, guardar = false) {
-  const n = Math.max(160, Math.min(320, Math.round((Number(v) || 220) / 20) * 20));
+  /* Valor continuo (sin alinear a múltiplos de 20): ese redondeo creaba los
+     «puntos muertos» al arrastrar. Las miniaturas se siguen pidiendo en
+     tamaños cuantizados (tamPedidoThumbs), así que la caché no se multiplica. */
+  const n = Math.max(160, Math.min(320, Math.round(Number(v) || 220)));
   S.tamThumb = n;
   const de = document.documentElement;
   if (de && de.style) de.style.setProperty("--thumb-w", n + "px");
-  const val = document.querySelector(".gt-val");
-  if (val) val.textContent = n + "px";
   const rng = document.querySelector('[data-rol="tamRange"]');
   if (rng && Number(rng.value) !== n) rng.value = String(n);
   if (guardar) api("guardar_ajustes", S.tema, S.modo, n).catch(() => {});
@@ -541,9 +542,8 @@ async function renderGaleria(vigente = () => S.vista === "galeria") {
     (S.total > 0
       ? `<div class="galeria-tam">` +
         `<span class="gt-ic" title="Tamaño de las miniaturas">${ic("sliders")}</span>` +
-        `<input type="range" class="gt-range" min="160" max="320" step="20" ` +
+        `<input type="range" class="gt-range" min="160" max="320" step="1" ` +
         `value="${S.tamThumb}" data-rol="tamRange" aria-label="Tamaño de las miniaturas">` +
-        `<span class="gt-val">${S.tamThumb}px</span>` +
         `</div>`
       : "") +
     (S.total === 0
@@ -574,14 +574,26 @@ async function cargarMas() {
     S.items = S.items.concat(r.items);
     const grid = $("#grid");
     if (grid) {
-      anexarThumbs(grid, r.items.map(figFoto).join(""), $("#v-galeria"));
-      const btn = grid.parentElement.querySelector('[data-accion="cargar-mas"]');
-      if (btn) btn.remove();
+      /* Cada lote va en su propio bloque .masonry: las columnas CSS se
+         rebalancean DENTRO de un bloque, pero los bloques son independientes
+         entre sí — agregar no mueve las tarjetas existentes (medido dic 2026
+         con 520 ítems sintéticos: un único bloque movía 160 de 240 tarjetas;
+         con bloques, 0 se mueven y los nuevos continúan debajo). Mismo ancho
+         → mismas columnas → bloques alineados. */
+      const sec = grid.parentElement;
+      const lote = document.createElement("div");
+      lote.className = "masonry";
+      lote.innerHTML = r.items.map(figFoto).join("");
+      const lotes = $$(":scope > .masonry", sec);
+      (lotes.length ? lotes[lotes.length - 1] : grid).after(lote);
+      observarThumbs(lote, sec);
+      const viejo = sec.querySelector(".row-c");
+      if (viejo) viejo.remove();
       if (S.items.length < S.total && r.items.length) {
         const resto = document.createElement("div");
         resto.className = "row-c";
         resto.innerHTML = `<button class="btn" data-accion="cargar-mas">Cargar más (${num(S.total - S.items.length)} restantes)</button>`;
-        grid.parentElement.appendChild(resto);
+        sec.appendChild(resto);
       }
     }
   } finally {

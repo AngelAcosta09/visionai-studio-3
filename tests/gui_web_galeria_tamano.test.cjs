@@ -113,17 +113,17 @@ test('el slider pinta en fila propia, aplica al instante y persiste al soltar', 
   });
   h.api.guardar_ajustes = (...args) => { guardadas.push(args); return {ok: true}; };
   const rng = {value: '220', handlers: {}, addEventListener(ev, fn) { this.handlers[ev] = fn; }};
-  const val = {textContent: ''};
   h.sections.set('#v-galeria', root());
   h.sections.set('#selbar', {hidden: true});
   h.sections.set('#selN', {textContent: ''});
   h.sections.set('[data-rol="tamRange"]', rng);
-  h.sections.set('.gt-val', val);
   h.run('S.vista = "galeria"; toast = () => {};');
   await h.run('renderGaleria()');
   const html = h.sections.get('#v-galeria').html;
   assert.match(html, /data-rol="tamRange"/);
   assert.match(html, /value="220"/);
+  assert.ok(!html.includes('gt-val'),
+    'el texto de píxeles se retiró del slider (acuerdo dic 2026)');
   // el deslizador va en fila propia DESPUÉS de la barra de filtros y antes
   // de la masonry: la barra superior no lo arrastra (acuerdo dic 2026)
   const iFiltros = html.indexOf('<div class="filtros">');
@@ -137,17 +137,18 @@ test('el slider pinta en fila propia, aplica al instante y persiste al soltar', 
   rng.handlers.input();
   assert.equal(h.run('S.tamThumb'), 300);
   assert.equal(h.context.document.documentElement.style._p['--thumb-w'], '300px');
-  assert.equal(val.textContent, '300px');
   assert.equal(guardadas.length, 0, 'input no debe persistir (solo change)');
   // soltar: persiste junto con tema y modo actuales
   rng.handlers.change();
   assert.deepEqual(guardadas, [['aurora', 'claro', 300]]);
 });
 
-test('aplicarTamThumb alinea al paso y acota el rango', () => {
+test('aplicarTamThumb conserva el valor continuo y acota el rango', () => {
   const h = harness();
   h.run('aplicarTamThumb(237)');
-  assert.equal(h.run('S.tamThumb'), 240);   // alinea al paso de 20
+  assert.equal(h.run('S.tamThumb'), 237);   // continuo: sin redondeo a múltiplos de 20
+  h.run('aplicarTamThumb(238)');
+  assert.equal(h.run('S.tamThumb'), 238);   // valores consecutivos -> sin «puntos muertos»
   h.run('aplicarTamThumb(9999)');
   assert.equal(h.run('S.tamThumb'), 320);   // acota al máximo
   h.run('aplicarTamThumb(-4)');

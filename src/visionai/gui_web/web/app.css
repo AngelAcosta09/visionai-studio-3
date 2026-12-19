@@ -476,6 +476,10 @@ body.light nav a.on .ic{color:var(--tx)}
 /* column-width (en vez de columns:3): el slider de tamaño fija --thumb-w y el
    número de columnas se deriva del ancho disponible, sin saltos (dic 2026) */
 .masonry{column-width:var(--thumb-w,220px);column-gap:10px}
+/* Paginación por lotes (dic 2026): cada «Cargar más» añade un bloque
+   independiente; los bloques no se rebalancean entre sí, así que las
+   tarjetas existentes no se mueven al agregar. */
+.masonry + .masonry{margin-top:10px}
 .ph{break-inside:avoid;margin:0 0 10px;position:relative;border-radius:14px;overflow:hidden;cursor:pointer;box-shadow:0 2px 8px rgba(40,30,60,.12);outline:none}
 .ph img{width:100%;display:block;object-fit:cover;transition:transform .3s}
 .ph:hover img,.ph:focus-visible img{transform:scale(1.035)}
@@ -493,7 +497,6 @@ body.light nav a.on .ic{color:var(--tx)}
 .galeria-tam .gt-ic{display:flex;color:var(--mu)}
 .galeria-tam .gt-ic .ic{width:14px;height:14px}
 .gt-range{width:130px;accent-color:var(--acc1);cursor:pointer}
-.galeria-tam .gt-val{font-size:10.5px;color:var(--mu);min-width:36px;text-align:right;font-variant-numeric:tabular-nums}
 /* ---- panel derecho ---- */
 .col-right{display:flex;flex-direction:column;gap:14px;min-height:0;overflow-y:auto;padding:var(--gut-scroll)}
 .r-head{display:flex;align-items:center;gap:8px;flex:none}
@@ -524,7 +527,11 @@ body.light nav a.on .ic{color:var(--tx)}
 .tag-row.on{background:color-mix(in srgb,var(--acc1) 9%,transparent);border-radius:7px}
 .tag-row.on .nm{color:var(--acc1);font-weight:600}
 /* Lista de etiquetas del lateral: desplazable con scrollbar tematizada */
-.r-tags{max-height:212px;overflow-y:auto;padding-right:3px}
+/* Halo neumórfico: la sombra (hasta ~17px entre offset+blur) se recortaba
+   contra el borde del contenedor desplazable (derecha e inferior). Padding
+   interior >= halo y margen negativo que cancela el padding de la tarjeta
+   (16px lateral, 15px inferior) para que las píldolas no se desplacen. */
+.r-tags{max-height:212px;overflow-y:auto;padding:17px 16px 15px 16px;margin:-17px -16px -15px -16px}
 .tag-row .nm{width:86px;font-weight:500;flex:none}
 .tag-row .bar{flex:1}
 .tag-row .ct{width:30px;text-align:right;font-size:10.5px;color:var(--mu);flex:none}
