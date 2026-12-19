@@ -512,6 +512,13 @@ body.light nav a.on .ic{color:var(--tx)}
 .chip-t b{font-size:10px;color:var(--mu);font-weight:600}
 .tag-row{display:flex;align-items:center;gap:9px;padding:5px 0;font-size:12px}
 .tag-row+.tag-row{border-top:1px solid var(--bd-soft)}
+/* Categorías clicables del recuadro lateral (galería, dic 2026) */
+.tag-row[data-accion]{cursor:pointer}
+.tag-row[data-accion]:hover .nm{color:var(--acc1)}
+.tag-row.on{background:color-mix(in srgb,var(--acc1) 9%,transparent);border-radius:7px}
+.tag-row.on .nm{color:var(--acc1);font-weight:600}
+/* Lista de etiquetas del lateral: desplazable con scrollbar tematizada */
+.r-tags{max-height:212px;overflow-y:auto;padding-right:3px}
 .tag-row .nm{width:86px;font-weight:500;flex:none}
 .tag-row .bar{flex:1}
 .tag-row .ct{width:30px;text-align:right;font-size:10.5px;color:var(--mu);flex:none}

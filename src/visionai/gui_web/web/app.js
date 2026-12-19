@@ -15,7 +15,7 @@ const S = {
   tema: "aurora",
   modo: "claro",
   filtros: {q: "", categoria: null, etiqueta: null, album_id: null,
-            persona_id: null, favorito: false, video: false, orden: "recientes"},
+            persona_id: null, favorito: false, video: false, imagen: false, orden: "recientes"},
   ctxNombre: null,            // nombre del filtro contextual (álbum/persona/etiqueta)
   items: [], total: 0,
   sel: new Set(),
@@ -339,7 +339,7 @@ function pintaNav() {
 async function go(vista, filtrosParcial = null, ctxNombre = null) {
   if (filtrosParcial !== null) {
     S.filtros = Object.assign({q: "", categoria: null, etiqueta: null, album_id: null,
-      persona_id: null, favorito: false, video: false, orden: "recientes"}, filtrosParcial);
+      persona_id: null, favorito: false, video: false, imagen: false, orden: "recientes"}, filtrosParcial);
   }
   S.ctxNombre = ctxNombre;
   if (S.vista !== vista) {
@@ -511,9 +511,9 @@ async function renderGaleria(vigente = () => S.vista === "galeria") {
   if (!r) { $("#v-galeria").innerHTML = vacio("alert", "No se pudo listar"); return; }
   S.items = r.items; S.total = r.total;
   galeriaLista = true;
-  const f = S.facetas || {categorias: [], etiquetas: []};
-  const chipsCat = f.categorias.map(c =>
-    `<button class="chip ${S.filtros.categoria === c.nombre ? "on" : ""}" data-accion="fil-cat" data-v="${esc(c.nombre)}">${esc(c.nombre)} <b>${num(c.n)}</b></button>`).join("");
+  // Barra superior reducida (acuerdo dic 2026): solo Favoritas, Vídeos,
+  // Imágenes, orden y Seleccionar. Categorías y etiquetas viven en el
+  // recuadro lateral (renderRight) para no saturar la galería.
   const chipCtx = S.ctxNombre
     ? `<span class="chip on" style="cursor:default">${esc(S.ctxNombre)}<button class="chip-x" data-accion="fil-limpiar-ctx" aria-label="Quitar filtro">${ic("x")}</button></span>` : "";
   // dropdown propio con el tema: el <select> nativo abría un popup blanco
@@ -527,10 +527,9 @@ async function renderGaleria(vigente = () => S.vista === "galeria") {
     `</div></span>`;
   $("#v-galeria").innerHTML =
     `<div class="filtros">` +
-    `<button class="chip ${!S.filtros.categoria && !S.filtros.favorito && !S.filtros.video ? "on" : ""}" data-accion="fil-todas">Todas</button>` +
-    chipsCat +
     `<button class="chip ${S.filtros.favorito ? "on" : ""}" data-accion="fil-fav">${ic("heart")} Favoritas</button>` +
     `<button class="chip ${S.filtros.video ? "on" : ""}" data-accion="fil-video">${ic("film")} Vídeos</button>` +
+    `<button class="chip ${S.filtros.imagen ? "on" : ""}" data-accion="fil-imagen">${ic("image")} Imágenes</button>` +
     chipCtx + ordenSel +
     `<button class="chip ${S.modoSel ? "on" : ""}" data-accion="modo-sel" title="Modo selección">${ic("check")} Seleccionar</button>` +
     `</div>` +
@@ -545,7 +544,7 @@ async function renderGaleria(vigente = () => S.vista === "galeria") {
         `</div>`
       : "") +
     (S.total === 0
-      ? (S.filtros.q || S.filtros.categoria || S.filtros.etiqueta || S.filtros.favorito || S.filtros.video || S.filtros.album_id || S.filtros.persona_id
+      ? (S.filtros.q || S.filtros.categoria || S.filtros.etiqueta || S.filtros.favorito || S.filtros.video || S.filtros.imagen || S.filtros.album_id || S.filtros.persona_id
           ? vacio("search", "Sin resultados", "Prueba con otros filtros o limpia la búsqueda.")
           : vacio("image", "Nada indexado todavía", "Indexa una carpeta para ver aquí tus fotos.",
               `<button class="btn" data-accion="ir-indexar">${ic("scan")} Indexar carpeta</button>`))
@@ -898,11 +897,20 @@ function renderRight() {
         tags.map(t => `<button class="chip-t" data-accion="fil-etiqueta" data-v="${esc(t.nombre)}">${esc(t.nombre)} <b>${t.n}</b></button>`).join("") +
         `</div></div>` : "");
   } else if (v === "galeria") {
-    const f = S.facetas || {categorias: []};
+    const f = S.facetas || {categorias: [], etiquetas: []};
+    const ets = (f.etiquetas || []).slice(0, 40);
     cr.innerHTML =
+      // Recuadro de etiquetas (acuerdo dic 2026): filtro lateral de la galería.
+      // Clic filtra; clic de nuevo sobre la activa la quita (toggle en el
+      // handler fil-etiqueta). Shimmer y fondo animado intactos.
+      `<div class="card glass"><h3>Etiquetas</h3>` +
+      (ets.length ? `<div class="chips r-tags">` +
+        ets.map(t => `<button class="chip ${S.filtros.etiqueta === t.nombre ? "on" : ""}" data-accion="fil-etiqueta" data-v="${esc(t.nombre)}" title="Filtrar la galería por «${esc(t.nombre)}» — clic de nuevo para quitar">${esc(t.nombre)} <b>${t.n}</b></button>`).join("") +
+        `</div>`
+        : `<p class="mu">Se rellenan al indexar con etiquetas de IA o al etiquetar a mano.</p>`) + `</div>` +
       `<div class="card glass"><h3>Categorías</h3>` +
       (f.categorias.length ? f.categorias.slice(0, 8).map(c =>
-        `<div class="tag-row"><span class="nm">${esc(c.nombre)}</span><span class="bar"><i style="width:${Math.round(100 * c.n / f.categorias[0].n)}%"></i></span><span class="ct">${c.n}</span></div>`).join("")
+        `<div class="tag-row ${S.filtros.categoria === c.nombre ? "on" : ""}" data-accion="fil-cat" data-v="${esc(c.nombre)}" role="button" tabindex="0" title="Filtrar por «${esc(c.nombre)}»"><span class="nm">${esc(c.nombre)}</span><span class="bar"><i style="width:${Math.round(100 * c.n / f.categorias[0].n)}%"></i></span><span class="ct">${c.n}</span></div>`).join("")
         : `<p class="mu">Se rellenan al indexar con etiquetas de IA.</p>`) + `</div>` +
       `<div class="card glass"><h3>Consejo</h3><p class="mu">Haz clic en una foto para ver el detalle y las sugerencias de la IA. Usa el check (o el modo Seleccionar) para acciones por lotes; todo lo masivo pide confirmación con su alcance.</p></div>`;
   } else if (v === "duplicados") {
@@ -1575,11 +1583,26 @@ async function manejarAccion(btn) {
       return;
     }
     /* galería: filtros */
-    case "fil-todas": clearTimeout(qT); qT = null; S.filtros.categoria = null; S.filtros.favorito = false; S.filtros.video = false; S.filtros.q = ""; $("#q").value = ""; return renderVista();
+    case "fil-todas": clearTimeout(qT); qT = null; S.filtros.categoria = null; S.filtros.favorito = false; S.filtros.video = false; S.filtros.imagen = false; S.filtros.q = ""; $("#q").value = ""; return renderVista();
     case "fil-cat": S.filtros.categoria = (S.filtros.categoria === btn.dataset.v ? null : btn.dataset.v); return renderVista();
     case "fil-fav": S.filtros.favorito = !S.filtros.favorito; return renderVista();
-    case "fil-video": S.filtros.video = !S.filtros.video; return renderVista();
-    case "fil-etiqueta": S.filtros.etiqueta = btn.dataset.v; S.filtros.categoria = null; S.ctxNombre = `Etiqueta: ${btn.dataset.v}`; return go("galeria", {etiqueta: btn.dataset.v, categoria: null}, S.ctxNombre);
+    case "fil-video": S.filtros.video = !S.filtros.video; if (S.filtros.video) S.filtros.imagen = false; return renderVista();
+    case "fil-imagen": S.filtros.imagen = !S.filtros.imagen; if (S.filtros.imagen) S.filtros.video = false; return renderVista();
+    /* En la galería el recuadro lateral filtra en el sitio (toggle: clic de
+       nuevo sobre la etiqueta activa la quita). Desde otras pestañas conserva
+       la navegación a la galería filtrada (el despliegue en la propia pestaña
+       de Etiquetas llega con el rediseño, fase 4). */
+    case "fil-etiqueta": {
+      const v = btn.dataset.v;
+      if (S.vista === "galeria") {
+        const activa = S.filtros.etiqueta === v;
+        S.filtros.etiqueta = activa ? null : v;
+        if (!activa) { S.filtros.categoria = null; S.ctxNombre = null; }
+        return renderVista();
+      }
+      S.filtros.etiqueta = v; S.filtros.categoria = null; S.ctxNombre = `Etiqueta: ${v}`;
+      return go("galeria", {etiqueta: v, categoria: null}, S.ctxNombre);
+    }
     case "fil-limpiar-ctx": S.filtros.etiqueta = null; S.filtros.album_id = null; S.filtros.persona_id = null; S.ctxNombre = null; return go("galeria", S.filtros, null);
     case "modo-sel": S.modoSel = !S.modoSel; $$('.ph').forEach(f => f.classList.toggle("modo-sel", S.modoSel)); btn.classList.toggle("on", S.modoSel); return;
     case "cargar-mas": return cargarMas();

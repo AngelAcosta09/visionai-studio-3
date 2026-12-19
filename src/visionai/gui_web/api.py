@@ -617,6 +617,8 @@ class Api:
             where.append("f.favorite=1")
         if f.get("video"):
             where.append("f.is_video=1")
+        if f.get("imagen"):
+            where.append("f.is_video=0")
         orden = _ORDENES.get(str(f.get("orden")), _ORDENES["recientes"])
         if f.get("papelera"):
             orden = "f.trash_at DESC"
