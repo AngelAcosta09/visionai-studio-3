@@ -1045,10 +1045,18 @@ async function abrirVisor(id, navIds = null) {
     const t = fmtTs(c.time_ms);
     const inner = `${ic("user")} ${esc(c.persona || "sin asignar")}` +
       `${c.state === "rejected" ? " · rechazado" : ""}${t ? ` · ${t}` : ""}`;
+    /* Persona asignada (no rechazada): botón que lleva a la galería con el
+       resto de sus archivos (acuerdo dic 2026). Solo filtra la vista: los
+       enlaces aceptados/rechazados no se tocan. */
+    const nav = (c.persona_id != null && c.state !== "rejected")
+      ? `<button type="button" class="chip-t" data-accion="visor-persona" data-id="${c.persona_id}" data-v="${esc(c.persona || "")}" title="Ver en la galería los archivos de ${esc(c.persona || "esta persona")}">${ic("people")} ${esc(c.persona || "Persona")}</button>`
+      : "";
     /* rostros de vídeo: botón accesible que salta al fotograma detectado */
-    if (it.video && c.time_ms != null && c.time_ms >= 0)
-      return `<button type="button" class="chip-t" data-accion="cara-ir" data-t="${c.time_ms}" title="Ir a ${t} del vídeo">${inner}</button>`;
-    return `<span class="chip-t">${inner}</span>`;
+    if (it.video && c.time_ms != null && c.time_ms >= 0) {
+      const ir = `<button type="button" class="chip-t" data-accion="cara-ir" data-t="${c.time_ms}" title="Ir a ${t} del vídeo">${inner}</button>`;
+      return nav ? `${ir} ${nav}` : ir;
+    }
+    return nav || `<span class="chip-t">${inner}</span>`;
   }).join(" ");
   const similar = (d.similar || []).map(s =>
     `<button class="sim-t" data-accion="visor-similar" data-id="${s.id}" title="${esc(s.nombre)}"><img data-thumb="${s.id}" alt=""></button>`).join("");
@@ -1756,6 +1764,15 @@ async function manejarAccion(btn) {
         if (video.paused) { const p = video.play(); if (p && p.catch) p.catch(() => {}); }
       } else if (vp._vlcSeek) vp._vlcSeek(ms);
       return;
+    }
+    /* Desde el visor: el botón de una persona asignada lleva a la galería
+       con el resto de sus archivos (acuerdo dic 2026). Cierra el visor
+       antes de navegar; no altera los enlaces de rostros. */
+    case "visor-persona": {
+      const pid = Number(btn.dataset.id);
+      const nom = (btn.dataset.v || "").trim() || `Persona ${pid}`;
+      cerrarVisor();
+      return go("galeria", {persona_id: pid}, `Persona: ${nom}`);
     }
     /* duplicados */
     case "dups-analizar": {

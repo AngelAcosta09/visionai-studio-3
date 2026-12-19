@@ -711,3 +711,51 @@ test('play that yields no frame within 10 s surfaces the failure notice', async 
   assert.match(error.textContent, /no pudo mostrar fotogramas/);
   h.run('detenerVideo()');
 });
+
+
+/* ---- Fase 5 (dic 2026): persona desde el visor ---- */
+
+test('visor: los rostros asignados ofrecen el botón de persona; rechazados y sin asignar no', async () => {
+  const h = harness(), viewer = root();
+  viewer.classList = {add() {}, remove() {}}; h.sections.set('#visor', viewer);
+  h.api.detalle = () => ({ok: true, item: {id: 7, nombre: 'foto.jpg', ruta: 'x', etiquetas: []},
+    caras: [
+      {link_id: 1, bbox: [], state: 'accepted', persona_id: 3, persona: 'Ana', time_ms: -1},
+      {link_id: 2, bbox: [], state: 'rejected', persona_id: 4, persona: 'Leo', time_ms: -1},
+      {link_id: 3, bbox: [], state: 'auto', persona_id: null, persona: null, time_ms: -1},
+    ], similar: [], quality: {}});
+  h.api.sugerencias_biblioteca = () => ({ok: true, vigentes: false, sugerencias: []});
+  h.run('cablegarVideo = () => {}; cablegarVideoNativo = () => {}; toast = () => {}; ' +
+    'refrescar = async () => {}; S.items = [];');
+  await h.run('abrirVisor(7)');
+  assert.match(viewer.html, /data-accion="visor-persona" data-id="3" data-v="Ana"/);
+  assert.doesNotMatch(viewer.html, /data-id="4"/, 'los rostros rechazados no navegan');
+  assert.match(viewer.html, /Leo · rechazado/);
+  assert.match(viewer.html, /sin asignar/);
+});
+
+test('visor: en vídeos conviven el salto al fotograma y el botón de persona', async () => {
+  const h = harness(), viewer = root();
+  viewer.classList = {add() {}, remove() {}}; h.sections.set('#visor', viewer);
+  h.api.detalle = () => ({ok: true, item: {id: 5, video: true, nombre: 'clip.mp4', ruta: 'clip.mp4', etiquetas: []},
+    caras: [{link_id: 1, bbox: [], state: 'accepted', persona_id: 3, persona: 'Ana', time_ms: 4200}],
+    grande: 'data:image/jpeg;base64,POSTER', similar: [], quality: {}});
+  h.api.sugerencias_biblioteca = () => ({ok: true, vigentes: false, sugerencias: []});
+  h.run('cablegarVideo = () => {}; cablegarVideoNativo = () => {}; toast = () => {}; ' +
+    'refrescar = async () => {}; S.items = [];');
+  await h.run('abrirVisor(5)');
+  assert.match(viewer.html, /data-accion="cara-ir" data-t="4200"/);
+  assert.match(viewer.html, /data-accion="visor-persona" data-id="3" data-v="Ana"/);
+});
+
+test('visor-persona cierra el visor y navega a la galería filtrada por la persona', async () => {
+  const h = harness();
+  h.sections.set('#v-inicio', root());
+  h.sections.set('#v-galeria', root());
+  h.run('S.vista = "inicio"; renderVista = async () => {}; cerrarVisor = () => {};');
+  h.context.btn = {dataset: {accion: 'visor-persona', id: '3', v: 'Ana'}};
+  await h.run('manejarAccion(btn)');
+  assert.equal(h.run('S.vista'), 'galeria');
+  assert.equal(h.run('S.filtros.persona_id'), 3);
+  assert.equal(h.run('S.ctxNombre'), 'Persona: Ana');
+});
