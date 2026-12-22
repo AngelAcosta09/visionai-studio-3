@@ -139,6 +139,9 @@ class Catalog:
             # NORMAL es el pragma recomendado con WAL: commits rápidos sin
             # riesgo real (la durabilidad ante caída del SO la da el WAL).
             self.con.execute("PRAGMA synchronous = NORMAL")
+            # Fase 1: 32 MB de caché de páginas y temporales en RAM.
+            self.con.execute("PRAGMA cache_size = -32000")
+            self.con.execute("PRAGMA temp_store = MEMORY")
         except sqlite3.DatabaseError:
             pass  # p. ej. fichero en red sin soporte WAL: seguimos en modo actual
         self.con.executescript(_SCHEMA)
@@ -192,6 +195,13 @@ class Catalog:
             "CREATE INDEX IF NOT EXISTS idx_files_trash_mtime ON files(in_trash, mtime)",
             "CREATE INDEX IF NOT EXISTS idx_files_trash_added ON files(in_trash, added_at)",
             "CREATE INDEX IF NOT EXISTS idx_files_trash_size ON files(in_trash, size)",
+            # Fase 1: índices para las consultas frecuentes de caras/álbumes/temas.
+            "CREATE INDEX IF NOT EXISTS idx_face_links_person ON face_links(person_id)",
+            "CREATE INDEX IF NOT EXISTS idx_file_tags_tag ON file_tags(tag_id)",
+            "CREATE INDEX IF NOT EXISTS idx_album_files_file ON album_files(file_id)",
+            "CREATE INDEX IF NOT EXISTS idx_tema_files_file ON tema_files(file_id)",
+            "CREATE INDEX IF NOT EXISTS idx_corrections_kind_file ON corrections(kind, file_id)",
+            "CREATE INDEX IF NOT EXISTS idx_files_hash ON files(hash)",
         ):
             try:
                 self.con.execute(ddl)

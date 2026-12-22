@@ -17,6 +17,7 @@ en cabecera; este registro debe poder ejecutarse sin pesos ni GPU.
 """
 from __future__ import annotations
 
+import os
 import time
 from pathlib import Path
 
@@ -31,10 +32,31 @@ LOTE = 200
 
 
 def scan_media(carpeta):
-    """Archivos multimedia de `carpeta` (recursivo, orden estable)."""
+    """Archivos multimedia de `carpeta` (recursivo, orden estable).
+
+    Fase 1: recorrido con `os.scandir` — `entry.is_file()` reutiliza los
+    atributos ya leídos del directorio (sin un stat() extra por fichero).
+    """
     carpeta = Path(carpeta)
     exts = IMAGE_EXTS | VIDEO_EXTS
-    return sorted(p for p in carpeta.rglob("*") if p.is_file() and p.suffix.lower() in exts)
+    resultados = []
+    pila = [str(carpeta)]
+    while pila:
+        directorio = pila.pop()
+        try:
+            with os.scandir(directorio) as entradas:
+                for entrada in entradas:
+                    try:
+                        if entrada.is_dir():
+                            pila.append(entrada.path)
+                        elif entrada.is_file() and Path(entrada.name).suffix.lower() in exts:
+                            resultados.append(Path(entrada.path))
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    resultados.sort()
+    return resultados
 
 
 def registrar_carpeta(cat, carpeta, *, reportar=None, cancelar=None) -> dict:
@@ -58,6 +80,11 @@ def registrar_carpeta(cat, carpeta, *, reportar=None, cancelar=None) -> dict:
             break
         lote = paths[i:i + LOTE]
         with cat.transaccion_indexado():
+            # Fase 1: una sola consulta por lote en vez de una por fichero.
+            rutas = [str(Path(p)) for p in lote]
+            marcadores = ",".join("?" * len(rutas))
+            existentes = {fila[0] for fila in cat.con.execute(
+                f"SELECT path FROM files WHERE path IN ({marcadores})", rutas)}
             for p in lote:
                 try:
                     st = p.stat()
@@ -67,7 +94,7 @@ def registrar_carpeta(cat, carpeta, *, reportar=None, cancelar=None) -> dict:
                         stats["detalle_errores"].append(
                             {"path": str(p), "error": f"{type(exc).__name__}: {exc}"})
                     continue
-                if cat.get_file_by_path(p) is not None:
+                if str(Path(p)) in existentes:
                     # Ya registrada (incluidas las filas en papelera): no se
                     # toca, no se duplica y la papelera no resucita.
                     stats["existentes"] += 1

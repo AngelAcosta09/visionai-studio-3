@@ -41,18 +41,57 @@ def _overlap(a, b):
     return intersection / max(1, area_a + area_b - intersection)
 
 
-def _has_face_history(cat, fid, links):
-    ids = {link[0] for link in links}
-    for row in cat.con.execute("SELECT file_id, payload FROM corrections WHERE kind IN ('face_assign','face_reject')"):
-        if row['file_id'] == fid:
+class _HistorialFacial:
+    """Historial de decisiones faciales precargado por ejecución (Fase 1).
+
+    Lee una sola vez los `file_id` con correcciones y los `link_id` de
+    `payload.cambios` (en vez de re-escanear `corrections` por cada archivo).
+    Se invalida con `PRAGMA data_version` + `total_changes`, igual que
+    `_FaceReferences`: `committed()` resincroniza las escrituras propias.
+    """
+
+    def __init__(self, cat):
+        self.cat = cat
+        self.version = None
+        self.changes = None
+        self.file_ids: set = set()
+        self.link_ids: set = set()
+        self.corrupto = False
+
+    def prepare(self):
+        version = self.cat.con.execute('PRAGMA data_version').fetchone()[0]
+        if self.version != version or self.changes != self.cat.con.total_changes:
+            self.file_ids = set()
+            self.link_ids = set()
+            self.corrupto = False
+            for row in self.cat.con.execute(
+                    "SELECT file_id, payload FROM corrections "
+                    "WHERE kind IN ('face_assign','face_reject')"):
+                if row['file_id'] is not None:
+                    self.file_ids.add(int(row['file_id']))
+                try:
+                    payload = json.loads(row['payload'] or '{}')
+                    for item in payload.get('cambios', []):
+                        link_id = item.get('link_id')
+                        if link_id is not None:
+                            self.link_ids.add(link_id)
+                except (ValueError, TypeError, AttributeError):
+                    # Historial ilegible: no arriesgar la posibilidad de deshacer.
+                    self.corrupto = True
+        self.version = version
+        self.changes = self.cat.con.total_changes
+
+    def tiene(self, fid, links):
+        self.prepare()
+        if self.corrupto:
             return True
-        try:
-            payload = json.loads(row['payload'] or '{}')
-            if any(item.get('link_id') in ids for item in payload.get('cambios', [])):
-                return True
-        except (ValueError, TypeError, AttributeError):
-            return True  # historial ilegible: no arriesgar la posibilidad de deshacer
-    return False
+        ids = {link[0] for link in links}
+        return fid in self.file_ids or bool(ids & self.link_ids)
+
+    def committed(self):
+        # Resincronizar tras un commit propio: evita reconstruir la caché por
+        # nuestras escrituras; una conexión ajena invalida vía data_version.
+        self.changes = self.cat.con.total_changes
 
 
 @dataclass
@@ -188,6 +227,7 @@ def analizar(cat, *, labels, prompts, classifier, face_engine, reportar, cancela
     umbral = cfg.similitud_facal
     stats['total'] = int(cat.con.execute('SELECT COUNT(*) FROM files WHERE in_trash=0').fetchone()[0])
     references = _FaceReferences(cat)
+    historial = _HistorialFacial(cat)
     reportar(0, stats['total'], 'Preparando análisis de biblioteca…')
     # Keyset pagination evita cargar el catálogo entero y permite escrituras.
     last = 0
@@ -231,7 +271,7 @@ def analizar(cat, *, labels, prompts, classifier, face_engine, reportar, cancela
                     # Sin metadatos de origen no es seguro atribuir vínculos históricos a esta ejecución.
                     if links and not states.get('faces'):
                         continue
-                    if links and (any(link[4] != 'auto' for link in links) or _has_face_history(cat, fid, links)):
+                    if links and (any(link[4] != 'auto' for link in links) or historial.tiene(fid, links)):
                         stats['errores'] += 1
                         if len(stats['detalle_errores']) < 20:
                             stats['detalle_errores'].append({'id': fid, 'modalidad': 'faces', 'error':
@@ -300,7 +340,7 @@ def analizar(cat, *, labels, prompts, classifier, face_engine, reportar, cancela
                                 'SELECT id, bbox, time_ms, person_id, state FROM face_links WHERE file_id=? ORDER BY id', (fid,))]
                             if current != links:
                                 raise RuntimeError('vínculos faciales cambiaron durante el análisis; reintentar')
-                            if current and _has_face_history(cat, fid, current):
+                            if current and historial.tiene(fid, current):
                                 raise RuntimeError('el historial facial cambió durante el análisis; requiere revisión')
                             if current:
                                 cat.con.execute("DELETE FROM embeddings WHERE file_id=? AND kind IN "
@@ -324,6 +364,7 @@ def analizar(cat, *, labels, prompts, classifier, face_engine, reportar, cancela
                         cat.con.execute('INSERT OR REPLACE INTO library_analysis_state VALUES(?,?,?,?,?)', (fid, kind, sig, st.st_mtime_ns, st.st_size))
                     if references.version is not None:
                         references.committed()
+                    historial.committed()
                     any_work = True
                     if kind == 'tags':
                         stats['sugeridos'] += 1
