@@ -10,6 +10,7 @@ verifica su checksum contra `config.SIGLIP2_CHECKSUM` (T05).
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 from dataclasses import dataclass
 from pathlib import Path
@@ -184,6 +185,26 @@ class Classifier:
             emb = self.model.encode_image(tensor)
         return emb / emb.norm(dim=-1, keepdim=True).clamp_min(1e-8)
 
+    def _autocast(self):
+        """Precisión mixta en GPU (Fase 2): fp16 en el forward, fp32 fuera.
+
+        En CPU (o sin CUDA) no hay autocast: el forward corre en fp32.
+        """
+        if self.device.startswith("cuda"):
+            return torch.amp.autocast("cuda", dtype=torch.float16)
+        return contextlib.nullcontext()
+
+    def _encode_images(self, tensors):
+        """Apila preprocesados y codifica UN lote (una llamada a encode_image).
+
+        Devuelve fp32 L2-normalizado (compatibilidad con el catálogo).
+        """
+        stacked = torch.stack(tensors).to(self.device)
+        with torch.no_grad(), self._autocast():
+            emb = self.model.encode_image(stacked)
+        emb = emb.float()
+        return emb / emb.norm(dim=-1, keepdim=True).clamp_min(1e-8)
+
     def embed_images(
         self,
         paths,
@@ -202,10 +223,10 @@ class Classifier:
         batch: list[torch.Tensor] = []
         done = 0
         for path in paths:
-            batch.append(self._embed_pil(load_image(path)))
+            batch.append(self.preprocess(load_image(path)))
             done += 1
             if len(batch) >= batch_size or done == len(paths):
-                out.append(torch.cat(batch))
+                out.append(self._encode_images(batch))
                 batch = []
                 if on_progress is not None and not on_progress(done, len(paths)):
                     break
@@ -216,8 +237,9 @@ class Classifier:
         path = Path(path)
         if path.suffix.lower() in VIDEO_EXTS:
             frames = sample_video_frames(path)
-            stacked = torch.stack([self._embed_pil(f) for f in frames]).mean(dim=0)
-            return (stacked / stacked.norm().clamp_min(1e-8)).unsqueeze(0)
+            emb = self._encode_images([self.preprocess(f) for f in frames])
+            media = emb.mean(dim=0, keepdim=True)
+            return media / media.norm(dim=-1, keepdim=True).clamp_min(1e-8)
         return self.embed_images([path], on_progress=on_progress)
 
     def text_embeddings(self, labels) -> torch.Tensor:
@@ -231,8 +253,9 @@ class Classifier:
         if not labels:
             return torch.zeros((0, 0))
         tokens = self.tokenizer(labels).to(self.device)
-        with torch.no_grad():
+        with torch.no_grad(), self._autocast():
             txt = self.model.encode_text(tokens)
+        txt = txt.float()
         return txt / txt.norm(dim=-1, keepdim=True).clamp_min(1e-8)
 
     def zero_shot(
@@ -244,6 +267,7 @@ class Classifier:
         on_progress=None,
         prompts: list[str] | None = None,
         txt_emb: torch.Tensor | None = None,
+        img_emb: torch.Tensor | None = None,
     ) -> list[ResultadoImagen]:
         """Cero-shot con etiquetas libres (CLS-1).
 
@@ -258,7 +282,8 @@ class Classifier:
         """
         labels = list(labels)
         prompts = list(prompts) if prompts is not None else labels
-        img_emb = self.embed_images(paths, on_progress=on_progress)
+        if img_emb is None:
+            img_emb = self.embed_images(paths, on_progress=on_progress)
         if txt_emb is None:
             txt_emb = self.text_embeddings(prompts)
         sims = img_emb @ txt_emb.T  # (N, L)

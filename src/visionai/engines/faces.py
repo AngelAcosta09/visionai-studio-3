@@ -101,6 +101,23 @@ def _solapamiento(a, b) -> float:
     return inter / min(aa, ab)
 
 
+def _auto_providers() -> tuple[str, ...]:
+    """Providers ONNX por disponibilidad (Fase 2.4): CUDA -> DML -> CPU.
+
+    Solo se usa cuando el llamador NO inyecta `providers` explícitamente (los
+    tests inyectan CPU). Con el onnxruntime actual (sin CUDA/DML) cae a CPU.
+    """
+    try:
+        import onnxruntime as ort
+        disponibles = set(ort.get_available_providers())
+    except Exception:
+        return ("CPUExecutionProvider",)
+    for p in ("CUDAExecutionProvider", "DmlExecutionProvider", "CPUExecutionProvider"):
+        if p in disponibles:
+            return (p,)
+    return ("CPUExecutionProvider",)
+
+
 class FaceEngine:
     """Wrapper de InsightFace buffalo_l (FAC-1). Carga los pesos locales según el
     orden de búsqueda de config (local -> archivo v2); nunca descarga (const. #5).
@@ -110,7 +127,7 @@ class FaceEngine:
         self,
         umbral: float | None = None,
         det_size: tuple[int, int] = (640, 640),
-        providers: tuple[str, ...] = ("CPUExecutionProvider",),
+        providers: tuple[str, ...] | None = None,
     ) -> None:
         cfg = config.load_config()
         self.umbral = umbral if umbral is not None else cfg.similitud_facal
@@ -128,7 +145,12 @@ class FaceEngine:
 
         # FaceAnalysis busca <root>/models/<name>; derivamos root desde la ruta hallada.
         root = pesos.parent.parent
-        self._app = FaceAnalysis(name=config.BUFFALO_L, root=str(root), providers=list(providers))
+        if providers is None:
+            providers = _auto_providers()
+        # Fase 2.4: solo detección + reconocimiento (evita genderage/landmarks).
+        self._app = FaceAnalysis(name=config.BUFFALO_L, root=str(root),
+                                 providers=list(providers),
+                                 allowed_modules=["detection", "recognition"])
         self._app.prepare(ctx_id=-1, det_size=det_size)
         self.det_size = det_size
         self.ruta_pesos = pesos

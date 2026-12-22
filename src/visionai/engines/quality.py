@@ -35,14 +35,19 @@ class QualityReport:
 
 
 def analyze(ruta, *, blur_min: float | None = None, exp_baja: float | None = None,
-            exp_alta: float | None = None, res_min: int | None = None) -> QualityReport:
-    cfg = config.load_config()
+            exp_alta: float | None = None, res_min: int | None = None,
+            img=None, cfg=None) -> QualityReport:
+    # Fase 2: `cfg` y `img` opcionales — el pipeline pasa la config ya leída y la
+    # imagen ya decodificada (evita re-leer config y re-decodificar por archivo).
+    if cfg is None:
+        cfg = config.load_config()
     blur_min = cfg.blur_varianza_min if blur_min is None else blur_min
     exp_baja = cfg.exposicion_baja if exp_baja is None else exp_baja
     exp_alta = cfg.exposicion_alta if exp_alta is None else exp_alta
     res_min = cfg.resolucion_min_px if res_min is None else res_min
 
-    img = load_image_oriented(ruta)
+    if img is None:
+        img = load_image_oriented(ruta)
     arr = np.asarray(img)
     gray = cv2.cvtColor(arr, cv2.COLOR_RGB2GRAY)
     blur_var = float(cv2.Laplacian(gray, cv2.CV_64F).var())
