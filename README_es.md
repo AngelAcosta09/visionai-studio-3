@@ -6,14 +6,15 @@ ocurre en tu GPU/CPU y todos los datos viven en un catálogo SQLite local.
 
 ## Características
 
-- **Indexado** de carpetas (imágenes y vídeo) con escaneo recursivo.
+- **Añadir carpetas** rápidamente para ver imágenes y vídeos antes del análisis.
+- **Indexado** de carpetas (imágenes y vídeo) con escaneo recursivo, cuando lo decidas.
 - **Categorías** automáticas por clasificación *zero-shot* (SigLIP 2, en local).
 - **Personas y rostros**: detección (buffalo_l), agrupación anónima, registro con
   nombre y correcciones «asociar a persona…» / «no pertenece» (deshacibles).
 - **Etiquetas** automáticas + manuales; las manuales nunca se sobrescriben en rescans.
 - **Álbumes** virtuales (borrar un álbum jamás borra fotos).
 - **Duplicados** casi-idénticos (phash + similitud) con señal de cuál conservar.
-- **Papelera reversible de 30 días**; el vaciado definitivo exige confirmación.
+- **Papelera**: puedes restaurar elementos o eliminarlos permanentemente del disco.
 - **Calidad**: borrosidad, exposición y resolución para enviar dudosos a revisión.
 - **GUI de escritorio** (ventana nativa pywebview/WebView2, R8) con las 4 estéticas
   acordadas (Aurora primario; Vaporwave, Neumorphism y Horror Neo como temas) y modo
@@ -25,7 +26,8 @@ ocurre en tu GPU/CPU y todos los datos viven en un catálogo SQLite local.
 - Las fotos **originales nunca se mueven, renombran ni borran** sin tu acción
   explícita. La organización es virtual (catálogo); la exportación, si se usa,
   **solo copia**.
-- Borrar → papelera de la app (30 días). Vaciar definitivamente pide confirmación.
+- La papelera permite restaurar archivos. Borrar uno desde la papelera o vaciarla
+  elimina los originales del disco de forma permanente, tras las confirmaciones de la app.
 - Todo el análisis es local (const. #5). Los pesos de modelo se descargan una vez,
   con checksum, y se reutilizan en disco.
 
@@ -53,9 +55,10 @@ Doble clic en **`VisionAI_Studio.bat`** (o crea un acceso directo a ese archivo)
 Abre **VisionAI Studio 3**: ventana nativa con la estética acordada (Aurora como
 diseño primario + Vaporwave/Neumorphism/Horror Neo conmutables desde los puntos de
 la barra superior, cada una con modo claro/oscuro).
-Flujo típico: *Indexar* → elige carpeta y categorías → *Galería* para seleccionar,
-etiquetar por lotes, asociar rostros o mover a la papelera → *Informe* para ver la
-cola de revisión y los duplicados.
+Flujo típico: abre *Indexar*, elige una carpeta y pulsa *Añadir carpeta* para verla
+en *Galería* sin iniciar análisis. Cuando quieras, vuelve a *Indexar* para analizarla.
+En la galería puedes seleccionar, etiquetar y organizar los archivos; *Informe*
+muestra la revisión y los duplicados después del indexado.
 
 > La interfaz necesita la ventana nativa: si la abres en un navegador normal te lo
 > dirá con un aviso honesto (no hay catálogo al que hablar). La GUI anterior en

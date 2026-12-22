@@ -27,7 +27,7 @@ INDEX = WEB_DIR / "index.html"
 def main() -> int:
     api = Api()
     win = webview.create_window(
-        "VisionAI — Biblioteca de Alex",
+        "VisionAI",
         str(INDEX),
         js_api=api,
         width=1360,

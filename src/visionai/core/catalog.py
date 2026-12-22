@@ -168,7 +168,7 @@ class Catalog:
             # transaccional que conserva los ids (los embeddings «face:<id>» y
             # las correcciones los referencian). time_ms = -1 marca las
             # detecciones de foto: comportamiento idéntico al anterior.
-            self.con.execute("BEGIN")
+            self.con.execute("BEGIN IMMEDIATE")
             try:
                 self.con.execute("""CREATE TABLE face_links_v32 (
                     id INTEGER PRIMARY KEY,
@@ -210,12 +210,23 @@ class Catalog:
 
     @contextmanager
     def transaccion_indexado(self):
-        """Una transacción breve para un lote ya analizado; rollback atómico."""
+        """Una transacción breve para un lote ya analizado; rollback atómico.
+
+        BEGIN IMMEDIATE (no diferido): reserva el lock de escritura AL abrir.
+        Con `BEGIN` diferido, la primera lectura fija un snapshot y el primer
+        INSERT intenta promoverlo a escritura; si otra conexión confirmó entre
+        ambas, SQLite responde SQLITE_BUSY_SNAPSHOT — un error que busy_timeout
+        NO reintenta (reintentar con el mismo snapshot volvería a fallar). En
+        indexado concurrente eso perdía archivos en silencio: la fila nunca se
+        persistía y la corrida terminaba «completada». Con IMMEDIATE la
+        contienda se encola en busy_timeout y el snapshot ya no puede quedar
+        obsoleto (nadie más escribe mientras lo sostenemos).
+        """
         if self._indexando or self.con.in_transaction:
             raise RuntimeError("la conexión ya tiene una transacción activa")
         self._indexando = True
         try:
-            self.con.execute("BEGIN")
+            self.con.execute("BEGIN IMMEDIATE")
             yield
             self.con.commit()
         except BaseException:
@@ -395,7 +406,7 @@ class Catalog:
         nombre_nuevo_destino = p_de["name"]
         if not nombre_nuevo_destino and p_or["name"]:
             nombre_nuevo_destino = p_or["name"]
-        self.con.execute("BEGIN")
+        self.con.execute("BEGIN IMMEDIATE")
         try:
             if nombre_nuevo_destino != p_de["name"]:
                 self.con.execute("UPDATE persons SET name=? WHERE id=?", (nombre_nuevo_destino, destino_id))
@@ -446,7 +457,7 @@ class Catalog:
                 if o["name"]:
                     nombre_destino = o["name"]
                     break
-        self.con.execute("BEGIN")
+        self.con.execute("BEGIN IMMEDIATE")
         try:
             # los enlaces se releen DENTRO de la transacción: el estado vigente
             # en el momento del write es el que se preserva (FAC-8)
@@ -487,7 +498,7 @@ class Catalog:
         if not ids:
             return []
         ph = ",".join("?" * len(ids))
-        self.con.execute("BEGIN")
+        self.con.execute("BEGIN IMMEDIATE")
         try:
             cambios = [tuple(r) for r in self.con.execute(
                 f"SELECT id, person_id, state FROM face_links WHERE person_id IN ({ph}) ORDER BY id", ids)]

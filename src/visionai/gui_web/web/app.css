@@ -440,6 +440,8 @@ body.light nav a.on .ic{color:var(--tx)}
 /* ---- columna central ---- */
 .col-mid{display:flex;flex-direction:column;min-height:0;min-width:0}
 .mid-scroll{flex:1;overflow-y:auto;min-height:0;padding:var(--gut-scroll)}
+/* Deja visible la última fila cuando una barra flotante cubre la galería. */
+.col-mid:has(> .selbar:not([hidden])) > .mid-scroll{padding-bottom:calc(var(--gut-scroll) + 72px)}
 .search{display:flex;align-items:center;gap:10px;padding:0 16px;height:44px;border-radius:999px;flex:none}
 .search .ic{color:var(--ph)}
 .search input{flex:1;background:none;border:none;outline:none;font:inherit;font-size:13.5px;color:var(--tx);min-width:0}
@@ -480,6 +482,16 @@ body.light nav a.on .ic{color:var(--tx)}
    independiente; los bloques no se rebalancean entre sí, así que las
    tarjetas existentes no se mueven al agregar. */
 .masonry + .masonry{margin-top:10px}
+/* Columnas explícitas estables (Tanda 3, dic 2026): la galería paginada usa
+   divs .mcol gestionados por app.js (construirMasonryColumnas) en vez de
+   CSS columns. Motivo: con bloques independientes, el borde inferior de
+   cada bloque queda irregular y el siguiente se ancla bajo la columna más
+   alta, dejando grandes huecos entre lotes (medido: 227/186/101 px con 520
+   ítems sintéticos en Chrome headless). Con columnas explícitas, «Cargar
+   más» añade al final de la columna más corta: las tarjetas existentes no
+   se mueven y los lotes se encajan. Ver app.js. */
+.masonry-cols{display:flex;gap:10px;align-items:flex-start}
+.masonry-cols .mcol{flex:1 1 0;min-width:0}
 .ph{break-inside:avoid;margin:0 0 10px;position:relative;border-radius:14px;overflow:hidden;cursor:pointer;box-shadow:0 2px 8px rgba(40,30,60,.12);outline:none}
 .ph img{width:100%;display:block;object-fit:cover;transition:transform .3s}
 .ph:hover img,.ph:focus-visible img{transform:scale(1.035)}
@@ -694,10 +706,38 @@ body{display:flex;flex-direction:column}
 .a-ic{width:34px;height:34px;border-radius:10px;background:var(--glass-soft);border:1px solid var(--bd-soft);display:flex;align-items:center;justify-content:center;color:var(--ic);flex:none}
 .a-ic .ic{width:15px;height:15px}
 
-/* barra de selección flotante */
-.selbar{position:absolute;left:50%;transform:translateX(-50%);bottom:16px;z-index:30;display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:999px;max-width:calc(100% - 32px);flex-wrap:wrap}
+/* barra de selección flotante. width:max-content es clave: con left:50% y
+   right:auto el «shrink-to-fit» de un absoluto sólo dispone de la mitad del
+   contenedor y la barra se partía en filas (el bug de las 4 filas del rediseño
+   dic 2026). Con max-content mide su contenido real y max-width la ata al
+   contenedor como red de seguridad (flex-wrap degrada con elegancia). */
+.selbar{position:absolute;left:50%;transform:translateX(-50%);bottom:16px;z-index:30;display:flex;align-items:center;gap:4px;padding:6px 10px;border-radius:999px;width:max-content;max-width:calc(100% - 32px);flex-wrap:wrap}
 .selbar[hidden]{display:none}
-.sb-n{font-size:11px;font-weight:700;color:var(--acc-ink);background:linear-gradient(135deg,var(--acc1),var(--acc2));border-radius:999px;padding:4px 10px;margin-right:4px;flex:none}
+.sb-n{font-size:11px;font-weight:700;color:var(--acc-ink);background:linear-gradient(135deg,var(--acc1),var(--acc2));border-radius:999px;padding:4px 7px;margin-right:2px;flex:none;white-space:nowrap}
+.sb-n b{font-variant-numeric:tabular-nums}
+/* barra compacta (rediseño dic 2026): una sola línea a los anchos de trabajo.
+   Métricas ceñidas sólo dentro de .selbar; separadores finos entre el grupo
+   de acciones y las utilidades; botones de icono sueltos con menos relleno. */
+.selbar .mini{gap:4px;padding:4px 7px}
+.sb-sep{width:1px;align-self:stretch;margin:3px 0;background:var(--bd-soft);flex:none}
+.mini.sb-ico{padding:4px 6px}
+.mini.sb-ico .ic{width:13px;height:13px}
+/* los temas monoespaciados (vaporwave, horror neo) ensanchan cada botón:
+   ahí las acciones primarias se quedan en su icono (el nombre explícito
+   vive en aria-label y title) y «Más» conserva su texto. Así la barra no
+   llega a partirse en ninguna combinación de tema y modo. */
+body[data-th=vaporwave] .selbar .mini,body[data-th=hneu] .selbar .mini{letter-spacing:.02em;font-size:10px;padding:4px 7px}
+body[data-th=vaporwave] .selbar .mini:not(#btnSelMas) .sb-t,body[data-th=hneu] .selbar .mini:not(#btnSelMas) .sb-t{display:none}
+body[data-th=vaporwave] .selbar .sb-n,body[data-th=hneu] .selbar .sb-n{font-size:10px;padding:4px 8px}
+/* menú «Más acciones»: la barra vive anclada abajo, el menú se abre hacia
+   ARRIBA. Hereda el tematizado de .dd-menu/.dd-opt (los 4 temas, claro y
+   oscuro); `up` invierte sólo la ancladura vertical. */
+.dd-menu.up{top:auto;bottom:calc(100% + 7px)}
+#selMenu{right:0;left:auto;min-width:228px}
+#selMenu .dd-opt[hidden]{display:none}
+.dd-grp{font-size:10px;font-weight:700;color:var(--mu);text-transform:uppercase;letter-spacing:.09em;padding:7px 12px 3px}
+.dd-grp:first-child{padding-top:4px}
+body[data-th=vaporwave] #selMenu{border-radius:4px}
 
 /* progreso flotante (tareas con hilo: indexado, rostros, duplicados) */
 .prog{position:fixed;right:22px;bottom:22px;z-index:110;width:310px;padding:14px 16px;border-radius:16px;display:flex;flex-direction:column;gap:9px}

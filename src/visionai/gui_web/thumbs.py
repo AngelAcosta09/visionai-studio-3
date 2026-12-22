@@ -290,7 +290,11 @@ def data_uri(ruta, file_id: int, mtime: float | None, tam: int, cache_dir,
     # Espacio propio y versión nuevos; el caché anterior no tenía firma y no
     # se puede distinguir de un JPEG original, así que nunca se purga.
     directory = Path(os.path.abspath(cache_dir)) / _CACHE_VERSION
-    source_key = os.path.normcase(os.path.abspath(ruta))
+    # La ruta entra con su caja original: normcase la pasaría a minúsculas en
+    # Windows y dos archivos «A.jpg»/«a.jpg» de un filesystem sensible a
+    # mayúsculas compartirían entrada (mismo fid homónimo entre catálogos,
+    # mismo mtime y tamaño). abspath sólo normaliza separadores y absolutos.
+    source_key = os.path.abspath(ruta)
     p = ruta_cache(directory, file_id, mtime, tam, origen=f"{int(es_video)}|{source_key}")
     raw = None
     try:

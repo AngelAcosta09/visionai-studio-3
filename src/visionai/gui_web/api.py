@@ -107,6 +107,11 @@ class Api:
         self._media_lock = threading.Lock()
         # Caché de transcodificación (Fase 11): HEVC/otros → H.264/AAC bajo
         # demanda con el ffmpeg ya instalado; los originales no se tocan.
+        # Directorio plano compartido entre catálogos: la identidad de cada
+        # entrada vive en su clave canónica (video_cache.clave_original:
+        # fuente resuelta + versión de alta resolución), así que dos
+        # catálogos con el mismo fid no colisionan y las versiones viejas
+        # no se sirven.
         self._vcache = video_cache.CacheVideos(self.salida / "video_cache")
         # executor acotado de miniaturas a nivel de instancia (antes se creaba
         # uno nuevo por cada lote de 200 ids); se cierra limpiamente en cerrar()
@@ -263,6 +268,16 @@ class Api:
             if self._media is not None:
                 self._media.stop()
                 self._media = None
+        # el caché de vídeo no cambia de directorio (la identidad de cada
+        # entrada vive en su clave canónica), pero la instancia se
+        # reconstruye: los estados de transcodificación eran del catálogo
+        # anterior y no deben heredarse. La instancia vieja se desconecta
+        # ANTES de crearse la nueva para que sus conversiones en vuelo, al
+        # terminar, no toquen la caché compartida del catálogo activo (ni
+        # purguen fid homónimo ni expulsen por LRU); el constructor de la
+        # nueva instancia tampoco borra sus parciales (registro de vivos).
+        self._vcache.desconectar()
+        self._vcache = video_cache.CacheVideos(self.salida / "video_cache")
         return {"ok": True, "ruta": str(r)}
 
     # --- estado ----------------------------------------------------------------
@@ -471,6 +486,41 @@ class Api:
 
         return self._lanzar("indexar", fn, "Preparando indexado…")
 
+    def anadir_carpeta(self, carpeta) -> dict:
+        """Alta rápida SIN análisis (tanda 2): registro no destructivo.
+
+        Registra los originales de la carpeta en el catálogo —ruta, mtime,
+        tamaño y flag de vídeo— sin moverlos, copiarlos ni borrarlos
+        (const. #3) y sin ejecutar ningún motor: ni hashes de contenido, ni
+        CLIP, ni rostros, ni duplicados, ni calidad. Idempotente por ruta:
+        reañadir la misma carpeta no duplica filas, una fila en la papelera
+        no resucita y las etiquetas/álbumes/temas/análisis previos quedan
+        intactos. Las fotos y los vídeos quedan visibles en la galería con
+        miniaturas bajo demanda; el análisis posterior lo inicia el usuario
+        de forma explícita (`indexar` o `analizar_biblioteca`) y estas filas
+        no se saltan ni duplican (path UNIQUE + sin estado vigente).
+        """
+        ruta = str(carpeta or "").strip().strip('"').strip()
+        if not ruta:
+            return {"ok": False, "mensaje": "Elige primero una carpeta."}
+        carp = Path(ruta)
+        if not carp.is_dir():
+            return {"ok": False, "mensaje": f"La carpeta no existe: {carp}"}
+
+        def fn(reportar, cancelar):
+            from ..core.registrar import registrar_carpeta
+            with self._cat() as cat:
+                stats = registrar_carpeta(cat, carp, reportar=reportar, cancelar=cancelar)
+            # el registro añadió filas con tamaño: invalidar cachés de estado
+            self._bytes_cache = None
+            self._bytes_extra = {}
+            self._escribir_ajustes(ultima_carpeta=str(carp))
+            if stats["cancelado"]:
+                return {"cancelado": True, "mensaje": "Registro cancelado.", **stats}
+            return stats
+
+        return self._lanzar("anadir_carpeta", fn, "Preparando registro…")
+
     def analizar_biblioteca(self, etiquetas="", tax=None, rostros=True) -> dict:
         """Analiza filas existentes sin importar ni modificar originales."""
         customs = [s.strip() for s in str(etiquetas or "").split(",") if s.strip()]
@@ -668,31 +718,39 @@ class Api:
             return
         ids = [it["id"] for it in items]
         ph = ",".join("?" * len(ids))
+        # Indexación única por id: antes cada fila de cada grupo volvía a
+        # recorrer la página entera (O(filas × elementos)); con el índice la
+        # asignación es O(1) por fila. El orden de las asociaciones (el que
+        # devuelve SQL) y la respuesta entera quedan idénticos — cubierto
+        # por tests/test_api_anotar_lote.py contra una copia del algoritmo
+        # anterior. Los ids vienen de una consulta por clave primaria y son
+        # únicos, así que el índice no pierde filas duplicadas.
+        por_id = {it["id"]: it for it in items}
         for fila in cat.con.execute(
                 f"SELECT ft.file_id, t.id, t.name, t.kind FROM file_tags ft "
                 f"JOIN tags t ON t.id=ft.tag_id WHERE ft.file_id IN ({ph})", ids):
-            for it in items:
-                if it["id"] == fila["file_id"]:
-                    it["etiquetas"].append({"id": fila["id"], "nombre": fila["name"], "tipo": fila["kind"]})
+            it = por_id.get(fila["file_id"])
+            if it is not None:
+                it["etiquetas"].append({"id": fila["id"], "nombre": fila["name"], "tipo": fila["kind"]})
         for fila in cat.con.execute(
                 f"SELECT fl.file_id, p.id AS pid, p.name AS pname FROM face_links fl "
                 f"LEFT JOIN persons p ON p.id=fl.person_id "
                 f"WHERE fl.file_id IN ({ph}) AND fl.state!='rejected'", ids):
-            for it in items:
-                if it["id"] == fila["file_id"] and fila["pid"] is not None:
-                    it["personas"].append({"id": fila["pid"], "nombre": fila["pname"] or f"Persona {fila['pid']}"})
+            it = por_id.get(fila["file_id"])
+            if it is not None and fila["pid"] is not None:
+                it["personas"].append({"id": fila["pid"], "nombre": fila["pname"] or f"Persona {fila['pid']}"})
         for fila in cat.con.execute(
                 f"SELECT af.file_id, af.album_id, a.name FROM album_files af "
                 f"JOIN albums a ON a.id=af.album_id WHERE af.file_id IN ({ph})", ids):
-            for it in items:
-                if it["id"] == fila["file_id"]:
-                    it["albums"].append({"id": fila["album_id"], "nombre": fila["name"]})
+            it = por_id.get(fila["file_id"])
+            if it is not None:
+                it["albums"].append({"id": fila["album_id"], "nombre": fila["name"]})
         for fila in cat.con.execute(
                 f"SELECT tf.file_id, tf.tema_id, t.name FROM tema_files tf "
                 f"JOIN temas t ON t.id=tf.tema_id WHERE tf.file_id IN ({ph})", ids):
-            for it in items:
-                if it["id"] == fila["file_id"]:
-                    it["temas"].append({"id": fila["tema_id"], "nombre": fila["name"]})
+            it = por_id.get(fila["file_id"])
+            if it is not None:
+                it["temas"].append({"id": fila["tema_id"], "nombre": fila["name"]})
         dups = self._dups_estado()
         if dups:
             mapa = {m["file_id"]: g for g in dups["grupos"] for m in g["miembros"] if m.get("file_id")}
@@ -821,14 +879,25 @@ class Api:
     def video_src(self, file_id: int, forzar_cache: bool = False) -> dict:
         """URL del archivo para el <video> del visor (servidor loopback 127.0.0.1).
 
-        La compatibilidad se decide por el CÓDEC REAL (ffprobe), nunca por la
-        extensión: nativo → el original; HEVC/otros → caché transcrito si ya
-        existe; si no, se señala que hay que transcodificar (video_preparar).
-        `forzar_cache` se salta el veredicto de ffprobe: lo usa el visor
-        cuando el navegador YA falló decodificando el original (p. ej. h264
-        de 10 bits que ffprobe cree nativo pero WebView2 no decodifica) —
-        entonces solo interesa la versión transcodificada, no el original otra
-        vez.
+        Orden de decisión (la extensión NO garantiza nada; manda el códec
+        real de ffprobe y, cuando hay duda, el propio navegador):
+        1. códec nativo seguro (h264/vp9/…) en contenedor web → original;
+        2. transcodificación vigente en el caché → /c (camino conocido);
+        3. intento nativo (modo «probar_nativo»): contenedor web + audio
+           apto + códec con decodificador posible según la máquina (p. ej.
+           HEVC) o sin veredicto de sonda → se sirve el ORIGINAL; el
+           navegador vota con sus eventos y, si falla decodificando (error
+           3/4), el visor llama a video_preparar y re-pide aquí con
+           forzar_cache (transcodificado). Funciona SIN ffmpeg: si el
+           navegador falla y no hay conversión posible, el error es honesto;
+        4. resto (códec seguro-imposible, contenedor no web) → señal de
+           transcodificar (video_preparar) o error visible sin ffmpeg.
+
+        `forzar_cache` se salta el veredicto de ffprobe Y el intento
+        nativo: lo usa el visor cuando el navegador YA falló decodificando
+        el original (p. ej. h264 de 10 bits que ffprobe cree nativo pero
+        WebView2 no decodifica) — entonces solo interesa la versión
+        transcodificada, no el original otra vez (ni bucles).
         """
         fid = int(file_id)
         with self._cat() as cat:
@@ -840,16 +909,27 @@ class Api:
             return {"ok": False, "mensaje": "El archivo ya no existe en disco."}
         st = ruta.stat()
         info = None if forzar_cache else self._vcache.sondar(ruta)
-        if info and self._vcache.es_nativo_web(info) \
-                and ruta.suffix.lower() in video_cache.CONTENEDOR_WEB:
+        ext = ruta.suffix.lower()
+        if info and self._vcache.es_nativo_web(info) and ext in video_cache.CONTENEDOR_WEB:
             src = self._url_media(fid)
             if src:
                 return {"ok": True, "src": src, "modo": "nativo", "reproducible": True}
             return {"ok": False, "mensaje": "No se pudo iniciar el servidor de medios."}
-        if self._vcache.existente(fid, st.st_mtime, st.st_size):
+        if self._vcache.existente(fid, st.st_mtime, st.st_size, ruta=ruta):
             src = self._url_media(fid, cache=True)
             if src:
                 return {"ok": True, "src": src, "modo": "transcodificado",
+                        "reproducible": True}
+            return {"ok": False, "mensaje": "No se pudo iniciar el servidor de medios."}
+        if not forzar_cache and self._vcache.intentable_nativo(info, ext):
+            # HEVC (u otro códec con decodificador posible según la máquina)
+            # en contenedor web: se intenta el ORIGINAL primero. En este
+            # equipo WebView2 lo decodifica nativamente y la conversión
+            # completa (~12 s hasta el primer fotograma) era innecesaria;
+            # en otra máquina puede fallar y el respaldo transcodifica.
+            src = self._url_media(fid)
+            if src:
+                return {"ok": True, "src": src, "modo": "probar_nativo",
                         "reproducible": True}
             return {"ok": False, "mensaje": "No se pudo iniciar el servidor de medios."}
         if not self._vcache.ffmpeg:

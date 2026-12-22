@@ -102,3 +102,24 @@ def test_parallel_requests_return_complete_atomic_jpegs(tmp_path, monkeypatch):
         assert jpeg.size == (32, 23)
         jpeg.load()
     assert list(entry.parent.iterdir()) == [entry]
+
+
+def test_thumbnail_cache_no_comparte_entradas_entre_rutas_con_mayusculas(tmp_path):
+    """(Tanda: rutas sensibles a mayúsculas) La clave del caché de miniaturas
+    usa la ruta con su caja original: «A.png» y «a.png» no comparten entrada.
+    En un filesystem sensible a mayúsculas son archivos DISTINTOS y
+    compartir entrada serviría la miniatura de uno por el otro; en uno
+    insensible esta prueba fija el coste aceptado: una caja distinta
+    reextrae una vez (abspath sólo normaliza separadores y absolutos; ya no
+    normcase, que en Windows pasa la ruta a minúsculas)."""
+    source = _image(tmp_path / "A.png")
+    cache = tmp_path / "thumbs"
+    thumbs.data_uri(source, 1, 123, 32, cache)
+    # Otra caja de la misma ruta (o archivo distinto si el fs distingue).
+    # En un fs insensible es el mismo archivo: reescribir sus mismos bytes
+    # es inocuo; lo que cambia es la caja con la que se referencia.
+    other = tmp_path / "a.png"
+    other.write_bytes(source.read_bytes())
+    thumbs.data_uri(other, 1, 123, 32, cache)
+    assert len(_entries(cache)) == 2, (
+        "A.png y a.png compartieron una entrada de miniatura")

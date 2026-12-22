@@ -10,6 +10,10 @@ const source = readFileSync(join(__dirname, '../src/visionai/gui_web/web/app.js'
 // lotes anteriores. Reproducción medida con 520 ítems sintéticos en Chrome
 // headless: con un único bloque (column-fill:balance) 160 de 240 tarjetas
 // se movían al agregar; con bloques independientes ninguna se mueve.
+// NOTA Tanda 3 (dic 2026): este modo clásico queda como CAMINO DE SALIDA
+// (ancho no medible o ≤1 columna); la galería real usa columnas explícitas
+// .mcol — ver gui_web_galeria_columnas.test.cjs. Estos fakes no exponen
+// classList, de modo que siguen ejercitando exactamente la ruta clásica.
 // Harness node:vm idéntico a los demás de la suite; sin navegador ni
 // catálogo real.
 function harness() {

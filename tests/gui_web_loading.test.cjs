@@ -788,6 +788,119 @@ test('native player: transcode polling is bounded and never loops forever', asyn
   h.run('detenerVideo()');
 });
 
+/* ---- dic 2026: intento nativo primero (HEVC). El backend sirve el original
+   en modo «probar_nativo» porque el decodificador HEVC depende de la máquina
+   (canPlayType no lo anuncia). Si el navegador falla decodificando (error
+   3/4), la conversión existente toma el relevo sin falso error ni bucles. ---- */
+
+test('native player: a probar_nativo source plays as-is; a mid-playback decode failure transcodes once, serves the cache and resumes', async () => {
+  const h = harness();
+  const video = mkVideo();
+  const vp = mkVp(video);
+  h.context.viewer = {querySelector: () => vp};
+  const calls = [];
+  let srcCalls = 0;
+  h.api.video_src = (id, forzar) => {
+    srcCalls++;
+    calls.push(['src', !!forzar]);
+    if (srcCalls === 1) return {ok: true, src: 'http://127.0.0.1/v/1', modo: 'probar_nativo'};
+    return {ok: true, src: 'http://127.0.0.1/v/1/c', modo: 'transcodificado'};
+  };
+  h.api.video_preparar = () => { calls.push(['preparar']); return {ok: true, estado: 'listo'}; };
+  h.api.video_estado_transcod = () => ({ok: true, estado: 'listo', progreso: 100});
+  h.run('cablegarVideo(viewer, 1)');
+  await new Promise(r => setImmediate(r));
+  assert.equal(video.src, 'http://127.0.0.1/v/1', 'el intento nativo usa el original, sin transcodificar de entrada');
+  assert.equal(vp._nodes['.vp-prep'].hidden, true, 'ningún overlay de preparación antes de un fallo real');
+  // el navegador falla decodificando a mitad de la reproducción (p. ej. audio/códec):
+  // posición e intención se conservan para el respaldo
+  video.currentTime = 7; video.paused = false;
+  video.error = {code: 4};
+  video.fire('error');
+  await new Promise(r => setImmediate(r));
+  assert.equal(calls[1][0], 'preparar', 'el fallo de decodificación arranca la conversión');
+  for (let i = 0; i < 5; i++) { await h.flushTimers(); await new Promise(r => setImmediate(r)); }
+  assert.equal(video.src, 'http://127.0.0.1/v/1/c', 'el respaldo sirve la caché transcodificada');
+  assert.ok(calls.some(c => c[0] === 'src' && c[1] === true),
+    'tras un fallo nativo se fuerza la caché (forzar_cache)');
+  assert.equal(vp._nodes['.vp-prep'].hidden, true);
+  const err = vp._nodes['.vp-error'];
+  assert.equal(err.hidden, true, 'no se muestra ningún falso error mientras el respaldo trabaja');
+  // metadata lista: se reanuda en la posición donde falló y con la intención de play
+  video.duration = 20;
+  video.fire('loadedmetadata');
+  assert.equal(video.currentTime, 7, 'reanuda la posición conservada');
+  assert.ok(video.plays >= 1, 'la intención de reproducción se honra');
+  h.run('detenerVideo()');
+});
+
+test('native player: a simulated incapable browser without ffmpeg dispatches the real error once, without looping', async () => {
+  const h = harness();
+  const video = mkVideo();
+  const vp = mkVp(video);
+  h.context.viewer = {querySelector: () => vp};
+  let srcCalls = 0, prepararCalls = 0;
+  h.api.video_src = () => {
+    srcCalls++;
+    return {ok: true, src: 'http://127.0.0.1/v/1', modo: 'probar_nativo'};
+  };
+  h.api.video_preparar = () => {
+    prepararCalls++;
+    return {ok: true, estado: 'error',
+            mensaje: 'No se encontró ffmpeg en este equipo: no se puede convertir el vídeo.'};
+  };
+  h.run('cablegarVideo(viewer, 1)');
+  await new Promise(r => setImmediate(r));
+  // el navegador (máquina sin decodificador HEVC) vota con su error
+  video.error = {code: 3};
+  video.fire('error');
+  await new Promise(r => setImmediate(r));
+  for (let i = 0; i < 5; i++) { await h.flushTimers(); await new Promise(r => setImmediate(r)); }
+  const err = vp._nodes['.vp-error'];
+  assert.equal(err.hidden, false, 'el fallo real se despacha (no un fallo silencioso)');
+  assert.match(err.textContent, /ffmpeg/, 'el mensaje es el del backend (conversión imposible), no uno inventado');
+  assert.doesNotMatch(err.textContent, /no decodifica el navegador/,
+    'no se anuncia de antemano que el navegador no puede decodificar');
+  assert.equal(prepararCalls, 1, 'un intento de preparación, un error honesto: sin bucles');
+  assert.equal(srcCalls, 1, 'sin caché ni ffmpeg no se re-pide la fuente en bucle');
+  h.run('detenerVideo()');
+});
+
+test('native player: navigating away during a native attempt discards the stale transcode session', async () => {
+  const h = harness();
+  const v1 = mkVideo(), vp1 = mkVp(v1);
+  const v2 = mkVideo(), vp2 = mkVp(v2);
+  h.context.viewer1 = {querySelector: () => vp1};
+  h.context.viewer2 = {querySelector: () => vp2};
+  let src1Calls = 0;
+  h.api.video_src = (id) => {
+    if (id === 1) {
+      src1Calls++;
+      return {ok: true, src: 'http://127.0.0.1/v/1', modo: 'probar_nativo'};
+    }
+    return {ok: true, src: 'http://127.0.0.1/v/2'};
+  };
+  h.api.video_preparar = () => ({ok: true, estado: 'trabajando'});
+  const poll = defer();
+  h.api.video_estado_transcod = () => poll.promise;
+  h.run('cablegarVideo(viewer1, 1)');
+  await new Promise(r => setImmediate(r));
+  v1.error = {code: 3};
+  v1.fire('error');                       // intento fallido → preparación sondeando
+  await new Promise(r => setImmediate(r));
+  assert.equal(vp1._nodes['.vp-prep'].hidden, false, 'la preparación muestra su progreso');
+  // el usuario navega a otro vídeo: la sesión muere y no hereda nada
+  h.run('detenerVideo(); cablegarVideo(viewer2, 2)');
+  await new Promise(r => setImmediate(r));
+  assert.equal(v2.src, 'http://127.0.0.1/v/2');
+  poll.resolve({ok: true, estado: 'listo', progreso: 100});  // llega tarde
+  await new Promise(r => setImmediate(r));
+  assert.equal(v1.src, 'http://127.0.0.1/v/1', 'la sesión cerrada no recibe la caché tardía');
+  assert.equal(src1Calls, 1, 'la sesión muerta no re-pide la fuente');
+  assert.equal(v2.src, 'http://127.0.0.1/v/2', 'la sesión viva no se ve afectada');
+  h.run('detenerVideo()');
+});
+
 
 /* ---- Fase 5 (dic 2026): persona desde el visor ---- */
 

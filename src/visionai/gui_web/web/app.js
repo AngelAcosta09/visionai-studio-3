@@ -220,6 +220,9 @@ function aplicarTamThumb(v, guardar = false) {
   const rng = document.querySelector('[data-rol="tamRange"]');
   if (rng && Number(rng.value) !== n) rng.value = String(n);
   if (guardar) api("guardar_ajustes", S.tema, S.modo, n).catch(() => {});
+  /* El nº de columnas depende de --thumb-w: al cruzar un umbral hay que
+     redistribuir; dentro del mismo umbral refluirGaleria no mueve nada. */
+  refluirGaleria();
 }
 
 async function flushThumbs() {
@@ -451,17 +454,24 @@ function renderIndexar() {
   const man = e.manifest;
   const mod = e.modelos || {};
   $("#v-indexar").innerHTML =
-    `<div class="greet"><div class="gtext"><h1>Indexar carpeta</h1>` +
-    `<p>Escaneo, calidad, clasificación, rostros y duplicados — todo en este equipo.</p></div></div>` +
+    `<div class="greet"><div class="gtext"><h1>Añadir o indexar carpeta</h1>` +
+    `<p>Añade la carpeta sin analizar y decide después, o ejecuta el indexado completo de una vez — todo en este equipo.</p></div></div>` +
+    `<div class="sec-head"><h2>Añadir carpeta</h2></div>` +
     `<div class="panel glass">` +
-    `<label class="lab" for="inpCarpeta">Carpeta a indexar</label>` +
+    `<p class="mu">Añade tus fotos y vídeos sin analizarlos ni moverlos. Aparecerán en la galería con miniaturas; podrás iniciar el análisis cuando quieras.</p>` +
+    `<label class="lab" for="inpCarpeta">Carpeta</label>` +
     `<div class="fila"><input class="inp" id="inpCarpeta" value="${esc(S.carpeta)}" placeholder="C:\\Users\\tu\\Pictures" spellcheck="false">` +
     `<button class="btn" data-accion="indexar-explorar">${ic("folder")} Examinar…</button></div>` +
+    `<div class="row-der"><button class="btn pri" data-accion="anadir-carpeta" id="btnAnadir">${ic("upload")} Añadir carpeta</button></div>` +
+    `</div>` +
+    `<div class="sec-head"><h2>Indexar / Analizar</h2></div>` +
+    `<div class="panel glass">` +
+    `<p class="mu">Indexado completo de la carpeta de arriba: escaneo, calidad, clasificación, rostros y duplicados. Las filas ya registradas con «Añadir carpeta» se reutilizan: no se duplican.</p>` +
     `<label class="lab" for="inpEtiquetas">Etiquetas de la IA (opcional, separadas por comas)</label>` +
     `<input class="inp" id="inpEtiquetas" value="${esc(S.etiquetas)}" placeholder="p. ej.: playa, montaña, perro, cumpleaños" spellcheck="false">` +
     pintaTaxonomia() +
     `<label class="chk"><input type="checkbox" id="chkExport"> Crear además <b>copias</b> organizadas por categoría` +
-    `<span class="mu"> — los originales nunca se mueven (const. #3); la exportación solo copia.</span></label>` +
+    `<span class="mu"> — la exportación solo crea copias; no mueve los originales.</span></label>` +
     `<div class="row-der"><button class="btn pri" data-accion="indexar-iniciar" id="btnIndexar">${ic("scan")} Empezar indexado</button></div>` +
     `<p class="mu nota-mini">${mod.siglip2 ? "" : "Sin pesos SigLIP 2 no hay clasificación por categorías; "}` +
     `${mod.buffalo ? "" : "sin pesos buffalo_l no hay detección facial; "} ` +
@@ -512,12 +522,175 @@ function figFoto(it) {
     `</figure>`;
 }
 
+/* ---- Galería: columnas explícitas estables (Tanda 3, dic 2026) -----------
+   Queja del usuario (captura): grandes huecos verticales entre el final de
+   un lote y el comienzo del siguiente. Causa medida con 520 ítems
+   sintéticos en Chrome headless: cada «Cargar más» añadía un bloque CSS
+   `columns` independiente; el balanceador iguala las columnas DENTRO de un
+   bloque pero no entre bloques, así que el borde inferior de cada bloque
+   queda irregular (huecos medidos de 227 px, 186 px y 101 px bajo las
+   columnas más cortas) y el bloque siguiente se ancla bajo la columna más
+   alta.
+   Solución: la galería usa columnas EXPLÍCITAS (divs .mcol gestionados por
+   JS dentro de #grid). Cada tarjeta nueva se añade al final de la columna
+   MÁS CORTA, con la altura estimada por la proporción que figFoto ya
+   reserva (ancho/alto del catálogo o 4/3 · 16/9 de reserva):
+   - «Cargar más» sólo hace append: las tarjetas existentes NO se mueven;
+   - los lotes se encajan: desaparece el borde irregular entre lotes;
+   - resize y slider sólo redistribuyen si cambia el NÚMERO de columnas
+     (refluirGaleria); si no cambia, flex reajusta los anchos sin mover
+     nada. La redistribución MUEVE las figuras existentes (no las
+     recrea), de modo que las miniaturas ya cargadas, la clase .sel y los
+     IntersectionObservers sobreviven al traslado.
+   Con ancho desconocido (pruebas node:vm, vista oculta) o ≤1 columna se
+   conserva el bloque .masonry clásico de CSS (comportamiento anterior;
+   con una sola columna no hay huecos entre lotes). */
+const MCOL_GAP = 10;                 /* == column-gap y margen inferior .ph */
+let galeriaCols = null;              /* {n, colW, sumAr[], nFig[], h[]} | null */
+
+function invAr(it) {                 /* alto/ancho reservado; igual que figFoto */
+  return (it.ancho > 0 && it.alto > 0) ? it.alto / it.ancho : (it.video ? 9 / 16 : 3 / 4);
+}
+function numColumnas(W) {            /* misma fórmula que CSS column-width+gap */
+  const tam = Math.max(120, Number(S.tamThumb) || 220);
+  return Math.max(1, Math.floor((W + MCOL_GAP) / (tam + MCOL_GAP)));
+}
+function anchoColumna(W, n) { return (W - (n - 1) * MCOL_GAP) / n; }
+function sincronizarAlturas() {
+  if (!galeriaCols) return;
+  galeriaCols.h = galeriaCols.sumAr.map((s, k) => galeriaCols.colW * s + MCOL_GAP * galeriaCols.nFig[k]);
+}
+function esModoColumnas(grid) {
+  return !!(grid && grid.classList && grid.classList.contains("masonry-cols"));
+}
+function anchoMedible() {
+  const g = $("#grid"), s = $("#v-galeria");
+  return (g && g.clientWidth) || (s && s.clientWidth) || 0;
+}
+
+/* Reparte `items` en n columnas (greedy: cada tarjeta a la columna más
+   corta) y devuelve el HTML de #grid, o null si conviene el bloque
+   clásico. Deja el estado de alturas en galeriaCols. */
+function construirMasonryColumnas(items, W) {
+  galeriaCols = null;
+  const n = numColumnas(W);
+  if (n < 2) return null;            /* 1 columna: bloque clásico (sin huecos) */
+  const colW = anchoColumna(W, n);
+  const sumAr = new Array(n).fill(0), nFig = new Array(n).fill(0), figs = [];
+  for (let i = 0; i < n; i++) figs.push([]);
+  for (const it of items) {
+    let k = 0;
+    for (let j = 1; j < n; j++)
+      if (colW * sumAr[j] + MCOL_GAP * nFig[j] < colW * sumAr[k] + MCOL_GAP * nFig[k]) k = j;
+    figs[k].push(figFoto(it));
+    sumAr[k] += invAr(it); nFig[k]++;
+  }
+  galeriaCols = {n, colW, sumAr, nFig, h: []};
+  sincronizarAlturas();
+  return `<div class="masonry-cols" id="grid">` +
+    figs.map(f => `<div class="mcol">${f.join("")}</div>`).join("") + `</div>`;
+}
+
+/* Redistribuye las figuras YA EXISTENTES de #grid en n columnas (cambio de
+   ancho real: resize o slider que cruza un umbral). Mueve los nodos, no
+   los recrea: miniaturas cargadas, selección y observadores sobreviven.
+   Orden determinista por catálogo (S.items): mismos datos → misma
+   distribución. Las figuras huérfanas (id fuera de S.items) van al final
+   de la columna más corta con reserva neutra. */
+function redistribuirGrid(grid, n, W) {
+  const porId = new Map();
+  for (const f of $$(":scope > .mcol > .ph", grid)) porId.set(String(f.dataset.id), f);
+  const colW = anchoColumna(W, n);
+  const cols = [];
+  for (let i = 0; i < n; i++) {
+    const d = document.createElement("div");
+    d.className = "mcol";
+    cols.push(d);
+  }
+  const sumAr = new Array(n).fill(0), nFig = new Array(n).fill(0);
+  const colocar = (f, it) => {
+    let k = 0;
+    for (let j = 1; j < n; j++)
+      if (colW * sumAr[j] + MCOL_GAP * nFig[j] < colW * sumAr[k] + MCOL_GAP * nFig[k]) k = j;
+    cols[k].appendChild(f);
+    sumAr[k] += it ? invAr(it) : 3 / 4; nFig[k]++;
+  };
+  for (const it of S.items) {
+    const f = porId.get(String(it.id));
+    if (f) { porId.delete(String(it.id)); colocar(f, it); }
+  }
+  for (const f of porId.values()) colocar(f, null);
+  while (grid.firstChild) grid.removeChild(grid.firstChild);
+  for (const c of cols) grid.appendChild(c);
+  galeriaCols = {n, colW, sumAr, nFig, h: []};
+  sincronizarAlturas();
+}
+
+/* Resize (debounce en wireEventos) y slider (aplicarTamThumb): sólo se
+   redistribuye si cambia el NÚMERO de columnas. Con el mismo número, los
+   .mcol son flex:1 1 0 y reajustan su ancho solos — ninguna tarjeta se
+   mueve. */
+function refluirGaleria() {
+  const grid = $("#grid");
+  if (!esModoColumnas(grid)) return;
+  const W = grid.clientWidth || 0;
+  if (!W) return;
+  /* Estado perdido (la rejilla ya está en columnas pero galeriaCols es
+     null): reconstruir es la única recuperación coherente. */
+  if (!galeriaCols) { redistribuirGrid(grid, numColumnas(W), W); return; }
+  const n = numColumnas(W);
+  if (n === galeriaCols.n) {
+    const colW = anchoColumna(W, n);
+    if (Math.abs(colW - galeriaCols.colW) > 0.5) { galeriaCols.colW = colW; sincronizarAlturas(); }
+    return;
+  }
+  redistribuirGrid(grid, n, W);
+}
+
+/* «Cargar más» en modo columnas: append puro a la columna más corta.
+   Las columnas existentes no se tocan (sus nodos DOM quedan intactos),
+   así que las tarjetas visibles no se mueven. Devuelve false si no hay
+   ancho medible o el estado no cuadra (el llamante cae al bloque clásico). */
+function anadirALasColumnas(grid, nuevos) {
+  const W = grid.clientWidth || 0;
+  if (!W) return false;
+  if (!galeriaCols || galeriaCols.n !== numColumnas(W)) redistribuirGrid(grid, numColumnas(W), W);
+  const cols = $$(":scope > .mcol", grid);
+  if (!galeriaCols || cols.length !== galeriaCols.n) return false;
+  for (const it of nuevos) {
+    let k = 0;
+    for (let j = 1; j < galeriaCols.h.length; j++) if (galeriaCols.h[j] < galeriaCols.h[k]) k = j;
+    cols[k].insertAdjacentHTML("beforeend", figFoto(it));
+    galeriaCols.sumAr[k] += invAr(it); galeriaCols.nFig[k]++;
+    galeriaCols.h[k] += galeriaCols.colW * invAr(it) + MCOL_GAP;
+  }
+  observarThumbs(grid, grid.parentElement);
+  return true;
+}
+
+/* Modo clásico (ancho desconocido o ≤1 columna): cada lote en su propio
+   bloque .masonry independiente. Las columnas CSS se rebalancean dentro
+   de cada bloque, pero los bloques son independientes entre sí — agregar
+   no mueve las tarjetas existentes (medido dic 2026 con 520 ítems
+   sintéticos: un único bloque movía 160 de 240 tarjetas; con bloques, 0
+   se mueven y los nuevos continúan debajo). */
+function anadirBloqueLote(grid, items) {
+  const sec = grid.parentElement;
+  const lote = document.createElement("div");
+  lote.className = "masonry";
+  lote.innerHTML = items.map(figFoto).join("");
+  const lotes = $$(":scope > .masonry", sec);
+  (lotes.length ? lotes[lotes.length - 1] : grid).after(lote);
+  observarThumbs(lote, sec);
+}
+
 async function renderGaleria(vigente = () => S.vista === "galeria") {
   const r = await safe("listar", Object.assign({}, S.filtros, {limite: 240, offset: 0}));
   if (!vigente()) return;
   if (!r) { $("#v-galeria").innerHTML = vacio("alert", "No se pudo listar"); return; }
   S.items = r.items; S.total = r.total;
   galeriaLista = true;
+  galeriaCols = null;   /* el render reconstruye el estado de columnas */
   // Barra superior reducida (acuerdo dic 2026): solo Favoritas, Vídeos,
   // Imágenes, orden y Seleccionar. Categorías y etiquetas viven en el
   // recuadro lateral (renderRight) para no saturar la galería.
@@ -554,7 +727,11 @@ async function renderGaleria(vigente = () => S.vista === "galeria") {
           ? vacio("search", "Sin resultados", "Prueba con otros filtros o limpia la búsqueda.")
           : vacio("image", "Nada indexado todavía", "Indexa una carpeta para ver aquí tus fotos.",
               `<button class="btn" data-accion="ir-indexar">${ic("scan")} Indexar carpeta</button>`))
-      : `<div class="masonry" id="grid">${S.items.map(figFoto).join("")}</div>` +
+      /* Columnas explícitas estables (Tanda 3): si hay ancho medible y ≥2
+         columnas se reparte en .mcol dentro de #grid; si no, bloque .masonry
+         clásico de CSS (comportamiento anterior, sin huecos con 1 columna). */
+      : (construirMasonryColumnas(S.items, anchoMedible()) ||
+         `<div class="masonry" id="grid">${S.items.map(figFoto).join("")}</div>`) +
         (S.items.length < S.total
           ? `<div class="row-c"><button class="btn" data-accion="cargar-mas">Cargar más (${num(S.total - S.items.length)} restantes)</button></div>`
           : ""));
@@ -577,26 +754,19 @@ async function cargarMas() {
     S.items = S.items.concat(r.items);
     const grid = $("#grid");
     if (grid) {
-      /* Cada lote va en su propio bloque .masonry: las columnas CSS se
-         rebalancean DENTRO de un bloque, pero los bloques son independientes
-         entre sí — agregar no mueve las tarjetas existentes (medido dic 2026
-         con 520 ítems sintéticos: un único bloque movía 160 de 240 tarjetas;
-         con bloques, 0 se mueven y los nuevos continúan debajo). Mismo ancho
-         → mismas columnas → bloques alineados. */
-      const sec = grid.parentElement;
-      const lote = document.createElement("div");
-      lote.className = "masonry";
-      lote.innerHTML = r.items.map(figFoto).join("");
-      const lotes = $$(":scope > .masonry", sec);
-      (lotes.length ? lotes[lotes.length - 1] : grid).after(lote);
-      observarThumbs(lote, sec);
-      const viejo = sec.querySelector(".row-c");
+      /* Modo columnas: append puro a la columna más corta — las tarjetas
+         existentes no se mueven y los lotes se encajan (sin huecos).
+         Sin ancho medible o estado incoherente: bloque .masonry
+         independiente (comportamiento clásico medido dic 2026). */
+      const enColumnas = esModoColumnas(grid) && anadirALasColumnas(grid, r.items);
+      if (!enColumnas) anadirBloqueLote(grid, r.items);
+      const viejo = grid.parentElement.querySelector(".row-c");
       if (viejo) viejo.remove();
       if (S.items.length < S.total && r.items.length) {
         const resto = document.createElement("div");
         resto.className = "row-c";
         resto.innerHTML = `<button class="btn" data-accion="cargar-mas">Cargar más (${num(S.total - S.items.length)} restantes)</button>`;
-        sec.appendChild(resto);
+        grid.parentElement.appendChild(resto);
       }
     }
   } finally {
@@ -672,7 +842,7 @@ async function renderEtiquetas() {
   }
   $("#v-etiquetas").innerHTML =
     `<div class="greet"><div class="gtext"><h1>Etiquetas</h1>` +
-    `<p>Automáticas (IA) y manuales (tuyas). Las manuales sobreviven a los rescan. Pulsa una etiqueta para desplegar sus archivos aquí mismo.</p></div></div>` +
+    `<p>Etiquetas automáticas y manuales. Las manuales se conservan al volver a analizar. Pulsa una etiqueta para ver sus archivos.</p></div></div>` +
     // Acciones en columna bajo el texto (acuerdo dic 2026): sin solapes.
     `<div class="eta-acc">` +
     `<button class="btn" data-accion="ia-etiquetar" title="La IA revisa la biblioteca en segundo plano (fotos y vídeos) y propone etiquetas sugerentes para revisar; no sobrescribe las tuyas">${ic("sparkles")} Etiquetar con IA</button>` +
@@ -918,7 +1088,7 @@ async function renderInforme() {
 
 /* ============================ VISTA: AJUSTES ================================ */
 const TEMAS_INFO = [
-  ["aurora", "Aurora", "Malla de luces pastel, cristal esmerilado, acento lila. Base acordada (R8)."],
+  ["aurora", "Aurora", "Luces pastel, cristal esmerilado y acentos lilas."],
   ["vaporwave", "Vaporwave", "Neón retro: rosa/cian sobre índigo, glow fantasma, scanlines."],
   ["neu", "Neumorphism", "Monocromo suave con relieve; acento índigo; peso ligero."],
   ["hneu", "Horror Neo", "Negro profundo, rojo sangre solo en impacto, tipografía gótica."],
@@ -929,7 +1099,7 @@ async function renderAjustes() {
   const mod = e.modelos || {};
   $("#v-ajustes").innerHTML =
     `<div class="greet"><div class="gtext"><h1>Ajustes</h1><p>Apariencia, catálogo y privacidad. Todo se guarda en este equipo.</p></div></div>` +
-    `<div class="sec-head"><h2>Apariencia</h2><span class="mu">4 estéticas × modo dual (DD-8/DD-14)</span></div>` +
+    `<div class="sec-head"><h2>Apariencia</h2><span class="mu">Cuatro temas en claro y oscuro</span></div>` +
     `<div class="grid-temas">` + TEMAS_INFO.map(([k, n, d]) =>
       `<button class="tema-card glass ${S.tema === k ? "on" : ""}" data-accion="ajuste-tema" data-v="${k}">` +
       `<span class="swatch sw-${k}"></span><b>${n}</b><span class="mu">${d}</span></button>`).join("") +
@@ -958,7 +1128,7 @@ async function renderAjustes() {
     `<div class="how-row">${ic("shield")}<span><b>Originales a salvo</b>: la app nunca mueve ni renombra tus archivos; la papelera los retira del catálogo 30 días (reversible) y solo vaciarla o borrarlos individualmente —con confirmación explícita— los elimina del disco.</span></div>` +
     `<div class="how-row">${ic("info")}<span><b>Licencias</b>: buffalo_l (investigación/no comercial), SigLIP 2 y OpenCLIP (sus licencias), Oxford-IIIT Pets CC BY-SA 4.0.</span></div>` +
     `</div>` +
-    `<p class="mu nota-mini" style="margin:16px 4px">VisionAI Studio 3 · interfaz según mockups aprobados (R8) · tema actual: ${esc(TEMAS_INFO.find(t => t[0] === S.tema)?.[1] || S.tema)}.</p>`;
+    `<p class="mu nota-mini" style="margin:16px 4px">VisionAI Studio 3 · Tema actual: ${esc(TEMAS_INFO.find(t => t[0] === S.tema)?.[1] || S.tema)}.</p>`;
 }
 
 /* ============================ COLUMNA DERECHA =============================== */
@@ -1025,7 +1195,7 @@ function renderRight() {
       `<div class="card glass"><h3>Cómo funciona</h3>` +
       `<div class="how-row">${ic("people")}<span><b>Agrupar</b>: clusters anónimos de rostros detectados.</span></div>` +
       `<div class="how-row">${ic("user")}<span><b>Asignar</b>: selecciona fotos en la galería → «Rostros → persona».</span></div>` +
-      `<div class="how-row">${ic("x")}<span><b>No pertenece</b>: rechazo persistente (anti-rescan) y deshacible.</span></div></div>`;
+      `<div class="how-row">${ic("x")}<span><b>No pertenece</b>: el rechazo se conserva al volver a analizar y puede deshacerse.</span></div></div>`;
   } else {
     cr.innerHTML = `<div class="card glass"><h3>VisionAI Studio 3</h3><p class="mu">Organización local de fotos con IA. Tus archivos son tuyos: la app nunca los mueve ni los borra sin que tú lo digas.</p></div>`;
   }
@@ -1220,11 +1390,15 @@ function detenerVideo() {
   sesionVideo = null;
 }
 /* Reproducción nativa (<video>) con transcodificación bajo demanda: el
-   backend decide por el códec real (ffprobe) si el archivo es nativo; si
-   no, lo convierte a H.264/AAC con ffmpeg (video_preparar, progreso
-   visible) y sirve el resultado desde el caché loopback. Sin puentes JPEG
-   ni reproductores externos: audio real, seek temporal y los mismos
-   controles tematizados. */
+   backend decide por el códec real (ffprobe) la fuente — original si es
+   nativo seguro, caché si ya existe transcodificación vigente, o modo
+   «probar_nativo» (p. ej. HEVC: se intenta el original porque el
+   decodificador depende de la máquina y canPlayType no lo anuncia). Si el
+   navegador falla decodificando (error 3/4), se convierte a H.264/AAC con
+   ffmpeg (video_preparar, progreso visible) y se sirve el resultado desde
+   el caché loopback, conservando posición e intención de reproducción.
+   Sin puentes JPEG ni reproductores externos: audio real, seek temporal y
+   los mismos controles tematizados. */
 function cablegarVideo(root, id) {
   const vp = root && root.querySelector(".vp");
   if (!vp) return;
@@ -1354,9 +1528,11 @@ function cablegarVideo(root, id) {
     }
     if (code !== 3 && code !== 4) return;
     if (!s.intentando && s.ciclos < 2) {
-      /* fallo nativo: guardar posición/intención y forzar la versión
-         transcodificada en el siguiente video_src (ffprobe pudo subestimar
-         el problema — p. ej. h264 de 10 bits que WebView2 no decodifica) */
+      /* fallo nativo (incluido el intento «probar_nativo» de HEVC): guardar
+         posición/intención y forzar la versión transcodificada en el
+         siguiente video_src. No es un caso raro ni un fallo anticipado: el
+         decodificador HEVC depende de la máquina y canPlayType no lo
+         anuncia — el navegador acaba de votar con este error */
       s.falloNativo = true;
       s.posicion = video.currentTime || 0;
       s.reanudar = !video.paused;
@@ -1430,9 +1606,55 @@ function pintaSel() {
   const bar = $("#selbar");
   bar.hidden = S.sel.size === 0;
   $("#selN").textContent = String(S.sel.size);
+  const pal = $("#selPal");
+  if (pal) pal.textContent = S.sel.size === 1 ? "seleccionado" : "seleccionados";
   /* «Quitar del tema» solo con el filtro de tema activo (dic 2026) */
   const bq = $("#btnTemaQuitar");
   if (bq) bq.hidden = !(S.vista === "galeria" && S.filtros.tema_id && S.sel.size > 0);
+  /* al vaciarse la selección la barra se oculta: el menú «Más» cae con ella */
+  if (S.sel.size === 0) cierraMenuSel(false);
+}
+
+/* ---- menú «Más acciones» de la barra de selección ---------------------------
+   Las acciones secundarias (etiquetar/quitar, álbum/tema, rostros) viven en un
+   menú agrupado para que la barra compacta quepa en una sola línea. Reutiliza
+   el patrón .dd/.dd-menu del dropdown de orden —el clic fuera ya lo cierra la
+   delegación global— y añade lo que un menú necesita: aria-expanded, Escape
+   con devolución del foco al disparador y flechas entre las opciones (las
+   ocultas, como «Quitar del tema» sin filtro, se saltan). Las opciones
+   conservan sus data-accion originales: manejarAccion no cambia de semántica. */
+function menuSelAbierto() {
+  const m = $("#selMenu");
+  return !!(m && !m.hidden);
+}
+function abreMenuSel() {
+  const m = $("#selMenu");
+  if (!m) return;
+  m.hidden = false;
+  const t = $("#btnSelMas");
+  if (t) t.setAttribute("aria-expanded", "true");
+  const primero = $$(".dd-opt", m).find(b => !b.hidden);
+  if (primero && primero.focus) primero.focus();
+}
+function cierraMenuSel(devolverFoco) {
+  const m = $("#selMenu");
+  if (!m || m.hidden) return;
+  m.hidden = true;
+  const t = $("#btnSelMas");
+  if (t) { t.setAttribute("aria-expanded", "false"); if (devolverFoco && t.focus) t.focus(); }
+}
+function moverFocoMenuSel(tecla) {
+  const m = $("#selMenu");
+  if (!m) return;
+  const ops = $$(".dd-opt", m).filter(b => !b.hidden);
+  if (!ops.length) return;
+  let i = ops.indexOf(document.activeElement);
+  if (tecla === "ArrowDown") i = (i + 1) % ops.length;
+  else if (tecla === "ArrowUp") i = (i - 1 + ops.length) % ops.length;
+  else if (tecla === "End") i = ops.length - 1;
+  else i = 0;                       /* Home (y defecto) */
+  if (i < 0) i = 0;
+  ops[i].focus();
 }
 
 /* Selección de tarjetas de personas (dic 2026): barra propia que solo se
@@ -1565,6 +1787,7 @@ async function pollar() {
   try { t = await api("progreso"); } catch { return; }
   const pct = t.total > 0 ? Math.round(100 * t.hecho / t.total) : (t.activa ? 4 : 100);
   $("#progTit").textContent = t.tipo === "indexar" ? "Indexando…" :
+    t.tipo === "anadir_carpeta" ? "Añadiendo carpeta…" :
     t.tipo === "analizar_biblioteca" ? "Analizando biblioteca…" :
     t.tipo === "caras" ? "Corrigiendo rostros…" : t.tipo === "agrupar" ? "Agrupando rostros…" :
     t.tipo === "duplicados" ? "Analizando duplicados…" : "Trabajando…";
@@ -1578,6 +1801,8 @@ async function pollar() {
       const r = t.resultado;
       if (r.cancelado) toast(r.mensaje || "Tarea cancelada.", "alert");
       else if (t.tipo === "analizar_biblioteca") toast(`Biblioteca: ${num(r.sugeridos)} archivo(s) con sugerencias · ${num(r.rostros)} rostro(s) · ${num(r.errores)} error(es). Revisa las sugerencias en cada imagen.`, r.errores ? "alert" : "ok");
+      /* alta rápida: sus propias estadísticas, nunca las del indexado */
+      else if (t.tipo === "anadir_carpeta") toast(`Añadidos: ${num(r.registrados)} · Ya estaban: ${num(r.existentes)}${r.errores ? ` · ${num(r.errores)} errores` : ""}. Visibles en la galería; el análisis lo inicias cuando quieras.`);
       else if (r.total != null) toast(`Indexado: ${r.organizadas} organizadas · ${r.revision} en revisión · ${r.grupos} grupos de duplicados${r.errores ? ` · ${r.errores} errores` : ""}.`);
       else if (r.cambios != null) toast(`Corrección aplicada a ${r.cambios} elemento(s). Deshacible.`);
       else if (r.personas != null) toast(`${r.personas} persona(s) anónima(s) creada(s) por agrupación.`);
@@ -1630,6 +1855,18 @@ async function manejarAccion(btn) {
       if (r) { arrancarPoll(); toast("Indexado iniciado."); }
       return;
     }
+    /* «Añadir carpeta» (tanda 2): alta rápida SIN análisis — registro no
+       destructivo de originales (const. #3): sin mover/copiar/borrar, sin
+       hashes, sin CLIP/rostros/duplicados/inferencia. El análisis posterior
+       es decisión explícita del usuario («Indexar / Analizar» o «Analizar
+       biblioteca»); las filas registradas no se saltan ni duplican. */
+    case "anadir-carpeta": {
+      const carp = ($("#inpCarpeta") || {}).value?.trim() || S.carpeta;
+      if (!carp) { toast("Elige primero una carpeta.", "alert"); return; }
+      const r = await safe("anadir_carpeta", carp);
+      if (r) { arrancarPoll(); toast("Añadiendo carpeta sin análisis…"); }
+      return;
+    }
     case "analizar-biblioteca": {
       const etiquetas = !!($("#analisisEtiquetas") || {}).checked;
       const rostros = !!($("#analisisRostros") || {}).checked;
@@ -1650,8 +1887,14 @@ async function manejarAccion(btn) {
       if (r) { arrancarPoll(); toast("Análisis con IA iniciado: revisa las sugerencias en cada imagen."); }
       return;
     }
-    /* galería: filtros */
-    case "fil-todas": clearTimeout(qT); qT = null; S.filtros.categoria = null; S.filtros.favorito = false; S.filtros.video = false; S.filtros.imagen = false; S.filtros.q = ""; $("#q").value = ""; return renderVista();
+    /* galería: filtros. La X del chip (fil-limpiar-ctx) retira el filtro de
+       contexto que describe —incluido el tema— y, si no queda ninguno, la
+       galería vuelve a estar completa (queja del usuario dic 2026: al
+       deseleccionar se quedaba viendo el subconjunto). */
+    case "fil-todas": clearTimeout(qT); qT = null; S.filtros.categoria = null; S.filtros.etiqueta = null;
+      S.filtros.album_id = null; S.filtros.tema_id = null; S.filtros.persona_id = null;
+      S.filtros.favorito = false; S.filtros.video = false; S.filtros.imagen = false; S.filtros.q = "";
+      S.ctxNombre = null; $("#q").value = ""; return renderVista();
     case "fil-cat": S.filtros.categoria = (S.filtros.categoria === btn.dataset.v ? null : btn.dataset.v); return renderVista();
     case "fil-fav": S.filtros.favorito = !S.filtros.favorito; return renderVista();
     case "fil-video": S.filtros.video = !S.filtros.video; if (S.filtros.video) S.filtros.imagen = false; return renderVista();
@@ -1670,7 +1913,19 @@ async function manejarAccion(btn) {
       if (S.vista === "galeria") {
         const activa = S.filtros.etiqueta === v;
         S.filtros.etiqueta = activa ? null : v;
-        if (!activa) { S.filtros.categoria = null; S.ctxNombre = null; }
+        if (!activa) {
+          S.filtros.categoria = null;
+          /* El chip contextual sólo se refresca si describía la etiqueta
+             anterior. Los chips de tema/álbum/persona describen filtros
+             vivos e independientes: se conservan visibles para poder
+             quitarlos (ocultarlos dejaba al usuario en el subconjunto sin
+             causa visible — queja dic 2026). */
+          if (typeof S.ctxNombre === "string" && S.ctxNombre.startsWith("Etiqueta: ")) {
+            S.ctxNombre = `Etiqueta: ${v}`;
+          }
+        } else if (S.ctxNombre === `Etiqueta: ${v}`) {
+          S.ctxNombre = null;  // la etiqueta señalada por el chip ya no filtra
+        }
         return renderVista();
       }
       S.filtros.etiqueta = v; S.filtros.categoria = null; S.ctxNombre = `Etiqueta: ${v}`;
@@ -1678,12 +1933,20 @@ async function manejarAccion(btn) {
     }
     case "eta-cerrar": S.etaAbierta = null; return renderVista();
     case "eta-mas": S.etaLim += 240; return renderVista();
-    case "fil-limpiar-ctx": S.filtros.etiqueta = null; S.filtros.album_id = null; S.filtros.persona_id = null; S.ctxNombre = null; return go("galeria", S.filtros, null);
+    case "fil-limpiar-ctx": S.filtros.etiqueta = null; S.filtros.album_id = null;
+      S.filtros.persona_id = null; S.filtros.tema_id = null;
+      S.ctxNombre = null; return go("galeria", S.filtros, null);
     case "modo-sel": S.modoSel = !S.modoSel; $$('.ph').forEach(f => f.classList.toggle("modo-sel", S.modoSel)); btn.classList.toggle("on", S.modoSel); return;
     case "cargar-mas": return cargarMas();
     /* selección */
     case "sel-todo": S.items.forEach(it => S.sel.add(it.id)); pintaSel(); return;
     case "sel-limpiar": S.sel.clear(); pintaSel(); return;
+    /* menú «Más acciones» de la barra: abre/cierra el menú agrupado; sus
+       opciones conservan los data-accion de siempre (tag-add, album-add…) */
+    case "sel-mas": {
+      if (menuSelAbierto()) cierraMenuSel(false); else abreMenuSel();
+      return;
+    }
     case "tag-add": return accionTag(false);
     case "tag-rm": return accionTag(true);
     case "album-add": return accionAlbumAdd();
@@ -2078,15 +2341,35 @@ async function manejarAccion(btn) {
 }
 
 function wireEventos() {
+  /* resize: las columnas explícitas de la galería sólo se redistribuyen si
+     cambia el NÚMERO de columnas (debounce 150 ms); con el mismo número,
+     flex reajusta los anchos sin mover tarjetas (Tanda 3, dic 2026). */
+  let resizeGaleriaT = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeGaleriaT);
+    resizeGaleriaT = setTimeout(() => {
+      resizeGaleriaT = null;
+      if (S.vista === "galeria") refluirGaleria();
+    }, 150);
+  });
   /* clicks delegados */
   document.addEventListener("click", async ev => {
-    if (!ev.target.closest(".dd")) $$(".dd-menu").forEach(m => { m.hidden = true; });
+    /* clic fuera de un dropdown: se cierra y su disparador queda sincrónico
+       (aria-expanded). Incluye el menú «Más» de la barra de selección. */
+    if (!ev.target.closest(".dd")) $$(".dd-menu").forEach(m => {
+      m.hidden = true;
+      const t = m.parentElement && m.parentElement.querySelector("[aria-expanded]");
+      if (t) t.setAttribute("aria-expanded", "false");
+    });
     const btn = ev.target.closest("[data-accion]");
     const fig = ev.target.closest(".ph");
     const navA = ev.target.closest("#nav a");
     if (navA) { ev.preventDefault(); await go(navA.dataset.vista); return; }
     if (btn) {
       ev.preventDefault();
+      /* una opción del menú «Más» cierra el menú antes de ejecutar su acción
+         (la delegación global de [data-accion] no cambia) */
+      if (btn.closest("#selMenu")) cierraMenuSel(false);
       try { await manejarAccion(btn); } catch (e) { toast(String((e && e.message) || e), "alert"); }
       return;
     }
@@ -2112,6 +2395,13 @@ function wireEventos() {
   const tbarDrag = $("#tbarDrag");
   if (tbarDrag) tbarDrag.addEventListener("dblclick", () => safe("ventana_alternar_maximizar"));
 
+  /* menú «Más acciones»: si el foco sale de él (Tab, clic en otra parte),
+     se cierra — el menú no debe quedar abierto sin su contenido enfocable */
+  const menuSel = $("#selMenu");
+  if (menuSel) menuSel.addEventListener("focusout", ev => {
+    if (!menuSel.contains(ev.relatedTarget)) cierraMenuSel(false);
+  });
+
   /* teclado */
   document.addEventListener("keydown", ev => {
     /* Guarda global (punto 3): con el foco en input, textarea, select o
@@ -2125,6 +2415,9 @@ function wireEventos() {
     if (esEscape) {
       if ($("#scrim").classList.contains("on")) { const c = $("#dlgCancel"); if (c) c.click(); else cerrarDialogo(); return; }
       if ($("#visor").classList.contains("on")) { cerrarVisor(); return; }
+      /* menú «Más» de la barra de selección: Escape lo cierra y devuelve el
+         foco al disparador (después de diálogos y visor, que mandan) */
+      if (menuSelAbierto()) { cierraMenuSel(true); return; }
     }
     if (esCtrlK) { ev.preventDefault(); $("#q").focus(); return; }
     /* Enter/Espacio activan las filas role=button con data-accion (las
@@ -2134,6 +2427,14 @@ function wireEventos() {
       const t = ev.target;
       const rb = (t && t.closest) ? t.closest('[data-accion][role="button"]') : null;
       if (rb) { ev.preventDefault(); rb.click(); }
+    }
+    /* menú «Más» de la barra de selección abierto: flechas/Home/End recorren
+       sus opciones (las ocultas se saltan); Enter/Espacio ya las activan
+       porque son <button> nativos con data-accion */
+    if (menuSelAbierto() && ["ArrowDown", "ArrowUp", "Home", "End"].includes(ev.key)) {
+      ev.preventDefault();
+      moverFocoMenuSel(ev.key);
+      return;
     }
     /* modal de confirmación abierto: las flechas no navegan el visor ni el
        vídeo de fondo (punto 2) — Escape sigue funcionando para cerrarlo. */

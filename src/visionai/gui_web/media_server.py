@@ -24,6 +24,8 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from . import video_cache
+
 
 _RANGO = re.compile(r"bytes=(\d*)-(\d*)")
 
@@ -105,7 +107,11 @@ class _Handler(BaseHTTPRequestHandler):
             return
         if m.group(3):
             # ruta del caché: solo se sirve si la transcodificación terminó
-            ruta = self._ruta_cache(int(m.group(2)))
+            # Y la entrada corresponde a la versión vigente del original.
+            if not os.path.isfile(row["path"]):
+                self.send_error(404, "el archivo ya no existe en disco")
+                return
+            ruta = self._ruta_cache(int(m.group(2)), row)
             if ruta is None:
                 self.send_error(404, "el vídeo aún no está transcrito")
                 return
@@ -118,17 +124,27 @@ class _Handler(BaseHTTPRequestHandler):
             ctype = mime_de(os.path.splitext(ruta)[1])
         self._servir(ruta, ctype)
 
-    def _ruta_cache(self, fid):
-        """MP4 transcrito vigente para fid (el más reciente si hubiera varios)."""
+    def _ruta_cache(self, fid, row):
+        """MP4 transcodificado de la versión VIGENTE del archivo (o None).
+
+        La entrada se resuelve con la clave canónica del original
+        (`video_cache.clave_original`: fuente resuelta + stat de alta
+        resolución) — la misma fórmula con la que se publica —, así que una
+        entrada de otro catálogo (mismo fid, otra fuente) o de una versión
+        anterior no resuelve: el visor pide transcodificar de nuevo. Antes
+        se servía «el más reciente por mtime en disco» de un glob
+        `v{fid}_*`, que reproducía cualquiera de los dos casos.
+        """
         d = getattr(self.server, "cache_dir", None)
         if not d:
             return None
         try:
-            candidatos = sorted(Path(d).glob(f"v{int(fid)}_*.mp4"),
-                                key=lambda p: p.stat().st_mtime)
+            st = os.stat(row["path"])
         except OSError:
             return None
-        return candidatos[-1] if candidatos else None
+        p = Path(d) / video_cache.nombre_cache(
+            fid, video_cache.clave_original(row["path"], st))
+        return p if p.is_file() else None
 
     def _servir(self, ruta, ctype):
         try:
