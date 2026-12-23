@@ -27,7 +27,6 @@ def _semillar(db) -> None:
         p2 = cat.create_person("")            # nombre vacío → fallback
         p3 = cat.create_person("Luis")
         albums = [cat.create_album("Viaje"), cat.create_album("Familia")]
-        temas = [cat.create_tema("Trabajo"), cat.create_tema("Personal")]
         for i in range(60):
             fid = i + 1
             for k in range(i % 3):            # 0-2 etiquetas por archivo
@@ -53,8 +52,6 @@ def _semillar(db) -> None:
                     (fid, f"l{fid}_d".encode(), p1, "rejected"))
             if i % 3 == 0:
                 cat.add_to_album(albums[i % 2], fid)
-            if i % 4 == 1:
-                cat.add_to_tema(temas[i % 2], fid)
         cat.con.commit()
 
 
@@ -84,12 +81,6 @@ def _anotar_referencia(api: Api, cat, items: list) -> None:
         for it in items:
             if it["id"] == fila["file_id"]:
                 it["albums"].append({"id": fila["album_id"], "nombre": fila["name"]})
-    for fila in cat.con.execute(
-            f"SELECT tf.file_id, tf.tema_id, t.name FROM tema_files tf "
-            f"JOIN temas t ON t.id=tf.tema_id WHERE tf.file_id IN ({ph})", ids):
-        for it in items:
-            if it["id"] == fila["file_id"]:
-                it["temas"].append({"id": fila["tema_id"], "nombre": fila["name"]})
     dups = api._dups_estado()
     if dups:
         mapa = {m["file_id"]: g for g in dups["grupos"] for m in g["miembros"] if m.get("file_id")}
@@ -121,11 +112,10 @@ def test_anotar_lote_equivalencia_con_barrido_referencia(tmp_path):
         assert len(items_nuevos) == len(items_ref) == 60
         assert items_nuevos == items_ref, (
             "la indexación por id cambió la respuesta (orden o asociaciones)")
-        # no vacuidad: el catálogo sí tiene las cuatro clases de asociación
+        # no vacuidad: el catálogo sí tiene las tres clases de asociación
         assert any(it["etiquetas"] for it in items_ref)
         assert any(it["personas"] for it in items_ref)
         assert any(it["albums"] for it in items_ref)
-        assert any(it["temas"] for it in items_ref)
         # el fallback de nombre vacío se ejercita y las enlaces sin persona
         # / rechazados no se cuele en las asociaciones
         with api._cat() as cat:

@@ -37,7 +37,7 @@ from pathlib import Path
 import numpy as np
 
 from .. import config
-from ..engines import classify, dedup, faces as faces_mod, quality
+from ..engines import classify, dedup, faces as faces_mod, quality, visual_embed
 from ..engines.work_queue import Cancelada, completar
 
 _log = logging.getLogger(__name__)
@@ -61,6 +61,7 @@ class FileResult:
     quality: dict = field(default_factory=dict)
     file_id: int | None = None
     duplicate_group: int | None = None
+    duplicate_type: str | None = None
     is_best_of_group: bool = False
     error: str | None = None
 
@@ -71,6 +72,7 @@ class FileResult:
             "top3": [list(t) for t in self.top3], "auto_tags": self.auto_tags,
             "n_faces": self.n_faces, "face_labels": self.face_labels, "quality": self.quality,
             "file_id": self.file_id, "duplicate_group": self.duplicate_group,
+            "duplicate_type": self.duplicate_type,
             "is_best_of_group": self.is_best_of_group, "error": self.error,
         }
 
@@ -130,11 +132,13 @@ def _analisis_obsoleto(an, is_video: bool, tiene_labels: bool = False) -> bool:
 class Pipeline:
     """Orquesta escaneo → análisis → enrutado → dedup → manifest (+ exportación opcional)."""
 
-    def __init__(self, catalog, *, classifier=None, face_engine=None, labels=None,
-                 prompts=None, margen_minimo=None, cfg=None):
+    def __init__(self, catalog, *, classifier=None, face_engine=None, visual_embedder=None,
+                 labels=None, prompts=None, margen_minimo=None, cfg=None):
         self.catalog = catalog
         self._classifier = classifier
         self._face_engine = face_engine
+        self._visual_embedder = visual_embedder
+        self._visual_probado = visual_embedder is not None
         self.labels = list(labels or [])
         # textos que se embeben (inglés para SigLIP 2); por defecto, las
         # etiquetas de display (comportamiento histórico)
@@ -155,8 +159,21 @@ class Pipeline:
             self._face_engine = faces_mod.FaceEngine()
         return self._face_engine
 
+    @property
+    def visual_embedder(self):
+        """Motor DINOv2-small opcional (Fase 5.2): None si faltan pesos locales."""
+        if not self._visual_probado:
+            self._visual_probado = True
+            if visual_embed.available():
+                try:
+                    self._visual_embedder = visual_embed.VisualEmbedder.load()
+                except Exception as exc:
+                    _log.warning("No se pudo cargar DINOv2-small (fallback a clip): %s", exc)
+                    self._visual_embedder = None
+        return self._visual_embedder
+
     def liberar_motores(self):
-        """Suelta las referencias a los motores de inferencia (Fase 2.5).
+        """Suelta las referencias a los motores de inferencia (Fase 2.5/5.2).
 
         Quien orquesta la tarea puede hacer gc.collect() y
         torch.cuda.empty_cache() con las referencias ya retiradas; los
@@ -164,6 +181,8 @@ class Pipeline:
         """
         self._classifier = None
         self._face_engine = None
+        self._visual_embedder = None
+        self._visual_probado = False
 
     def _textos(self):
         """Embeddings de texto de los prompts, calculados UNA vez por corrida.
@@ -286,8 +305,22 @@ class Pipeline:
             fn_img = getattr(self.classifier, "embed_img", None)
             if img is not None and callable(fn_img):
                 emb = fn_img(img)
+            elif is_video and callable(getattr(self.classifier, "embed_media", None)):
+                emb = self.classifier.embed_media(path)
         except Exception as exc:
             _log.warning("Falló el embedding SigLIP 2 de %s: %s", path, exc)
+
+        # Fase 5.2: embedding visual DINOv2-small opcional (reutiliza img ya decodificada)
+        dino_emb = None
+        ve = self.visual_embedder
+        if ve is not None:
+            try:
+                if img is not None and callable(getattr(ve, "embed_img", None)):
+                    dino_emb = ve.embed_img(img)
+                elif callable(getattr(ve, "embed_media", None)):
+                    dino_emb = ve.embed_media(path)
+            except Exception as exc:
+                _log.warning("Falló el embedding DINOv2 de %s: %s", path, exc)
 
         # clasificación SigLIP 2 (CLS-1) + etiquetas automáticas (ETQ-1)
         category, top3, auto_tags = None, [], []
@@ -328,12 +361,12 @@ class Pipeline:
         return self._persist(path, h, is_video, cat=cat, stat=stat, cancelar=cancelar, preparar=preparar, decision=decision,
                              reasons=reasons, category=category, top3=top3,
                              auto_tags=auto_tags, n_faces=n_faces, face_labels=face_labels,
-                             quality=q, width=ancho, height=alto, duration=dur, emb=emb)
+                             quality=q, width=ancho, height=alto, duration=dur, emb=emb, dino_emb=dino_emb)
 
     def _persist(self, path, h, is_video, *, decision, reasons, category=None, top3=None,
                  auto_tags=None, n_faces=0, face_labels=None, quality=None,
                  error=None, cat=None, stat=None, width=None, height=None,
-                 duration=None, cancelar=None, preparar=False, emb=None):
+                 duration=None, cancelar=None, preparar=False, emb=None, dino_emb=None):
         path = Path(path)
         cat = cat if cat is not None else self.catalog
         stat = stat if stat is not None else path.stat()
@@ -356,6 +389,10 @@ class Pipeline:
             if hasattr(emb, "detach"):
                 emb = emb.detach().cpu().numpy()
             emb = np.asarray(emb, dtype=np.float32).reshape(-1)
+        if dino_emb is not None:
+            if hasattr(dino_emb, "detach"):
+                dino_emb = dino_emb.detach().cpu().numpy()
+            dino_emb = np.asarray(dino_emb, dtype=np.float32).reshape(-1)
         if cancelar is not None and cancelar():
             raise Cancelada()
         resultado = FileResult(path=str(path), hash=h, is_video=is_video, decision=decision,
@@ -363,7 +400,7 @@ class Pipeline:
                                auto_tags=auto_tags or [], n_faces=n_faces,
                                face_labels=face_labels or [], quality=qd, error=error)
         datos = {"stat": stat, "width": ancho, "height": alto,
-                 "duration": duration, "embedding": emb}
+                 "duration": duration, "embedding": emb, "dino_embedding": dino_emb}
         if preparar:
             return resultado, datos
         self._guardar_preparados(cat, [(resultado, datos)])
@@ -383,6 +420,8 @@ class Pipeline:
                                    size=stat.st_size, duration=datos["duration"])
                 if datos["embedding"] is not None:
                     cat.store_embedding(fid, "clip", datos["embedding"])
+                if datos.get("dino_embedding") is not None:
+                    cat.store_embedding(fid, "dino", datos["dino_embedding"])
                 cat.store_analysis(fid, hash=resultado.hash, category=resultado.category,
                                    top3=resultado.top3, auto_tags=resultado.auto_tags,
                                    decision=resultado.decision, reasons=resultado.reasons,
@@ -440,7 +479,7 @@ class Pipeline:
             return [], True
         # precarga única de modelos: evita carreras de carga perezosa por worker.
         # Un fallo se registra (no en silencio): la corrida lo reintenta por archivo.
-        for getter in (lambda: self.classifier, lambda: self.face_engine):
+        for getter in (lambda: self.classifier, lambda: self.face_engine, lambda: self.visual_embedder):
             try:
                 getter()
             except Exception as exc:
@@ -540,19 +579,21 @@ class Pipeline:
                 and not (r.hash and str(r.hash) in keeps_h)]
         if len(imgs) < 2:
             return
-        from .duplicates import catalog_groups
+        from .duplicates import catalog_groups_typed
         from ..engines.work_queue import workers_duplicados
 
         lookup = {str(Path(r.path)): r for r in imgs}
-        grupos, _, _ = catalog_groups(
+        grupos, _, _ = catalog_groups_typed(
             self.catalog, ({"id": r.file_id, "path": r.path} for r in imgs),
             workers=min(workers_duplicados(), workers), cancelar=cancelar)
         for gi, g in enumerate(grupos):
-            members = [lookup[str(p)] for p in g]
+            members = [lookup[str(p)] for p in g["paths"]]
             best = max(members, key=self._mejor_key(members))  # DEC-2/GAL-5
             for r in members:
-                r.duplicate_group = gi
-                r.is_best_of_group = (r is best)
+                if r.duplicate_group is None or g["tipo"] == "exacto":
+                    r.duplicate_group = gi
+                    r.duplicate_type = g["tipo"]
+                    r.is_best_of_group = (r is best)
 
     def _mejor_key(self, members):
         """Criterio «mejor copia» (DEC-2/GAL-5): puntuación de calidad y, como
@@ -625,6 +666,8 @@ class Pipeline:
                 self._dedup(results, cancelar=cancelar, workers=max(1, int(workers or 1)))
             except dedup.Cancelada:
                 cancelado = True
+        if not cancelado and hasattr(self.catalog, "register_linked_folder"):
+            self.catalog.register_linked_folder(folder)
         # una corrida cancelada NO escribe manifest (el último bueno se conserva)
         manifest = self._build_manifest(folder, results, started, time.time())
         manifest["cancelado"] = cancelado

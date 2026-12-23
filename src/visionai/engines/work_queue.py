@@ -13,10 +13,16 @@ def comprobar(cancelar):
 
 
 def workers_duplicados(value=None):
+    # Balanceado para no saturar al 100% la CPU mientras la GPU hace el cómputo
+    # visual (pHash CUDA + DINOv2) y el disco sirve lecturas paralelas.
+    defecto = min(6, max(2, (os.cpu_count() or 4) // 4))
+    raw = value if value is not None else os.getenv("VISIONAI_DUP_WORKERS")
+    if raw is None or str(raw).strip() == "":
+        return defecto
     try:
-        return max(1, min(4, int(value if value is not None else os.getenv("VISIONAI_DUP_WORKERS", "2"))))
+        return max(1, min(16, int(raw)))
     except (ValueError, TypeError):
-        return 2
+        return defecto
 
 
 def completar(fn, items, *, workers, cancelar=None, nombre="visionai-hash"):

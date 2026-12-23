@@ -164,8 +164,6 @@ def test_anadir_carpeta_es_idempotente_y_no_resucita_papelera_ni_pisa_anotacione
         cat.tag_file(fid, tag)
         alb = cat.create_album("Vacaciones")
         cat.add_to_album(alb, fid)
-        tema = cat.create_tema("2026")
-        cat.add_to_tema(tema, fid)
         cat.set_favorite(fid, True)
         # la papelera es reversible y no se resucita al reañadir
         cat.trash_file(ids["clip.mp4"])
@@ -180,11 +178,10 @@ def test_anadir_carpeta_es_idempotente_y_no_resucita_papelera_ni_pisa_anotacione
                                             ids["foto-sub.png"]}
         trash = cat.list_trash()
         assert len(trash) == 1 and trash[0]["id"] == ids["clip.mp4"]
-        # etiquetas, álbumes, temas y favoritos intactos
+        # etiquetas, álbumes y favoritos intactos
         assert cat.get_file(ids["foto-0.png"])["favorite"] == 1
         assert {t["name"] for t in cat.tags_for_file(fid)} == {"verano"}
         assert cat.album_file_ids(alb) == [fid]
-        assert cat.tema_file_ids(tema) == [fid]
     # y una tercera vez tampoco duplica
     assert api.anadir_carpeta(str(carp))["ok"]
     r = esperar(api)["resultado"]

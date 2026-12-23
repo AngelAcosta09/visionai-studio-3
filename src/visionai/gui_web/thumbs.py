@@ -229,7 +229,11 @@ def _frame_video(ruta: Path) -> "Image | None":
         return None
     cap = None
     try:
-        cap = cv2.VideoCapture(str(ruta))
+        opts = [cv2.CAP_PROP_N_THREADS, 2] if hasattr(cv2, "CAP_PROP_N_THREADS") else []
+        cap = cv2.VideoCapture(str(ruta), cv2.CAP_FFMPEG, opts) if opts else cv2.VideoCapture(str(ruta))
+        if not cap.isOpened():
+            cap.release()
+            cap = cv2.VideoCapture(str(ruta))
         if not cap.isOpened():
             return None
         total = cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0

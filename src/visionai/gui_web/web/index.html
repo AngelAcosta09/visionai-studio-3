@@ -15,7 +15,26 @@
 <title>VisionAI</title>
 <link rel="stylesheet" href="app.css">
 </head>
-<body data-th="aurora">
+<body data-th="aurora" class="arrancando">
+<script>
+/* Pre-aplicación síncrona antes del primer pintado: elimina por completo el
+   destello inicial de Aurora y de la barra HTML duplicada al abrir la app. */
+(function () {
+  try {
+    var b = document.body;
+    var th = window.localStorage && localStorage.getItem("visionai_tema");
+    var md = window.localStorage && localStorage.getItem("visionai_modo");
+    var cn = window.localStorage && localStorage.getItem("visionai_chrome_nativo");
+    var col = window.localStorage && localStorage.getItem("visionai_nav_colapsada");
+    if (th) b.dataset.th = th;
+    if (md === "claro") b.classList.add("light");
+    if (cn === "1" || (cn === null && navigator.platform && navigator.platform.indexOf("Win") === 0)) {
+      b.classList.add("chrome-nativo");
+    }
+    if (col === "1") b.classList.add("nav-colapsada");
+  } catch (e) {}
+})();
+</script>
 
 <!-- ============ SISTEMA DE ICONOS (24×24, trazo 1.7, currentColor) ============ -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -87,18 +106,22 @@
 <div class="app">
   <!-- ============ BARRA LATERAL ============ -->
   <aside class="col-side glass">
-    <div class="logo"><span class="orb"></span> VisionAI</div>
+    <div class="side-head">
+      <div class="logo"><span class="orb"></span> <span class="logo-txt">VisionAI</span></div>
+      <button class="btn-collapse" data-accion="colapsar-side" title="Colapsar / expandir barra lateral" aria-label="Colapsar barra lateral">
+        <svg class="ic"><use href="#i-chevl"/></svg>
+      </button>
+    </div>
     <nav id="nav" aria-label="Secciones">
-      <a href="#" data-vista="galeria" class="on"><svg class="ic"><use href="#i-grid"/></svg> Galería <span class="cnt" id="cntGaleria"></span></a>
-      <a href="#" data-vista="indexar"><svg class="ic"><use href="#i-scan"/></svg> Indexar</a>
-      <a href="#" data-vista="albumes"><svg class="ic"><use href="#i-folder"/></svg> Álbumes <span class="cnt" id="cntAlbumes"></span></a>
-      <a href="#" data-vista="temas"><svg class="ic"><use href="#i-sparkles"/></svg> Temas <span class="cnt" id="cntTemas"></span></a>
-      <a href="#" data-vista="etiquetas"><svg class="ic"><use href="#i-tag"/></svg> Etiquetas <span class="cnt" id="cntEtiquetas"></span></a>
-      <a href="#" data-vista="personas"><svg class="ic"><use href="#i-people"/></svg> Personas <span class="cnt" id="cntPersonas"></span></a>
-      <a href="#" data-vista="duplicados"><svg class="ic"><use href="#i-copy"/></svg> Duplicados <span class="badge" id="badgeDups" hidden></span></a>
-      <a href="#" data-vista="papelera"><svg class="ic"><use href="#i-trash"/></svg> Papelera <span class="cnt" id="cntPapelera"></span></a>
-      <a href="#" data-vista="informe"><svg class="ic"><use href="#i-chart"/></svg> Informe</a>
-      <a href="#" data-vista="ajustes"><svg class="ic"><use href="#i-sliders"/></svg> Ajustes</a>
+      <a href="#" data-vista="galeria" class="on" title="Galería"><svg class="ic"><use href="#i-grid"/></svg> <span class="nav-lbl">Galería</span> <span class="cnt" id="cntGaleria"></span></a>
+      <a href="#" data-vista="indexar" title="Añadir carpeta / Indexar con IA"><svg class="ic"><use href="#i-scan"/></svg> <span class="nav-lbl">Indexar</span></a>
+      <a href="#" data-vista="mejorar" title="Mejorar fotos y vídeos con IA local"><svg class="ic"><use href="#i-sparkles"/></svg> <span class="nav-lbl">Mejorar IA</span> <span class="cnt" id="cntMejorar"></span></a>
+      <a href="#" data-vista="albumes" title="Álbumes"><svg class="ic"><use href="#i-folder"/></svg> <span class="nav-lbl">Álbumes</span> <span class="cnt" id="cntAlbumes"></span></a>
+      <a href="#" data-vista="personas" title="Personas"><svg class="ic"><use href="#i-people"/></svg> <span class="nav-lbl">Personas</span> <span class="cnt" id="cntPersonas"></span></a>
+      <a href="#" data-vista="duplicados" title="Duplicados"><svg class="ic"><use href="#i-copy"/></svg> <span class="nav-lbl">Duplicados</span> <span class="badge" id="badgeDups" hidden></span></a>
+      <a href="#" data-vista="papelera" title="Papelera"><svg class="ic"><use href="#i-trash"/></svg> <span class="nav-lbl">Papelera</span> <span class="cnt" id="cntPapelera"></span></a>
+      <a href="#" data-vista="informe" title="Informe"><svg class="ic"><use href="#i-chart"/></svg> <span class="nav-lbl">Informe</span></a>
+      <a href="#" data-vista="ajustes" title="Ajustes"><svg class="ic"><use href="#i-sliders"/></svg> <span class="nav-lbl">Ajustes</span></a>
     </nav>
     <div class="user" id="bloqueBiblioteca" title="Biblioteca local">
       <svg class="ic" style="width:20px;height:20px;color:var(--ic)"><use href="#i-db"/></svg>
@@ -111,7 +134,7 @@
     <div class="topbar glass">
       <div class="search" style="flex:1;min-width:0">
         <svg class="ic"><use href="#i-search"/></svg>
-        <input id="q" type="search" placeholder="Buscar por nombre, etiqueta, categoría…" autocomplete="off" spellcheck="false">
+        <input id="q" type="search" placeholder="Buscar por nombre, temática, persona…" autocomplete="off" spellcheck="false">
         <span class="kbd">Ctrl+K</span>
       </div>
       <span class="pill" id="pillLocal" title="Todo el análisis ocurre en este equipo"><span class="gdot"></span> 100 % local</span>
@@ -120,6 +143,7 @@
         <button class="dot-th" data-tema="vaporwave" title="Vaporwave" aria-label="Vaporwave"></button>
         <button class="dot-th" data-tema="neu" title="Neumorphism" aria-label="Neumorphism"></button>
         <button class="dot-th" data-tema="hneu" title="Horror Neo" aria-label="Horror Neo"></button>
+        <button class="dot-th" data-tema="glass" title="Liquid Glass" aria-label="Liquid Glass"></button>
       </div>
       <button class="icon-btn" id="tglModo" title="Cambiar modo claro/oscuro" aria-label="Cambiar modo">
         <svg class="ic" id="icSol"><use href="#i-sun"/></svg>
@@ -130,9 +154,8 @@
     <div class="mid-scroll" id="mid">
       <section class="vista on" id="v-galeria" aria-label="Galería"></section>
       <section class="vista" id="v-indexar" aria-label="Indexar"></section>
+      <section class="vista" id="v-mejorar" aria-label="Mejorar IA"></section>
       <section class="vista" id="v-albumes" aria-label="Álbumes"></section>
-      <section class="vista" id="v-temas" aria-label="Temas"></section>
-      <section class="vista" id="v-etiquetas" aria-label="Etiquetas"></section>
       <section class="vista" id="v-personas" aria-label="Personas"></section>
       <section class="vista" id="v-duplicados" aria-label="Duplicados"></section>
       <section class="vista" id="v-papelera" aria-label="Papelera"></section>
@@ -154,13 +177,10 @@
       <span class="dd">
         <button class="mini" data-accion="sel-mas" id="btnSelMas" aria-haspopup="menu" aria-expanded="false" aria-controls="selMenu" aria-label="Más acciones sobre la selección" title="Más acciones"><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg><span class="sb-t">Más</span></button>
         <div class="dd-menu up" id="selMenu" role="menu" aria-label="Más acciones sobre la selección" hidden>
-          <span class="dd-grp" aria-hidden="true">Etiquetas</span>
-          <button class="dd-opt" role="menuitem" data-accion="tag-add" aria-label="Añadir etiqueta a la selección"><svg class="ic" aria-hidden="true"><use href="#i-tag"/></svg> Añadir etiqueta</button>
-          <button class="dd-opt" role="menuitem" data-accion="tag-rm" aria-label="Quitar etiqueta de la selección"><svg class="ic" aria-hidden="true"><use href="#i-minus"/></svg> Quitar etiqueta</button>
           <span class="dd-grp" aria-hidden="true">Organizar</span>
           <button class="dd-opt" role="menuitem" data-accion="album-add" aria-label="Añadir la selección a un álbum"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg> Añadir a álbum</button>
-          <button class="dd-opt" role="menuitem" data-accion="tema-add" aria-label="Añadir la selección a un tema"><svg class="ic" aria-hidden="true"><use href="#i-sparkles"/></svg> Añadir a tema</button>
-          <button class="dd-opt" role="menuitem" data-accion="tema-quitar" id="btnTemaQuitar" hidden aria-label="Quitar la selección del tema activo" title="Quitar los seleccionados del tema activo"><svg class="ic" aria-hidden="true"><use href="#i-minus"/></svg> Quitar del tema</button>
+          <button class="dd-opt" role="menuitem" data-accion="tematica-asignar" aria-label="Mover la selección a una temática"><svg class="ic" aria-hidden="true"><use href="#i-sparkles"/></svg> Mover a temática</button>
+          <button class="dd-opt" role="menuitem" data-accion="tematica-quitar" aria-label="Quitar la temática de la selección"><svg class="ic" aria-hidden="true"><use href="#i-minus"/></svg> Quitar temática</button>
           <span class="dd-grp" aria-hidden="true">Rostros</span>
           <button class="dd-opt" role="menuitem" data-accion="cara-asignar" aria-label="Asignar los rostros de la selección a una persona"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg> Asignar a persona</button>
           <button class="dd-opt" role="menuitem" data-accion="cara-rechazar" aria-label="Marcar los rostros de la selección como que no pertenecen a una persona"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg> «No pertenece»</button>

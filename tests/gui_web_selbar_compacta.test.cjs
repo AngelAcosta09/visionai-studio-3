@@ -96,13 +96,11 @@ function bloqueSelbar() {
 test('la barra compacta conserva TODAS las acciones originales con sus data-accion', () => {
   const b = bloqueSelbar();
   const acciones = ['sel-todo', 'fav', 'papelera', 'deshacer', 'sel-limpiar',
-    'tag-add', 'tag-rm', 'album-add', 'tema-add', 'tema-quitar',
+    'tag-add', 'tag-rm', 'album-add',
     'cara-asignar', 'cara-rechazar'];
   for (const a of acciones) {
     assert.ok(b.includes(`data-accion="${a}"`), `falta la acción original «${a}»`);
   }
-  // el botón condicional «Quitar del tema» conserva su id (pintaSel lo usa)
-  assert.ok(b.includes('id="btnTemaQuitar"'), 'btnTemaQuitar debe seguir existiendo');
   // recuento claro: el número sigue en #selN y la palabra lo acompaña
   assert.ok(b.includes('id="selN"'), 'el número debe seguir en #selN');
   assert.match(b, /seleccionado/, 'el recuento debe decir «seleccionado(s)»');
@@ -134,7 +132,7 @@ test('el menú «Más acciones» expone ARIA de menú y agrupa las acciones secu
   // las acciones secundarias viven DENTRO del menú
   const iMenu = b.indexOf('id="selMenu"');
   const dentro = b.slice(iMenu);
-  for (const a of ['tag-add', 'tag-rm', 'album-add', 'tema-add', 'tema-quitar',
+  for (const a of ['tag-add', 'tag-rm', 'album-add',
                    'cara-asignar', 'cara-rechazar']) {
     assert.ok(dentro.includes(`data-accion="${a}"`), `«${a}» debe estar en el menú`);
   }
@@ -152,25 +150,23 @@ function barraEn(h) {
   const bar = crearEl('div'); bar.hidden = true;
   const selN = crearEl('span'); selN.textContent = '';
   const selPal = crearEl('span'); selPal.textContent = 'seleccionados';
-  const btnTQ = crearEl('button'); btnTQ.hidden = true;
   const menu = crearEl('div'); menu.hidden = true;
   const btnMas = crearEl('button');
   h.sections.set('#selbar', bar);
   h.sections.set('#selN', selN);
   h.sections.set('#selPal', selPal);
-  h.sections.set('#btnTemaQuitar', btnTQ);
   h.sections.set('#selMenu', menu);
   h.sections.set('#btnSelMas', btnMas);
   // el foco simulado actualiza document.activeElement (como en el navegador)
   const fijar = el => { el.focus = () => { h.context.document.activeElement = el; }; };
-  [bar, selN, selPal, btnTQ, menu, btnMas].forEach(fijar);
-  return { bar, selN, selPal, btnTQ, menu, btnMas };
+  [bar, selN, selPal, menu, btnMas].forEach(fijar);
+  return { bar, selN, selPal, menu, btnMas };
 }
 
-test('pintaSel: recuento con plural, visibilidad de «Quitar del tema» y el menú cae al limpiar', () => {
+test('pintaSel: recuento con plural y el menú cae al limpiar', () => {
   const h = harness();
-  const { bar, selN, selPal, btnTQ, menu, btnMas } = barraEn(h);
-  h.run('S.vista = "galeria"; S.filtros.tema_id = null;');
+  const { bar, selN, selPal, menu, btnMas } = barraEn(h);
+  h.run('S.vista = "galeria";');
 
   h.run('S.sel.add(1); S.sel.add(2); pintaSel();');
   assert.equal(bar.hidden, false, 'la barra aparece con selección');
@@ -179,11 +175,6 @@ test('pintaSel: recuento con plural, visibilidad de «Quitar del tema» y el men
 
   h.run('S.sel.delete(2); pintaSel();');
   assert.equal(selPal.textContent, 'seleccionado', 'singular con uno');
-
-  h.run('S.filtros.tema_id = 7; pintaSel();');
-  assert.equal(btnTQ.hidden, false, '«Quitar del tema» solo con el filtro de tema activo');
-  h.run('S.filtros.tema_id = null; pintaSel();');
-  assert.equal(btnTQ.hidden, true);
 
   // menú abierto + selección vacía → la barra y el menú se cierran juntos
   h.run('S.sel.add(3); pintaSel(); abreMenuSel();');

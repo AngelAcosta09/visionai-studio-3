@@ -131,15 +131,17 @@ def nombre_cache(fid, clave) -> str:
     return f"v{int(fid)}_{clave}.mp4"
 
 
-def nombre_hls(fid, clave) -> str:
+def nombre_hls(fid, clave, inicio_ms: int = 0) -> str:
     """Nombre del directorio del flujo HLS: misma identidad que `nombre_cache`.
 
     Fase 4.3: el directorio hls_<fid>_<clave> vive junto a los MP4 del
     caché; la clave deriva de la fuente resuelta + stat, así que una
     versión anterior o un fid de otro catálogo nunca sirve un flujo
-    equivocado.
+    equivocado. Con `inicio_ms > 0` (salto libre en barra), añade `_s<ms>`
+    para aislar el nuevo tramo sin colisionar con el flujo anterior.
     """
-    return f"hls_{int(fid)}_{clave}"
+    off = max(0, int(inicio_ms or 0))
+    return f"hls_{int(fid)}_{clave}_s{off}" if off > 0 else f"hls_{int(fid)}_{clave}"
 
 
 def _es_10bit(pix) -> bool:
@@ -281,7 +283,9 @@ class CacheVideos:
         info = None
         try:
             p = subprocess.run(
-                [self.ffprobe, "-v", "error", "-show_streams", "-show_format",
+                [self.ffprobe, "-v", "error",
+                 "-probesize", "1M", "-analyzeduration", "1000000",
+                 "-show_streams", "-show_format",
                  "-of", "json", str(ruta)],
                 capture_output=True, text=True, timeout=30,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -628,8 +632,13 @@ class CacheVideos:
         return h
 
     def _estado_locked(self, h) -> dict:
-        return {"estado": h["estado"], "progreso": int(h["progreso"]),
-                "mensaje": h["mensaje"]}
+        out = {"estado": h["estado"], "progreso": int(h["progreso"]),
+               "mensaje": h["mensaje"]}
+        if h.get("duracion_ms"):
+            out["duracion_ms"] = int(h["duracion_ms"])
+        if "inicio_ms" in h:
+            out["inicio_ms"] = int(h.get("inicio_ms") or 0)
+        return out
 
     def _trabajador(self, fid, ruta, mtime, tam, reg=None, reg_h=None):
         """Envoltura que registra el parcial como vivo mientras la conversión
@@ -839,7 +848,7 @@ class CacheVideos:
                                     else f"No se pudo transcodificar (código {code})")
 
     # --- ejecución de ffmpeg (compartida MP4/HLS, Fase 4.2) ----------------------
-    def _ejecutar_ffmpeg(self, cmd, fid, dur, registro, hls_dir=None):
+    def _ejecutar_ffmpeg(self, cmd, fid, dur, registro, hls_dir=None, target_h=None):
         """Lanza `cmd` y devuelve (code, lineas_err, stall); anota en `registro`.
 
         La stdout se consume con un hilo y timeout: un ffmpeg colgado (sin
@@ -852,6 +861,9 @@ class CacheVideos:
         aparece su index.m3u8 (primer segmento codificado) el estado pasa a
         «streaming» — el visor puede conectar hls.js sin esperar al final.
         """
+        def _entry():
+            return target_h if target_h is not None else registro.get(fid)
+
         try:
             self.dir.mkdir(parents=True, exist_ok=True)
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
@@ -860,20 +872,26 @@ class CacheVideos:
                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except Exception as exc:
             with self._lock:
-                h = registro.get(fid)
+                h = _entry()
                 if h:
                     h["estado"], h["mensaje"] = "error", f"No se pudo iniciar ffmpeg: {exc}"
             return -1, [f"No se pudo iniciar ffmpeg: {exc}"], False
         with self._lock:
-            h = registro.get(fid)
+            h = _entry()
             if h:
+                if h.get("cancelar"):
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+                    return -1, [], False
                 h["proc"] = proc  # cancelar() lo mata desde fuera
         # Hilo lector: la stdout va a una cola y este hilo solo la consume
         # CON TIMEOUT. El sentinel None marca el fin real de la salida.
         salida = proc.stdout
         if salida is None:
             with self._lock:
-                h = registro.get(fid)
+                h = _entry()
                 if h:
                     h["estado"] = "error"
                     h["mensaje"] = "ffmpeg no abrió la salida de progreso."
@@ -917,12 +935,12 @@ class CacheVideos:
                         if ms is not None:
                             pct = max(0, min(99, int(ms * 100 / dur)))
                             with self._lock:
-                                h = registro.get(fid)
+                                h = _entry()
                                 if h:
                                     h["progreso"] = pct
                     if hls_dir is not None:
                         with self._lock:
-                            h = registro.get(fid)
+                            h = _entry()
                             if (h and h.get("estado") == "trabajando"
                                     and not h.get("cancelar")
                                     and (hls_dir / "index.m3u8").is_file()):
@@ -931,6 +949,13 @@ class CacheVideos:
                 if s.startswith(("progress=", "total_size=", "bitrate=",
                                  "speed=", "eta=", "dup_frames=", "drop_frames=",
                                  "frame=", "video:", "stream_")):
+                    if hls_dir is not None:
+                        with self._lock:
+                            h = _entry()
+                            if (h and h.get("estado") == "trabajando"
+                                    and not h.get("cancelar")
+                                    and (hls_dir / "index.m3u8").is_file()):
+                                h["estado"] = "streaming"
                     continue  # resto del protocolo -progress: no es un error
                 lineas_err.append(s)  # -loglevel error: lo demás es un error real
             code = proc.wait()
@@ -939,42 +964,51 @@ class CacheVideos:
             _log.exception("ffmpeg falló para el fid %s", fid)
         finally:
             with self._lock:
-                h = registro.get(fid)
-                if h:
+                h = _entry()
+                if h and h.get("proc") is proc:
                     h.pop("proc", None)
         return code, lineas_err, stall
 
-    def _cancelado(self, registro, fid) -> bool:
+    def _cancelado(self, registro, fid, target_h=None) -> bool:
         """¿cancelar() marcó el trabajo de `fid` en `registro`?"""
         with self._lock:
-            h = registro.get(fid)
+            h = target_h if target_h is not None else registro.get(fid)
             return bool(h and h.get("cancelar"))
 
-    # --- flujo HLS progresivo (Fase 4.3) -----------------------------------------
-    def iniciar_hls(self, fid, ruta, mtime, tam):
-        """Arranca (o consulta) el flujo HLS progresivo de `ruta`.
+    # --- flujo HLS progresivo (Fase 4.3 + seek libre por -ss) -------------------
+    def iniciar_hls(self, fid, ruta, mtime, tam, inicio_s: float = 0.0):
+        """Arranca (o consulta) el flujo HLS progresivo de `ruta` desde `inicio_s`.
 
-        ffmpeg transcodifica por segmentos y va publicando index.m3u8 +
-        seg_%04d.ts: el visor puede empezar a reproducir con el primer
-        segmento («streaming») sin esperar al archivo completo. Un proceso
-        por (archivo, versión): llamadas repetidas solo leen el estado
-        (estado_hls). Un flujo cancelado o fallido se regenera de cero.
+        Con `inicio_s > 0` hace seek instantáneo (-ss antes de -i) para saltar a
+        cualquier minuto/segundo exacto del vídeo sin esperar a transcodificar
+        todo el archivo desde el principio. Si había un flujo previo en otro
+        punto temporal, lo cancela limpiamente y arranca el nuevo al instante.
         """
         fid = int(fid)
         ruta = Path(ruta)
+        inicio_ms = max(0, int(round(float(inicio_s or 0.0) * 1000)))
         with self._lock:
             h = self._hls.get(fid)
-            if h and h.get("estado") in ("trabajando", "streaming"):
+            mismo_punto = h is not None and int(h.get("inicio_ms") or 0) == inicio_ms
+            if h and mismo_punto and h.get("estado") in ("trabajando", "streaming"):
                 return self._estado_locked(h)
-            if h and h.get("estado") == "listo":
-                # ¿sigue vigente la versión pedida? (la identidad vive en
-                # el nombre del directorio; si cambió, se regenera)
+            if h and mismo_punto and h.get("estado") == "listo":
                 try:
-                    nombre = nombre_hls(fid, clave_original(ruta, os.stat(ruta)))
+                    nombre = nombre_hls(fid, clave_original(ruta, os.stat(ruta)), inicio_ms)
                 except OSError:
                     nombre = None
                 if nombre and (self.dir / nombre / "index.m3u8").is_file():
                     return self._estado_locked(h)
+            # Si cambia el punto de inicio (salto libre en barra), cancelar el
+            # flujo anterior de este fid antes de lanzar el nuevo.
+            if h and not mismo_punto and h.get("estado") in ("trabajando", "streaming"):
+                h["cancelar"] = True
+                proc_ant = h.get("proc")
+                if proc_ant is not None:
+                    try:
+                        proc_ant.kill()
+                    except Exception:
+                        pass
             if not self.ffmpeg:
                 return {"estado": "error", "progreso": 0,
                         "mensaje": ("No se encontró ffmpeg en este equipo: no se "
@@ -986,20 +1020,25 @@ class CacheVideos:
                 clave = clave_original(ruta, os.stat(ruta))
             except OSError:
                 clave = None
-            # la clave de deduplicación entre instancias lleva «hls»: un
-            # trabajo HLS nunca colisiona con el MP4 del mismo archivo
-            reg = (str(self.dir), fid, clave, "hls") if clave is not None else None
-            h = {"estado": "trabajando", "progreso": 0, "mensaje": "", "thread": None}
+            # Si ya existe en disco un flujo terminado para este mismo punto, reutilizarlo
+            if clave is not None:
+                dir_ex = self.dir / nombre_hls(fid, clave, inicio_ms)
+                if (dir_ex / "index.m3u8").is_file() and h is None:
+                    pass  # se regenera si pudo quedar incompleto; si ya hay vivo, abajo
+            reg = (str(self.dir), fid, clave, "hls", inicio_ms) if clave is not None else None
+            h = {"estado": "trabajando", "progreso": 0, "mensaje": "",
+                 "inicio_ms": inicio_ms, "thread": None}
             if reg is not None:
                 with _TRABAJOS_LOCK:
                     vivo = _TRABAJOS_VIVOS.get(reg)
-                    if vivo is not None and vivo.get("estado") in ("trabajando", "streaming"):
-                        self._hls[fid] = vivo  # misma fuente: se reutiliza
+                    if (vivo is not None and not vivo.get("cancelar")
+                            and vivo.get("estado") in ("trabajando", "streaming")):
+                        self._hls[fid] = vivo  # misma fuente y mismo punto: se reutiliza
                         return self._estado_locked(vivo)
                     _TRABAJOS_VIVOS[reg] = h
             self._hls[fid] = h
             h["thread"] = threading.Thread(
-                target=self._trabajador_hls, args=(fid, str(ruta), reg, h),
+                target=self._trabajador_hls, args=(fid, str(ruta), reg, h, inicio_ms),
                 daemon=True, name=f"video-hls-{fid}")
             h["thread"].start()
             return self._estado_locked(h)
@@ -1034,23 +1073,24 @@ class CacheVideos:
                     return True
         return False
 
-    def _trabajador_hls(self, fid, ruta, reg=None, reg_h=None):
-        """Genera el flujo HLS de `ruta` en hls_<fid>_<clave> (Fase 4.3).
+    def _trabajador_hls(self, fid, ruta, reg=None, reg_h=None, inicio_ms: int = 0):
+        """Genera el flujo HLS de `ruta` desde `inicio_ms` en hls_<fid>_<clave>[_s<ms>].
 
         Mismo encoder que la transcodificación MP4 (hardware o libx264) y
         el mismo tope de 1080p; los segmentos se publican conforme se
-        codifican (-hls_time 2), así el visor reproduce en ~1-3 s. Al
-        cancelar o fallar, el directorio se borra: la siguiente llamada lo
-        regenera de cero.
+        codifican (-hls_time 2), así el visor reproduce en ~1-2 s tanto al
+        abrir como al saltar a cualquier minuto/segundo exacto (-ss antes de -i).
         """
         directorio = None
+        inicio_ms = max(0, int(inicio_ms or 0))
+        ss_args = ["-ss", f"{inicio_ms / 1000.0:.3f}"] if inicio_ms > 0 else []
         try:
             try:
                 st0 = os.stat(ruta)
-                nombre = nombre_hls(fid, clave_original(ruta, st0))
+                nombre = nombre_hls(fid, clave_original(ruta, st0), inicio_ms)
             except OSError:
                 with self._lock:
-                    h = self._hls.get(fid)
+                    h = reg_h if reg_h is not None else self._hls.get(fid)
                     if h:
                         h["estado"], h["mensaje"] = "error", "El archivo ya no existe en disco."
                 return
@@ -1062,37 +1102,93 @@ class CacheVideos:
             directorio.mkdir(parents=True, exist_ok=True)
             info = self.sondar(ruta)
             dur = (info or {}).get("duracion_ms")
+            if dur:
+                with self._lock:
+                    h = reg_h if reg_h is not None else self._hls.get(fid)
+                    if h:
+                        h["duracion_ms"] = int(dur)
+            dur_tramo = max(1000, int(dur) - inicio_ms) if dur else None
+            ancho = (info or {}).get("w") or 0
             alto = (info or {}).get("h") or 0
-            vf = ["-vf", "scale=-2:1080"] if alto > 1080 else []
+            # Tope 1080p respetando orientación: 4K horizontal -> 1920x1080,
+            # 4K vertical (p. ej. 2160x3840 de iPhone) -> 1080x1920.
+            max_lado = max(ancho, alto)
+            vf = (
+                ["-vf", "scale=w='if(gt(iw,ih),-2,min(1080,iw))':h='if(gt(iw,ih),min(1080,ih),-2)'"]
+                if max_lado > 1920 or (min(ancho, alto) > 1080 if ancho and alto else alto > 1080)
+                else []
+            )
 
-            def _cmd_hls(enc, enc_args):
+            def _cmd_hls_remux():
                 return [self.ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error",
-                        "-progress", "pipe:1", "-y", "-i", ruta,
+                        "-probesize", "2M", "-analyzeduration", "2000000",
+                        *ss_args, "-progress", "pipe:1", "-y", "-i", ruta,
                         "-map", "0:v:0", "-map", "0:a:0?",
-                        "-c:v", enc, *enc_args, "-pix_fmt", "yuv420p", *vf,
+                        "-c:v", "copy",
                         "-c:a", "aac", "-b:a", "192k",
-                        "-f", "hls", "-hls_time", "2", "-hls_list_size", "0",
+                        "-f", "hls", "-hls_playlist_type", "event",
+                        "-hls_time", "2", "-hls_list_size", "0",
                         "-hls_flags", "append_list+temp_file",
                         "-hls_segment_filename", str(directorio / "seg_%04d.ts"),
                         str(directorio / "index.m3u8")]
 
-            enc, enc_args = self.encoder_video()
-            hw = enc != "libx264"
-            code, lineas_err, stall = self._ejecutar_ffmpeg(
-                _cmd_hls(enc, enc_args), fid, dur, self._hls, hls_dir=directorio)
-            if code != 0 and not stall and hw and not self._cancelado(self._hls, fid):
-                # El encoder hardware sondeado no resulta operante (sin GPU o
-                # driver activo): el fallback automático es libx264 (Fase 4.2,
-                # igual que el worker MP4). El directorio se limpia antes:
-                # los segmentos parciales de un intento fallido no deben
-                # contaminar la playlist del reintento (append_list acumula).
-                shutil.rmtree(directorio, ignore_errors=True)
-                directorio.mkdir(parents=True, exist_ok=True)
+            def _hls_enc_args(enc, base_args):
+                # Arranque ultrarrápido para HLS: sin B-frames (-bf 0), GOP corto (~2 s)
+                # y preset de baja latencia para publicar el primer segmento en ~1 s.
+                if enc == "h264_nvenc":
+                    return ["-preset", "p1", "-tune", "ll", "-rc", "vbr", "-cq", "23", "-bf", "0", "-g", "48"]
+                if enc == "libx264":
+                    return ["-preset", "ultrafast", "-tune", "zerolatency", "-crf", "22", "-bf", "0", "-g", "48"]
+                return [*base_args, "-g", "48"]
+
+            def _cmd_hls(enc, enc_args, hwdec=False):
+                pre = ["-hwaccel", "cuda"] if (hwdec and enc == "h264_nvenc") else []
+                return [self.ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error",
+                        "-probesize", "2M", "-analyzeduration", "2000000",
+                        *ss_args, *pre, "-progress", "pipe:1", "-y", "-i", ruta,
+                        "-map", "0:v:0", "-map", "0:a:0?",
+                        "-c:v", enc, *_hls_enc_args(enc, enc_args), "-pix_fmt", "yuv420p", *vf,
+                        "-c:a", "aac", "-b:a", "192k",
+                        "-f", "hls", "-hls_playlist_type", "event",
+                        "-hls_time", "2", "-hls_list_size", "0",
+                        "-hls_flags", "append_list+temp_file",
+                        "-hls_segment_filename", str(directorio / "seg_%04d.ts"),
+                        str(directorio / "index.m3u8")]
+
+            code, lineas_err, stall = -1, [], False
+            if self._remux_ok(info):
+                # Vídeo ya nativo (H.264/8-bit): remux sin recodificar vídeo (~10-30x más rápido)
                 code, lineas_err, stall = self._ejecutar_ffmpeg(
-                    _cmd_hls("libx264", ["-preset", "veryfast", "-crf", "20"]),
-                    fid, dur, self._hls, hls_dir=directorio)
+                    _cmd_hls_remux(), fid, dur_tramo, self._hls, hls_dir=directorio, target_h=reg_h)
+                if code != 0 and not stall and not self._cancelado(self._hls, fid, target_h=reg_h):
+                    shutil.rmtree(directorio, ignore_errors=True)
+                    directorio.mkdir(parents=True, exist_ok=True)
+            if code != 0 and not stall and not self._cancelado(self._hls, fid, target_h=reg_h):
+                enc, enc_args = self.encoder_video()
+                hw = enc != "libx264"
+                # 1) Intento con decodificación HW (NVDEC) + codificación HW (NVENC)
+                if enc == "h264_nvenc":
+                    code, lineas_err, stall = self._ejecutar_ffmpeg(
+                        _cmd_hls(enc, enc_args, hwdec=True), fid, dur_tramo, self._hls,
+                        hls_dir=directorio, target_h=reg_h)
+                    if code != 0 and not stall and not self._cancelado(self._hls, fid, target_h=reg_h):
+                        shutil.rmtree(directorio, ignore_errors=True)
+                        directorio.mkdir(parents=True, exist_ok=True)
+                        code, lineas_err, stall = self._ejecutar_ffmpeg(
+                            _cmd_hls(enc, enc_args, hwdec=False), fid, dur_tramo, self._hls,
+                            hls_dir=directorio, target_h=reg_h)
+                else:
+                    code, lineas_err, stall = self._ejecutar_ffmpeg(
+                        _cmd_hls(enc, enc_args, hwdec=False), fid, dur_tramo, self._hls,
+                        hls_dir=directorio, target_h=reg_h)
+                if code != 0 and not stall and hw and not self._cancelado(self._hls, fid, target_h=reg_h):
+                    shutil.rmtree(directorio, ignore_errors=True)
+                    directorio.mkdir(parents=True, exist_ok=True)
+                    code, lineas_err, stall = self._ejecutar_ffmpeg(
+                        _cmd_hls("libx264", ["-preset", "veryfast", "-crf", "20"], hwdec=False),
+                        fid, dur_tramo, self._hls, hls_dir=directorio, target_h=reg_h)
             with self._lock:
-                h = self._hls.get(fid)
+                h = reg_h if reg_h is not None else self._hls.get(fid)
                 if h:
                     if h.get("cancelar"):
                         h["estado"], h["progreso"], h["mensaje"] = "cancelado", 0, ""
@@ -1109,14 +1205,14 @@ class CacheVideos:
         except Exception:
             _log.exception("el worker HLS falló para el fid %s", fid)
             with self._lock:
-                h = self._hls.get(fid)
+                h = reg_h if reg_h is not None else self._hls.get(fid)
                 if h:
                     h["estado"] = "error"
                     h["mensaje"] = "No se pudo generar el flujo HLS."
         finally:
             if directorio is not None:
                 with self._lock:
-                    h = self._hls.get(fid)
+                    h = reg_h if reg_h is not None else self._hls.get(fid)
                     if h and h.get("estado") in ("cancelado", "error"):
                         shutil.rmtree(directorio, ignore_errors=True)
                 with _PARTS_LOCK:

@@ -15,7 +15,7 @@ const S = {
   vista: "galeria",
   tema: "aurora",
   modo: "claro",
-  filtros: {q: "", categoria: null, etiqueta: null, album_id: null, tema_id: null,
+  filtros: {q: "", categoria: null, etiqueta: null, album_id: null,
             persona_id: null, favorito: false, video: false, imagen: false, orden: "recientes"},
   ctxNombre: null,            // nombre del filtro contextual (álbum/persona/etiqueta)
   items: [], total: 0,
@@ -23,7 +23,10 @@ const S = {
   persSel: new Set(),         // tarjetas de personas marcadas para acciones en lote (dic 2026)
   modoSel: false,
   dups: null,
+  dupsFiltro: "todos",        // "todos" | "exacto" | "similar"
   facetas: null,
+  tematicasIndice: [],        // Fase 5.3: índice de temáticas para salto rápido
+  temaActivo: null,           // Fase 5.3: temática actualmente visible al hacer scroll
   visorId: null,
   visorDatos: null,
   navIds: null,                // ids del contexto de navegación del visor (duplicados, etc.)
@@ -38,6 +41,29 @@ const S = {
   etaAbierta: null,             // etiqueta desplegada en la pestaña Etiquetas (dic 2026)
   etaLim: 240,                  // archivos que muestra el despliegue (eta-mas amplía)
   etaIds: null,                 // ids desplegados en la pestaña Etiquetas (visor los recorre)
+  mej: {
+    fileId: null,
+    candidatos: [],
+    hw: null,
+    cola: [],
+    perfil: "rapido_gpu",
+    salida: "1080p",
+    fidelidad: 75,
+    desentrelazar: false,
+    audioCopy: true,
+    rife60: false,
+    split: 50,
+    zoom2: false,
+    scrubSec: 0,
+    durSec: 0,
+    previewAntes: null,
+    previewDespues: null,
+    previewAntesDim: "",
+    previewDespuesDim: "",
+    previewCargando: false,
+    previewListo: false,
+    pollTimer: null,
+  },
 };
 
 /* ---- utilidades -----------------------------------------------------------
@@ -234,6 +260,37 @@ document.addEventListener("error", ev => {
   na.innerHTML = ic("image");
   im.replaceWith(na);
 }, true);
+
+/* Miniaturas sin dimensiones guardadas en el catálogo (p. ej. añadidas con
+   «Añadir carpeta» anterior): en cuanto carga la miniatura real (que ya
+   respeta la orientación EXIF), ajustamos su aspect-ratio natural para que
+   nunca se recorte a 4:3 ni 16:9. */
+document.addEventListener("load", ev => {
+  const im = ev.target;
+  if (!im || im.tagName !== "IMG" || !im.dataset || im.dataset.arAuto !== "1") return;
+  const nw = im.naturalWidth || 0, nh = im.naturalHeight || 0;
+  if (nw <= 0 || nh <= 0) return;
+  delete im.dataset.arAuto;
+  if (im.style) im.style.aspectRatio = `${nw}/${nh}`;
+  const fig = im.closest && im.closest(".ph");
+  const fid = fig && fig.dataset ? Number(fig.dataset.id) : 0;
+  if (fid && Array.isArray(S.items)) {
+    const it = S.items.find(x => x.id === fid);
+    if (it && !(it.ancho > 0 && it.alto > 0)) {
+      const viejoInv = invAr(it);
+      it.ancho = nw;
+      it.alto = nh;
+      if (galeriaCols && fig && fig.parentElement && fig.parentElement.classList.contains("mcol")) {
+        const grid = fig.parentElement.parentElement;
+        const k = grid ? Array.prototype.indexOf.call(grid.children, fig.parentElement) : -1;
+        if (k >= 0 && k < galeriaCols.sumAr.length) {
+          galeriaCols.sumAr[k] += (nh / nw) - viejoInv;
+          sincronizarAlturas();
+        }
+      }
+    }
+  }
+}, true);
 function aplicarTamThumb(v, guardar = false) {
   /* Valor continuo (sin alinear a múltiplos de 20): ese redondeo creaba los
      «puntos muertos» al arrastrar. Las miniaturas se siguen pidiendo en
@@ -327,52 +384,105 @@ function anexarThumbs(lista, html, root) {
 }
 
 /* ---- tema / modo ------------------------------------------------------------ */
-/* ---- barra de título nativa (DWM) sigue al tema --------------------------- */
+/* ---- barra de título nativa (DWM) sigue al tema ---------------------------
+   Paleta opaca exacta (--app-bg) por (tema, modo): nunca lee getComputedStyle
+   de `.topbar`, porque en temas con gradiente/transparencia (Liquid Glass,
+   Aurora, Vaporwave) o durante la transición CSS de 420 ms devolvía rgba(0,0,0,0)
+   o el color del tema anterior, pintando la barra en negro sobre temas claros. */
+const COLORES_BARRA_TITULO = {
+  "aurora:oscuro":    "#1A1626",
+  "aurora:claro":     "#F4F0E7",
+  "vaporwave:oscuro": "#0d0221",
+  "vaporwave:claro":  "#F7F2FB",
+  "neu:oscuro":       "#26292F",
+  "neu:claro":        "#e0e5ec",
+  "hneu:oscuro":      "#1A0000",
+  "hneu:claro":       "#E4DCD2",
+  "glass:oscuro":     "#080B12",
+  "glass:claro":      "#EEF2F7",
+};
+
 function pintarTituloBarra() {
   try {
-    const tb = document.querySelector(".topbar") || document.querySelector(".tbar") || document.body;
-    const m = getComputedStyle(tb).backgroundColor.match(/\d+/g);
-    if (!m) return;
-    const [r, g, b] = m.map(Number);
-    api("pintar_titulo", (b << 16) | (g << 8) | r, S.modo !== "claro").catch(() => {});
+    const modo = S.modo === "claro" ? "claro" : "oscuro";
+    const hex = COLORES_BARRA_TITULO[`${S.tema}:${modo}`]
+      || (modo === "claro" ? "#F4F0E7" : "#1A1626");
+    const r = parseInt(hex.slice(1, 3), 16);
+    const g = parseInt(hex.slice(3, 5), 16);
+    const b = parseInt(hex.slice(5, 7), 16);
+    api("pintar_titulo", (b << 16) | (g << 8) | r, modo !== "claro").catch(() => {});
   } catch (e) { /* best-effort: sin ventana nativa no pasa nada */ }
+}
+
+let _temaTransT = null;
+function transicionTema() {
+  try {
+    document.body.classList.add("tema-transicion");
+    clearTimeout(_temaTransT);
+    _temaTransT = setTimeout(() => {
+      document.body.classList.remove("tema-transicion");
+    }, 460);
+  } catch (_) {}
+}
+
+function revelarApp() {
+  try {
+    const b = document.body;
+    if (!b || !b.classList) return;
+    const mostrar = () => {
+      b.classList.remove("arrancando");
+      b.classList.add("listo");
+    };
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => requestAnimationFrame(mostrar));
+    } else {
+      mostrar();
+    }
+  } catch (_) {}
 }
 
 function aplicarTema(t) {
   S.tema = t;
   document.body.dataset.th = t;
+  try { if (window.localStorage) localStorage.setItem("visionai_tema", t); } catch (_) {}
   $$("#dotsTemas .dot-th").forEach(b => b.classList.toggle("on", b.dataset.tema === t));
   pintarTituloBarra();
 }
 function aplicarModo(m) {
   S.modo = m;
   document.body.classList.toggle("light", m === "claro");
+  try { if (window.localStorage) localStorage.setItem("visionai_modo", m); } catch (_) {}
   $("#icSol").hidden = m !== "oscuro";   // en oscuro se ofrece el sol
   $("#icLuna").hidden = m !== "claro";
   pintarTituloBarra();
 }
-async function setTema(t) { aplicarTema(t); await api("guardar_ajustes", t, S.modo).catch(() => {}); }
-async function setModo(m) { aplicarModo(m); await api("guardar_ajustes", S.tema, m).catch(() => {}); if (S.vista === "ajustes") renderAjustes(); }
+async function setTema(t) { transicionTema(); aplicarTema(t); await api("guardar_ajustes", t, S.modo).catch(() => {}); }
+async function setModo(m) { transicionTema(); aplicarModo(m); await api("guardar_ajustes", S.tema, m).catch(() => {}); if (S.vista === "ajustes") renderAjustes(); }
 
 /* ---- navegación -------------------------------------------------------------- */
 function pintaNav() {
   const e = S.estado; if (!e) return;
-  $("#cntGaleria").textContent = (e.fotos || 0) + (e.videos || 0) ? num((e.fotos || 0) + (e.videos || 0)) : "";
-  $("#cntAlbumes").textContent = e.albumes || "";
-  $("#cntTemas").textContent = e.temas || "";
-  $("#cntEtiquetas").textContent = e.etiquetas || "";
-  $("#cntPersonas").textContent = e.personas || "";
-  $("#cntPapelera").textContent = e.papelera || "";
+  const g = $("#cntGaleria"); if (g) g.textContent = (e.fotos || 0) + (e.videos || 0) ? num((e.fotos || 0) + (e.videos || 0)) : "";
+  const al = $("#cntAlbumes"); if (al) al.textContent = e.albumes || "";
+  const pe = $("#cntPersonas"); if (pe) pe.textContent = e.personas || "";
+  const pa = $("#cntPapelera"); if (pa) pa.textContent = e.papelera || "";
+  const mj = $("#cntMejorar");
+  if (mj) {
+    const act = (S.mej.cola || []).filter(j => j.estado === "corriendo" || j.estado === "pausado").length;
+    mj.textContent = act ? String(act) : "";
+  }
   const bd = $("#badgeDups");
-  if (e.duplicados > 0) { bd.hidden = false; bd.textContent = num(e.duplicados); }
-  else bd.hidden = true;
-  $("#bibliotecaResumen").textContent =
-    `${num(e.fotos || 0)} fotos · ${num(e.videos || 0)} vídeos`;
+  if (bd) {
+    if (e.duplicados > 0) { bd.hidden = false; bd.textContent = num(e.duplicados); }
+    else bd.hidden = true;
+  }
+  const br = $("#bibliotecaResumen");
+  if (br) br.textContent = `${num(e.fotos || 0)} fotos · ${num(e.videos || 0)} vídeos`;
 }
 
 async function go(vista, filtrosParcial = null, ctxNombre = null) {
   if (filtrosParcial !== null) {
-    S.filtros = Object.assign({q: "", categoria: null, etiqueta: null, album_id: null, tema_id: null,
+    S.filtros = Object.assign({q: "", categoria: null, etiqueta: null, album_id: null,
       persona_id: null, favorito: false, video: false, imagen: false, orden: "recientes"}, filtrosParcial);
   }
   S.ctxNombre = ctxNombre;
@@ -402,10 +512,10 @@ async function renderVista(v = S.vista, cargando = true) {
   paginaGaleria = null;
   pintaSelPers();  // la barra de selección de personas solo vive en su vista
   if (cargando) sec.innerHTML = `<div class="empty"><b>Cargando…</b></div>`;
-  const renderers = {inicio: renderInicio, indexar: renderIndexar, galeria: renderGaleria,
-    albumes: renderAlbumes, temas: renderTemas, etiquetas: renderEtiquetas, personas: renderPersonas,
-    duplicados: renderDuplicados, papelera: renderPapelera, informe: renderInforme,
-    ajustes: renderAjustes};
+  const renderers = {inicio: renderInicio, indexar: renderIndexar, mejorar: renderMejorar,
+    galeria: renderGaleria, albumes: renderAlbumes, etiquetas: renderEtiquetas,
+    personas: renderPersonas, duplicados: renderDuplicados, papelera: renderPapelera,
+    informe: renderInforme, ajustes: renderAjustes};
   try { await (renderers[v] || renderInicio)(vigente); }
   catch (e) { if (vigente()) sec.innerHTML = vacio("alert", "Error al mostrar esta vista", String((e && e.message) || e)); }
   if (!vigente()) return;
@@ -474,40 +584,65 @@ function pintaTaxonomia() {
     `<p class="mu nota-mini">${nota}</p></div>`;
 }
 
-function renderIndexar() {
+function bloqueCarpetasVinculadas(carpetas) {
+  const lista = Array.isArray(carpetas) ? carpetas : [];
+  const filas = lista.length
+    ? lista.map(c => {
+        const det = [`${num(c.fotos || 0)} foto${c.fotos === 1 ? "" : "s"}`,
+                     `${num(c.videos || 0)} vídeo${c.videos === 1 ? "" : "s"}`,
+                     c.papelera ? `${num(c.papelera)} en papelera` : ""].filter(Boolean).join(" · ");
+        return `<div class="folder-row">` +
+          `<div class="f-info"><span class="f-path mono" title="${esc(c.ruta)}">${esc(c.ruta)}</span>` +
+          `<span class="f-meta">${esc(det)}</span></div>` +
+          `<button class="mini danger" data-accion="carpeta-desvincular" data-r="${esc(c.ruta)}" title="Retirar esta carpeta de VisionAI sin borrar ningún archivo del disco">${ic("x")} Desvincular</button>` +
+          `</div>`;
+      }).join("")
+    : `<p class="mu">Todavía no hay carpetas vinculadas al catálogo.</p>`;
+  return `<div class="panel glass">` +
+    `<p class="mu" style="margin-bottom:10px">Desvincular una carpeta solo hace que la app deje de leerla y retira sus entradas del catálogo. <b>Tus fotos y vídeos en el disco nunca se borran ni modifican.</b></p>` +
+    filas +
+    `<div class="row-der" style="margin-top:12px">` +
+    `<button class="btn sm" data-accion="carpeta-desvincular-elegir">${ic("folder")} Desvincular otra carpeta…</button>` +
+    `</div></div>`;
+}
+
+async function renderIndexar(vigente = () => S.vista === "indexar") {
   const e = S.estado || {};
   const man = e.manifest;
   const mod = e.modelos || {};
+  let carpetas = [];
+  if (API() && typeof API().carpetas_vinculadas === "function") {
+    const cr = await safe("carpetas_vinculadas");
+    if (!vigente()) return;
+    carpetas = (cr && cr.carpetas) || [];
+  }
   $("#v-indexar").innerHTML =
-    `<div class="greet"><div class="gtext"><h1>Añadir o indexar carpeta</h1>` +
-    `<p>Añade la carpeta sin analizar y decide después, o ejecuta el indexado completo de una vez — todo en este equipo.</p></div></div>` +
-    `<div class="sec-head"><h2>Añadir carpeta</h2></div>` +
+    `<div class="greet"><div class="gtext"><h1>Añadir carpetas e indexar con IA</h1>` +
+    `<p>Flujo en 2 pasos: añade carpetas o un disco duro entero sin analizar al instante, y lanza el análisis con IA local cuando quieras.</p></div></div>` +
+    `<div class="sec-head"><h2>1. Añadir carpeta o disco duro (rápido, sin analizar)</h2></div>` +
     `<div class="panel glass">` +
-    `<p class="mu">Añade tus fotos y vídeos sin analizarlos ni moverlos. Aparecerán en la galería con miniaturas; podrás iniciar el análisis cuando quieras.</p>` +
-    `<label class="lab" for="inpCarpeta">Carpeta</label>` +
-    `<div class="fila"><input class="inp" id="inpCarpeta" value="${esc(S.carpeta)}" placeholder="C:\\Users\\tu\\Pictures" spellcheck="false">` +
+    `<p class="mu">Añade tus fotos y vídeos sin analizarlos ni moverlos. Aparecerán al instante en la galería con miniaturas; podrás iniciar el análisis con IA cuando quieras.</p>` +
+    `<label class="lab" for="inpCarpeta">Carpeta o unidad de disco</label>` +
+    `<div class="fila"><input class="inp" id="inpCarpeta" value="${esc(S.carpeta)}" placeholder="D:\\ o C:\\Users\\tu\\Pictures" spellcheck="false">` +
     `<button class="btn" data-accion="indexar-explorar">${ic("folder")} Examinar…</button></div>` +
     `<div class="row-der"><button class="btn pri" data-accion="anadir-carpeta" id="btnAnadir">${ic("upload")} Añadir carpeta</button></div>` +
     `</div>` +
-    `<div class="sec-head"><h2>Indexar / Analizar</h2></div>` +
+    `<div class="sec-head"><h2>Carpetas vinculadas</h2><span class="mu">desvincular no borra archivos del disco</span></div>` +
+    bloqueCarpetasVinculadas(carpetas) +
+    `<div class="sec-head"><h2>2. Indexar / Analizar con IA local</h2></div>` +
     `<div class="panel glass">` +
-    `<p class="mu">Indexado completo de la carpeta de arriba: escaneo, calidad, clasificación, rostros y duplicados. Las filas ya registradas con «Añadir carpeta» se reutilizan: no se duplican.</p>` +
-    `<label class="lab" for="inpEtiquetas">Etiquetas de la IA (opcional, separadas por comas)</label>` +
-    `<input class="inp" id="inpEtiquetas" value="${esc(S.etiquetas)}" placeholder="p. ej.: playa, montaña, perro, cumpleaños" spellcheck="false">` +
-    pintaTaxonomia() +
-    `<label class="chk"><input type="checkbox" id="chkExport"> Crear además <b>copias</b> organizadas por categoría` +
+    `<p class="mu">Indexado completo de la carpeta de arriba: escaneo, calidad, clasificación por temática (SigLIP 2), similitud visual (DINOv2), rostros (buffalo_l) y duplicados seguros acelerados por GPU. Las filas ya registradas con «Añadir carpeta» se reutilizan sin duplicarse.</p>` +
+    `<label class="chk"><input type="checkbox" id="chkExport"> Crear además <b>copias</b> organizadas por temática` +
     `<span class="mu"> — la exportación solo crea copias; no mueve los originales.</span></label>` +
     `<div class="row-der"><button class="btn pri" data-accion="indexar-iniciar" id="btnIndexar">${ic("scan")} Empezar indexado</button></div>` +
-    `<p class="mu nota-mini">${mod.siglip2 ? "" : "Sin pesos SigLIP 2 no hay clasificación por categorías; "}` +
+    `<p class="mu nota-mini">${mod.siglip2 ? "" : "Sin pesos SigLIP 2 no hay clasificación por temáticas; "}` +
     `${mod.buffalo ? "" : "sin pesos buffalo_l no hay detección facial; "} ` +
     `el indexado sigue catalogando, evaluando calidad y deduplicando. Coloca los pesos en <span class="mono">models/</span>.</p>` +
     `</div>` +
     `<div class="sec-head"><h2>Analizar biblioteca existente</h2></div>` +
-    `<div class="panel glass"><p class="mu">Analiza archivos ya catalogados sin importar archivos. Las similitudes son sugerencias para revisar, no etiquetas confirmadas.</p>` +
-    `<label class="chk"><input type="checkbox" id="analisisEtiquetas" checked> Generar sugerencias de etiquetas</label>` +
-    `<label class="lab" for="analisisLista">Etiquetas opcionales, separadas por comas (vacío: taxonomía integrada)</label>` +
-    `<input class="inp" id="analisisLista" placeholder="p. ej.: playa, perro">` +
-    `<label class="chk"><input type="checkbox" id="analisisRostros" checked> Detectar rostros</label>` +
+    `<div class="panel glass"><p class="mu">Analiza archivos ya catalogados usando tu GPU (lotes en CUDA) sin mover ni modificar originales.</p>` +
+    `<label class="chk"><input type="checkbox" id="analisisEtiquetas" checked> Clasificar temáticas con IA (SigLIP 2 en GPU)</label>` +
+    `<label class="chk"><input type="checkbox" id="analisisRostros" checked> Detectar y agrupar rostros (buffalo_l)</label>` +
     `<div class="row-der"><button class="btn" data-accion="analizar-biblioteca">${ic("sparkles")} Analizar biblioteca</button></div></div>` +
     (man ? `<div class="sec-head"><h2>Última corrida</h2></div>` +
       `<div class="panel glass kv">` +
@@ -532,18 +667,18 @@ function figFoto(it) {
     (it.video ? `<span class="videob">${ic("play")}<i>VÍDEO</i></span>` : "") +
     (it.favorito ? `<span class="favb">${ic("heart")}</span>` : "") +
     (it.dup ? `<span class="dupb" title="Duplicado">${ic("copy")}</span>` : "");
-  const tags = it.etiquetas.slice(0, 2).map(t => `<span class="tg">${esc(t.nombre)}</span>`).join("");
   // Reserva la proporción REAL del medio antes de que llegue la miniatura:
   // sin esto las columnas CSS se reorganizan cuando cada <img> gana altura
   // (el «salto» de imágenes del vídeo del usuario, dic 2026). Sin dimensiones
   // en catálogo se reserva una proporción neutra; el hueco ya queda fijado.
-  const ar = (it.ancho > 0 && it.alto > 0) ? `${it.ancho}/${it.alto}`
+  const tieneDims = (it.ancho > 0 && it.alto > 0);
+  const ar = tieneDims ? `${it.ancho}/${it.alto}`
     : (it.video ? "16/9" : "4/3");
+  const arAuto = tieneDims ? "" : ` data-ar-auto="1"`;
   return `<figure class="ph${sel}${ms}" data-id="${it.id}" tabindex="0" role="button" aria-label="${esc(it.nombre)}">` +
-    `<img ${attrsThumb(it.id)} alt="" style="aspect-ratio:${ar}">` +
+    `<img ${attrsThumb(it.id)}${arAuto} alt="" style="aspect-ratio:${ar}">` +
     `<span class="cbx" title="Seleccionar">${ic("check")}</span>` +
     `<div class="ov"></div>${badges}` +
-    (tags ? `<div class="tags">${tags}</div>` : "") +
     `</figure>`;
 }
 
@@ -709,10 +844,50 @@ function anadirBloqueLote(grid, items) {
   observarThumbs(lote, sec);
 }
 
+function construirMasonryBloque(items, W) {
+  const n = numColumnas(W);
+  if (!W || n <= 1) return `<div class="masonry">${items.map(figFoto).join("")}</div>`;
+  const cols = Array.from({length: n}, () => []);
+  const colW = anchoColumna(W, n);
+  const h = new Array(n).fill(0);
+  for (const it of items) {
+    let k = 0;
+    for (let j = 1; j < n; j++) if (h[j] < h[k]) k = j;
+    cols[k].push(figFoto(it));
+    h[k] += colW * invAr(it) + MCOL_GAP;
+  }
+  return `<div class="masonry-cols">${cols.map(c => `<div class="mcol">${c.join("")}</div>`).join("")}</div>`;
+}
+
+let temaObs = null;
+function observarSeccionesTematica(sec) {
+  if (temaObs) { temaObs.disconnect(); temaObs = null; }
+  if (typeof IntersectionObserver !== "function" || !sec) return;
+  const bloques = $$(".tema-sec", sec);
+  if (!bloques.length) return;
+  temaObs = new IntersectionObserver(entries => {
+    const visible = entries.find(e => e.isIntersecting);
+    if (!visible) return;
+    const idSec = visible.target.id;
+    S.temaActivo = visible.target.dataset.temaSec || "";
+    $$("#colRight [data-jump]").forEach(el => el.classList.toggle("on", el.dataset.jump === idSec));
+  }, {root: $("#mid") || null, rootMargin: "-10% 0px -75% 0px", threshold: 0});
+  bloques.forEach(b => temaObs.observe(b));
+}
+
 async function renderGaleria(vigente = () => S.vista === "galeria") {
-  const r = await safe("listar", Object.assign({}, S.filtros, {limite: 240, offset: 0}));
+  const enTematica = S.filtros.orden === "tematica";
+  const limIni = enTematica ? 600 : 240;
+  const r = await safe("listar", Object.assign({}, S.filtros, {limite: limIni, offset: 0}));
   if (!vigente()) return;
   if (!r) { $("#v-galeria").innerHTML = vacio("alert", "No se pudo listar"); return; }
+  if (enTematica && API() && typeof API().galeria_indice_tematicas === "function") {
+    const idx = await safe("galeria_indice_tematicas", S.filtros);
+    if (!vigente()) return;
+    S.tematicasIndice = (idx && idx.tematicas) ? idx.tematicas : [];
+  } else if (!enTematica) {
+    if (temaObs) { temaObs.disconnect(); temaObs = null; }
+  }
   S.items = r.items; S.total = r.total;
   galeriaLista = true;
   galeriaCols = null;   /* el render reconstruye el estado de columnas */
@@ -724,12 +899,68 @@ async function renderGaleria(vigente = () => S.vista === "galeria") {
   // dropdown propio con el tema: el <select> nativo abría un popup blanco
   // que desentonaba con los temas oscuros (queja del usuario dic 2026)
   const ORDENES = [["recientes", "Recientes"], ["anadidos", "Añadidos"],
-                   ["nombre", "Nombre"], ["antiguas", "Antiguas"]];
+                   ["nombre", "Nombre"], ["antiguas", "Antiguas"], ["tematica", "Temática"]];
   const ordenTxt = (ORDENES.find(([v]) => v === S.filtros.orden) || ORDENES[0])[1];
   const ordenSel = `<span class="dd"><button class="chip dd-btn" data-accion="dd-orden" aria-haspopup="listbox" aria-expanded="false">${esc(ordenTxt)} ${ic("chev")}</button>` +
     `<div class="dd-menu" role="listbox" hidden>` +
     ORDENES.map(([v, t]) => `<button class="dd-opt ${S.filtros.orden === v ? "on" : ""}" data-accion="dd-orden-sel" data-v="${v}" role="option" aria-selected="${S.filtros.orden === v}">${esc(t)}${S.filtros.orden === v ? ic("check") : ""}</button>`).join("") +
     `</div></span>`;
+  let cuerpoGaleria = "";
+  if (S.total === 0 && !(enTematica && (S.tematicasIndice || []).length)) {
+    cuerpoGaleria = (S.filtros.q || S.filtros.categoria || S.filtros.etiqueta || S.filtros.favorito || S.filtros.video || S.filtros.imagen || S.filtros.album_id || S.filtros.persona_id
+      ? vacio("search", "Sin resultados", "Prueba con otros filtros o limpia la búsqueda.")
+      : vacio("image", "Nada indexado todavía", "Indexa una carpeta para ver aquí tus fotos.",
+          `<button class="btn" data-accion="ir-indexar">${ic("scan")} Indexar carpeta</button>`));
+  } else if (enTematica) {
+    const grupos = new Map();
+    for (const meta of (S.tematicasIndice || [])) {
+      grupos.set(meta.nombre || "", {meta, arr: []});
+    }
+    for (const it of S.items) {
+      const clave = (it.tematica || it.categoria || "").trim();
+      if (!grupos.has(clave)) grupos.set(clave, {meta: {nombre: clave, n: 0, custom: false}, arr: []});
+      grupos.get(clave).arr.push(it);
+    }
+    const W = anchoMedible();
+    let idxSec = 0;
+    const secciones = [];
+    for (const [clave, info] of grupos.entries()) {
+      if (!info.arr.length && !info.meta.custom) continue;
+      const titulo = clave || "Sin clasificar";
+      const totalSec = Math.max(info.meta.n || 0, info.arr.length);
+      const accionesSec = clave
+        ? `<div class="row-der" style="gap:6px">` +
+          `<button class="mini" data-accion="tematica-renombrar" data-v="${esc(clave)}" title="Renombrar temática">${ic("edit")}</button>` +
+          `<button class="mini danger" data-accion="tematica-borrar" data-v="${esc(clave)}" title="Eliminar temática (no borra archivos)">${ic("trash")}</button>` +
+          `</div>`
+        : "";
+      secciones.push(
+        `<div class="tema-sec" id="tema-sec-${idxSec}" data-tema-sec="${esc(clave)}">` +
+        `<div class="tema-sticky">` +
+        `<div style="display:flex;align-items:center;gap:8px"><h2>${esc(titulo)}</h2>` +
+        `<span class="cnt-pill">${num(totalSec)}</span>` +
+        (info.meta.custom ? `<span class="cnt-pill" style="color:var(--link)">Tuya</span>` : "") +
+        `</div>${accionesSec}</div>` +
+        (info.arr.length
+          ? construirMasonryBloque(info.arr, W)
+          : `<div class="panel glass"><p class="mu">Temática vacía. Selecciona fotos o vídeos y pulsa «Mover a temática».</p></div>`) +
+        `</div>`);
+      idxSec++;
+    }
+    cuerpoGaleria = `<div id="grid-tematicas">${secciones.join("")}</div>` +
+      (S.items.length < S.total
+        ? `<div class="row-c"><button class="btn" data-accion="cargar-mas">Cargar más (${num(S.total - S.items.length)} restantes)</button></div>`
+        : "");
+  } else {
+    /* Columnas explícitas estables (Tanda 3): si hay ancho medible y ≥2
+       columnas se reparte en .mcol dentro de #grid; si no, bloque .masonry
+       clásico de CSS (comportamiento anterior, sin huecos con 1 columna). */
+    cuerpoGaleria = (construirMasonryColumnas(S.items, anchoMedible()) ||
+       `<div class="masonry" id="grid">${S.items.map(figFoto).join("")}</div>`) +
+      (S.items.length < S.total
+        ? `<div class="row-c"><button class="btn" data-accion="cargar-mas">Cargar más (${num(S.total - S.items.length)} restantes)</button></div>`
+        : "");
+  }
   $("#v-galeria").innerHTML =
     `<div class="filtros">` +
     `<button class="chip ${S.filtros.favorito ? "on" : ""}" data-accion="fil-fav">${ic("heart")} Favoritas</button>` +
@@ -737,6 +968,8 @@ async function renderGaleria(vigente = () => S.vista === "galeria") {
     `<button class="chip ${S.filtros.imagen ? "on" : ""}" data-accion="fil-imagen">${ic("image")} Imágenes</button>` +
     chipCtx + ordenSel +
     `<button class="chip ${S.modoSel ? "on" : ""}" data-accion="modo-sel" title="Modo selección">${ic("check")} Seleccionar</button>` +
+    `<button class="chip" data-accion="ir-indexar" title="Añadir carpeta o disco duro (paso 1)">${ic("upload")} Añadir carpeta</button>` +
+    `<button class="chip" data-accion="ir-indexar" title="Indexar o analizar con IA local (paso 2)">${ic("sparkles")} Analizar con IA</button>` +
     `</div>` +
     // Slider de tamaño en fila propia bajo la barra de filtros (a la derecha):
     // la barra superior queda solo para los chips acordados (dic 2026).
@@ -747,20 +980,9 @@ async function renderGaleria(vigente = () => S.vista === "galeria") {
         `value="${S.tamThumb}" data-rol="tamRange" aria-label="Tamaño de las miniaturas">` +
         `</div>`
       : "") +
-    (S.total === 0
-      ? (S.filtros.q || S.filtros.categoria || S.filtros.etiqueta || S.filtros.favorito || S.filtros.video || S.filtros.imagen || S.filtros.album_id || S.filtros.persona_id || S.filtros.tema_id
-          ? vacio("search", "Sin resultados", "Prueba con otros filtros o limpia la búsqueda.")
-          : vacio("image", "Nada indexado todavía", "Indexa una carpeta para ver aquí tus fotos.",
-              `<button class="btn" data-accion="ir-indexar">${ic("scan")} Indexar carpeta</button>`))
-      /* Columnas explícitas estables (Tanda 3): si hay ancho medible y ≥2
-         columnas se reparte en .mcol dentro de #grid; si no, bloque .masonry
-         clásico de CSS (comportamiento anterior, sin huecos con 1 columna). */
-      : (construirMasonryColumnas(S.items, anchoMedible()) ||
-         `<div class="masonry" id="grid">${S.items.map(figFoto).join("")}</div>`) +
-        (S.items.length < S.total
-          ? `<div class="row-c"><button class="btn" data-accion="cargar-mas">Cargar más (${num(S.total - S.items.length)} restantes)</button></div>`
-          : ""));
+    cuerpoGaleria;
   pintaSel();
+  if (enTematica) observarSeccionesTematica($("#v-galeria"));
   const rng = document.querySelector('[data-rol="tamRange"]');
   if (rng) {
     rng.addEventListener("input", () => aplicarTamThumb(Number(rng.value)));
@@ -818,32 +1040,6 @@ async function renderAlbumes() {
     (albums.length
       ? `<div class="grid-cards">${tarjetas}</div>`
       : vacio("folder", "Sin álbumes", "Crea uno y añade fotos desde la galería (selección → Álbum)."));
-}
-
-/* ============================ VISTA: TEMAS =================================
-   Categoría puramente manual (dic 2026), independiente de álbumes y
-   etiquetas: el usuario crea temas y asigna fotos/vídeos desde la galería
-   (selección → Tema). Borrar un tema disuelve pertenencias y NUNCA toca
-   los archivos (mismo principio que ALB-1). */
-async function renderTemas() {
-  const temas = await safe("temas_lista") || [];
-  const tarjetas = temas.map(t =>
-    `<div class="card-t glass" data-id="${t.id}">` +
-    `<div class="cover" data-thumb-wrap="${t.portada_id || ""}">` +
-    (t.portada_id ? `<img ${attrsThumb(t.portada_id)} alt="">` : `<span class="ph-na">${ic("sparkles")}</span>`) +
-    `</div><div class="card-t-info"><b>${esc(t.nombre)}</b><span>${t.n} archivo${t.n === 1 ? "" : "s"}</span></div>` +
-    `<div class="card-t-acc">` +
-    `<button class="mini" data-accion="tema-abrir" data-id="${t.id}" title="Abrir">${ic("eye")}</button>` +
-    `<button class="mini" data-accion="tema-renombrar" data-id="${t.id}" title="Renombrar">${ic("edit")}</button>` +
-    `<button class="mini danger" data-accion="tema-borrar" data-id="${t.id}" title="Borrar">${ic("trash")}</button>` +
-    `</div></div>`).join("");
-  $("#v-temas").innerHTML =
-    `<div class="greet"><div class="gtext"><h1>Temas</h1><p>Tus categorías manuales: crea un tema y añade fotos o vídeos desde la galería (selección → Tema). Los archivos nunca se mueven.</p></div>` +
-    `<div class="row-der"><button class="btn pri" data-accion="tema-nuevo">${ic("plus")} Nuevo tema</button></div></div>` +
-    (temas.length
-      ? `<div class="grid-cards">${tarjetas}</div>`
-      : vacio("sparkles", "Sin temas todavía", "Crea uno y añade archivos desde la galería: selecciónalos y pulsa «Tema».",
-          `<button class="btn pri" data-accion="tema-nuevo">${ic("plus")} Nuevo tema</button>`));
 }
 
 /* ============================ VISTA: ETIQUETAS ==============================
@@ -963,9 +1159,16 @@ function soltarDups() { sentinelDups = null; ioDups.disconnect(); ioDups.takeRec
    La invocan el botón «Cargar más» (manejarAccion) y el IntersectionObserver
    ioDups. Es síncrona hasta el final (sin awaits): dos disparos rápidos no
    duplican tarjetas. */
+function dupsFiltrados() {
+  const todos = ((S.dups || {}).grupos) || [];
+  if (S.dupsFiltro === "exacto") return todos.filter(g => g.tipo === "exacto");
+  if (S.dupsFiltro === "similar") return todos.filter(g => g.tipo !== "exacto");
+  return todos;
+}
+
 function cargarMasDups() {
   if (S.vista !== "duplicados") return;
-  const grupos = ((S.dups || {}).grupos) || [];
+  const grupos = dupsFiltrados();
   const lista = $("#dupsLista");
   if (!lista) return renderVista("duplicados");
   S.dupsPag += DUPS_PAGINA;
@@ -998,7 +1201,11 @@ function pintaGrupoDup(g) {
     (m.mejor ? "" : `<button class="mini danger" data-accion="dups-miembro" data-id="${m.file_id}" data-n="${esc(m.nombre)}" title="Enviar solo este archivo a la papelera (recuperable 30 días)">${ic("trash")} Papelera</button>`) +
     `</div></figure>`).join("");
   const resto = g.miembros.filter(m => !m.mejor).map(m => m.file_id);
-  return `<div class="card glass dup-card"><div class="dup-grid">${miembros}</div>` +
+  const esExacto = g.tipo === "exacto";
+  const badgeTipo = esExacto
+    ? `<span class="dup-badge exacto">Copia exacta · SHA-256</span>`
+    : `<span class="dup-badge similar">Visualmente similar · DINOv2</span>`;
+  return `<div class="card glass dup-card">${badgeTipo}<div class="dup-grid">${miembros}</div>` +
     (resto.length
       ? `<div class="row-der"><button class="btn danger sm" data-accion="dups-grupo" data-ids="${resto.join(",")}" title="Envía a la papelera las copias no mejores de este grupo (recuperables 30 días); la mejor copia se conserva.">${ic("trash")} Papelar el resto (${resto.length})</button></div>`
       : "") +
@@ -1015,19 +1222,39 @@ async function renderDuplicados(vigente = () => S.vista === "duplicados") {
   const excepciones = (ex && ex.excepciones) || [];
   S.dupsPag = DUPS_PAGINA;
   soltarDups();
-  // todos los «no mejores» de todos los grupos: para el botón global de papelera
-  const todosResto = grupos.flatMap(g => (g.miembros || []).filter(m => !m.mejor).map(m => m.file_id));
+  // Fase 5.4: el botón masivo «Papelera solo exactos» SOLO actúa sobre copias exactas (SHA-256)
+  const todosExactosResto = grupos
+    .filter(g => g.tipo === "exacto")
+    .flatMap(g => (g.miembros || []).filter(m => !m.mejor).map(m => m.file_id));
+  const nExactos = grupos.filter(g => g.tipo === "exacto").length;
+  const nSimilares = grupos.length - nExactos;
+  if (S.dupsFiltro === "exacto" && nExactos === 0) S.dupsFiltro = "todos";
+  if (S.dupsFiltro === "similar" && nSimilares === 0) S.dupsFiltro = "todos";
+  const visibles = dupsFiltrados();
   const fuente = d && d.fuente === "manifest" ? "última indexación" : "análisis bajo demanda";
-  const restantes = grupos.length - Math.min(S.dupsPag, grupos.length);
+  const restantes = visibles.length - Math.min(S.dupsPag, visibles.length);
+  const tabsHtml = grupos.length
+    ? `<div class="dup-tabs">` +
+      `<button class="chip ${S.dupsFiltro === "todos" ? "on" : ""}" data-accion="dups-filtro" data-v="todos">Todos (${num(grupos.length)})</button>` +
+      `<button class="chip ${S.dupsFiltro === "exacto" ? "on" : ""}" data-accion="dups-filtro" data-v="exacto">Exactos SHA-256 (${num(nExactos)})</button>` +
+      `<button class="chip ${S.dupsFiltro === "similar" ? "on" : ""}" data-accion="dups-filtro" data-v="similar">Similares DINOv2 (${num(nSimilares)})</button>` +
+      `</div>`
+    : "";
   $("#v-duplicados").innerHTML =
     `<div class="greet"><div class="gtext"><h1>Duplicados</h1>` +
-    `<p>${grupos.length ? `${grupos.length} grupo${grupos.length === 1 ? "" : "s"} · fuente: ${fuente}. La mejor copia está marcada por su puntuación de calidad.` : "Mismo momento, distintos archivos: hash perceptual + similitud semántica, 100 % local."}</p></div>` +
+    `<p>${grupos.length ? `${grupos.length} grupo${grupos.length === 1 ? "" : "s"} (${nExactos} exacto${nExactos === 1 ? "" : "s"}, ${nSimilares} similar${nSimilares === 1 ? "" : "es"}) · fuente: ${fuente}. El borrado masivo solo toca copias exactas SHA-256.` : "Copias exactas (SHA-256) separadas de visualmente similares (DINOv2), 100 % local."}</p></div>` +
     (grupos.length
-      ? `<div class="row-der"><button class="btn danger" data-accion="dups-todos" data-ids="${todosResto.join(",")}" title="Envía a la papelera todos los duplicados no mejores de todos los grupos (recuperables 30 días). La mejor copia de cada grupo se conserva.">${ic("trash")} Papelera todos (${todosResto.length})</button></div>`
+      ? `<div class="row-der">` +
+        `<button class="btn" data-accion="dups-analizar">${ic("refresh")} Reanalizar</button>` +
+        (todosExactosResto.length
+          ? `<button class="btn danger" data-accion="dups-todos" data-ids="${todosExactosResto.join(",")}" title="Envía a la papelera SOLO las copias exactas SHA-256 (recuperables 30 días). Nunca toca grupos visualmente similares de DINOv2.">${ic("trash")} Papelera solo exactos (${num(todosExactosResto.length)})</button>`
+          : "") +
+        `</div>`
       : `<div class="row-der"><button class="btn pri" data-accion="dups-analizar">${ic("search")} Analizar ahora</button></div>`) +
     `</div>` +
-    (grupos.length
-      ? `<div id="dupsLista">` + grupos.slice(0, S.dupsPag).map(pintaGrupoDup).join("") + `</div>` +
+    tabsHtml +
+    (visibles.length
+      ? `<div id="dupsLista">` + visibles.slice(0, S.dupsPag).map(pintaGrupoDup).join("") + `</div>` +
         (restantes > 0
           ? `<div class="dups-mas"><button class="btn sm" data-accion="dups-mas">Cargar más (${restantes} grupo${restantes === 1 ? "" : "s"} restantes)</button></div>`
           : "")
@@ -1111,12 +1338,303 @@ async function renderInforme() {
       `<div class="row-der"><button class="btn" data-accion="ir-duplicados">${ic("copy")} Gestionar duplicados</button></div>` : "");
 }
 
+/* ============================ VISTA: MEJORAR IA ============================= */
+function mejFmtSeg(s) {
+  s = Math.max(0, Math.floor(Number(s) || 0));
+  const m = Math.floor(s / 60), r = s % 60;
+  return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+}
+
+function mejFuenteActual() {
+  const cands = S.mej.candidatos || [];
+  if (!cands.length) return null;
+  let f = cands.find(c => c.id === S.mej.fileId);
+  if (!f) { f = cands[0]; S.mej.fileId = f.id; }
+  return f;
+}
+
+function mejEstimar(src) {
+  const hw = S.mej.hw || {};
+  const vramTxt = hw.cuda ? `${hw.vram_total_gb || 0} GB · ${hw.gpu || "CUDA"}` : "CPU";
+  const p = S.mej.perfil, out = S.mej.salida;
+  const motor = p === "viejos_7b"
+    ? ((hw.pesos_seedvr2 || []).length ? "SeedVR2 FP8 (GPU)" : "GPU CUDA / NVENC (restauración)")
+    : p === "equilibrado_spandrel"
+      ? (hw.spandrel && (hw.pesos_spandrel || []).length ? "spandrel IA (GPU)" : "GPU CUDA / NVENC")
+      : (hw.nvenc ? "GPU CUDA + NVENC" : "GPU CUDA / CPU");
+  if (!src || !src.video) {
+    return {tiempo: hw.cuda ? "< 1 s" : "~2 s", vram: vramTxt, motor};
+  }
+  const dur = Math.max(5, Number(src.duracion || S.mej.durSec || 30));
+  let factor = hw.nvenc ? (out === "1080p" ? 0.14 : 0.30) : (out === "1080p" ? 0.8 : 1.8);
+  if (S.mej.rife60) factor *= 2.4;
+  if (S.mej.desentrelazar) factor *= 1.15;
+  const seg = Math.max(2, Math.round(dur * factor));
+  const tiempo = seg < 60 ? `~${seg} s` : `~${Math.max(1, Math.round(seg / 60))} min`;
+  return {tiempo, vram: vramTxt, motor};
+}
+
+function asegurarPollMejora() {
+  const activo = (S.mej.cola || []).some(j => j.estado === "corriendo");
+  if (activo && !S.mej.pollTimer) {
+    S.mej.pollTimer = setInterval(async () => {
+      try {
+        const r = await api("mejora_cola");
+        if (!r || !r.ok) return;
+        const antesListos = new Set((S.mej.cola || []).filter(j => j.estado === "listo").map(j => j.id));
+        S.mej.cola = r.cola || [];
+        for (const j of S.mej.cola) {
+          if (j.estado === "listo" && !antesListos.has(j.id)) {
+            toast(`Restauración completada: ${j.nombre} (original intacto).`);
+            refrescar();
+          }
+        }
+        pintaNav();
+        if (S.vista === "mejorar") renderMejorarCola();
+        if (!S.mej.cola.some(j => j.estado === "corriendo")) {
+          clearInterval(S.mej.pollTimer);
+          S.mej.pollTimer = null;
+        }
+      } catch (_) {}
+    }, 1000);
+  } else if (!activo && S.mej.pollTimer) {
+    clearInterval(S.mej.pollTimer);
+    S.mej.pollTimer = null;
+  }
+}
+
+function renderMejorarCola() {
+  const el = $("#colRight");
+  if (!el || S.vista !== "mejorar") return;
+  const hw = S.mej.hw || {};
+  const cola = S.mej.cola || [];
+  const jobsHtml = cola.length
+    ? cola.map(j => {
+        const pct = j.bloques_total > 0 ? Math.round((j.bloque_actual / j.bloques_total) * 100) : 0;
+        const estLbl = j.estado === "corriendo" ? "Procesando"
+          : j.estado === "pausado" ? "Pausado (checkpoint)"
+          : j.estado === "listo" ? "Listo"
+          : j.estado === "error" ? "Error" : j.estado;
+        return `<div class="mej-job">` +
+          `<div class="mej-job-top"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(j.nombre)}">${esc(j.nombre)}</span><span class="mu" style="font-size:11px">${pct}%</span></div>` +
+          `<div class="mej-job-meta">${esc(j.perfil)} · Bloque ${j.bloque_actual}/${j.bloques_total} · ${esc(estLbl)}</div>` +
+          `<div class="mej-prog-track"><div class="mej-prog-fill" style="width:${pct}%"></div></div>` +
+          `<div class="mej-job-meta">${esc(j.vram || "")}${j.restante ? " · " + esc(j.restante) : ""}</div>` +
+          `<div class="row-der">` +
+          (j.estado === "corriendo" || j.estado === "pausado"
+            ? `<button class="btn sm ${j.estado === "pausado" ? "pri" : ""}" data-accion="mej-toggle-job" data-v="${esc(j.id)}">${j.estado === "pausado" ? "Reanudar" : "Pausar"}</button>` +
+              `<button class="btn sm danger" data-accion="mej-cancel-job" data-v="${esc(j.id)}">Cancelar</button>`
+            : j.estado === "listo"
+              ? (j.salida_file_id ? `<button class="btn sm pri" data-accion="mej-abrir-copia" data-id="${j.salida_file_id}" data-r="${esc(j.salida_path || "")}">Abrir copia</button>` : "") +
+                `<button class="btn sm" data-accion="mostrar-ruta" data-r="${esc(j.salida_path || "")}">${ic("external")} Carpeta</button>`
+              : `<button class="btn sm danger" data-accion="mej-cancel-job" data-v="${esc(j.id)}">Quitar</button>`) +
+          `</div></div>`;
+      }).join("")
+    : `<p class="mu" style="font-size:12px">No hay trabajos en cola. Genera una vista previa o lanza una restauración completa.</p>`;
+  el.innerHTML =
+    `<div class="card glass"><h3>Cola con reanudación</h3>` +
+    `<p class="mu" style="font-size:11.5px;margin-bottom:10px">Cada bloque de 15 s se guarda en disco: puedes pausar y reanudar otro día sin perder progreso.</p>` +
+    jobsHtml + `</div>` +
+    `<div class="card glass"><h3>${esc(hw.gpu || "Hardware local")}</h3>` +
+    `<p class="mu" style="font-size:12px">${hw.cuda ? `CUDA activo (${hw.vram_libre_gb || 0}/${hw.vram_total_gb || 0} GB VRAM libres)` : "Sin CUDA detectado"}${hw.nvenc ? " · NVENC activo" : ""}. Al terminar se libera la VRAM automáticamente.</p></div>`;
+}
+
+async function cargarPreviewMejora(src) {
+  if (!src) return;
+  S.mej.previewCargando = true;
+  S.mej.previewListo = false;
+  pintaVistaMejorar();
+  const r = await safe("mejora_preview", src.id, S.mej.perfil, S.mej.salida,
+                       S.mej.fidelidad, S.mej.desentrelazar, S.mej.scrubSec);
+  S.mej.previewCargando = false;
+  if (r && r.ok) {
+    S.mej.previewAntes = r.antes;
+    S.mej.previewDespues = r.despues;
+    S.mej.previewAntesDim = r.antes_dim || "";
+    S.mej.previewDespuesDim = r.despues_dim || "";
+    if (r.duracion > 0) { S.mej.durSec = r.duracion; src.duracion = r.duracion; }
+    S.mej.previewListo = true;
+  }
+  if (S.vista === "mejorar") pintaVistaMejorar();
+}
+
+function pintaVistaMejorar() {
+  const sec = $("#v-mejorar");
+  if (!sec) return;
+  const cands = S.mej.candidatos || [];
+  const src = mejFuenteActual();
+  if (!src) {
+    sec.innerHTML =
+      `<div class="greet"><div class="gtext"><h1>Mejorar con IA</h1>` +
+      `<p>Restauración local de vídeos y fotos con aceleración GPU, sin sobrescribir tus originales.</p></div></div>` +
+      vacio("sparkles", "Añade fotos o vídeos primero",
+            "Cuando tengas archivos en tu biblioteca podrás restaurarlos aquí o desde el visor.",
+            `<button class="btn pri" data-accion="ir-indexar">${ic("upload")} Añadir carpeta</button>`);
+    renderMejorarCola();
+    return;
+  }
+  const hw = S.mej.hw || {};
+  const est = mejEstimar(src);
+  const dur = Math.max(0, Number(src.duracion || S.mej.durSec || 0));
+  const outLbl = S.mej.salida === "1080p" ? "1080p" : (S.mej.salida === "4k_hibrido" ? "4K rápido" : "4K nativo");
+  const thumbFallback = S.thumbsBase ? `${S.thumbsBase}${src.id}?tam=480` : "";
+  const imgAntes = S.mej.previewAntes || thumbFallback;
+  const imgDespues = S.mej.previewDespues || imgAntes;
+  const tieneSeedvr = (hw.pesos_seedvr2 || []).length > 0;
+  const tieneSpandrel = !!(hw.spandrel && (hw.pesos_spandrel || []).length > 0);
+
+  sec.innerHTML =
+    `<div class="greet"><div class="gtext"><h1>Mejorar con IA</h1>` +
+    `<p>Restauración local en GPU (${esc(hw.gpu || "local")}) de vídeos y fotos sin tocar tus originales.</p></div></div>` +
+    `<div class="mej-top-tabs">` +
+    cands.slice(0, 8).map(f => {
+      const badge = f.video
+        ? (`Vídeo` + (f.ancho && f.alto ? ` · ${f.ancho}×${f.alto}` : ""))
+        : (`Foto` + (f.ancho && f.alto ? ` · ${f.ancho}×${f.alto}` : ""));
+      return `<button class="mej-src-chip ${src.id === f.id ? "on" : ""}" data-accion="mej-src" data-id="${f.id}" title="${esc(f.nombre)}">` +
+        `${f.video ? ic("film") : ic("image")} <span>${esc(f.nombre)}</span> <span class="tag-mini">${esc(badge)}</span></button>`;
+    }).join("") + `</div>` +
+
+    `<div class="mej-stage ${S.mej.zoom2 ? "zoom2" : ""}" id="mejStage" style="--split:${S.mej.split}%">` +
+      `<div class="mej-layer mej-after">${imgDespues ? `<img src="${imgDespues}" alt="Restaurado">` : `<span class="ph-na big">${ic(src.video ? "film" : "image")}</span>`}</div>` +
+      `<div class="mej-layer mej-before">${imgAntes ? `<img src="${imgAntes}" alt="Original">` : ""}</div>` +
+      `<div class="mej-split-line"></div>` +
+      `<div class="mej-handle" title="Arrastra para comparar Antes / Después">◀▶</div>` +
+      `<span class="mej-pill left">Original${S.mej.previewAntesDim ? " · " + esc(S.mej.previewAntesDim) : ""}</span>` +
+      `<span class="mej-pill right">Restaurado · ${esc(outLbl)}${S.mej.previewDespuesDim ? " · " + esc(S.mej.previewDespuesDim) : ""}</span>` +
+      (S.mej.previewCargando
+        ? `<span class="mej-preview-bar">Generando vista previa real en GPU…</span>`
+        : (S.mej.previewListo ? `<span class="mej-preview-bar">Comparador real listo · arrastra ◀▶</span>` : "")) +
+      `<div class="mej-stage-tools">` +
+        `<button class="mej-stage-btn ${S.mej.zoom2 ? "on" : ""}" data-accion="mej-zoom">Zoom ${S.mej.zoom2 ? "2×" : "1×"}</button>` +
+      `</div>` +
+    `</div>` +
+
+    (src.video
+      ? `<div class="panel glass mej-scrub-panel">` +
+          `<span style="font-size:12px;font-weight:600;white-space:nowrap">Punto de vista previa</span>` +
+          `<input type="range" id="mejScrub" min="0" max="${Math.max(3, Math.floor(dur))}" value="${Math.min(Math.floor(S.mej.scrubSec), Math.max(3, Math.floor(dur)))}">` +
+          `<span class="mono" style="font-size:12px;color:var(--mu)">${mejFmtSeg(S.mej.scrubSec)}${dur > 0 ? " / " + mejFmtSeg(dur) : ""}</span>` +
+        `</div>`
+      : "") +
+
+    `<div class="mej-profiles">` +
+      `<button class="mej-prof ${S.mej.perfil === "rapido_gpu" ? "on" : ""}" data-accion="mej-perfil" data-v="rapido_gpu">` +
+        `<div class="p-head"><span>GPU Rápido / Fiel</span><span class="p-badge">Activo</span></div>` +
+        `<span class="p-sub">CUDA + NVENC · Limpieza de ruido, escalado 1080p/4K y nitidez adaptativa listos al instante.</span>` +
+      `</button>` +
+      `<button class="mej-prof ${S.mej.perfil === "equilibrado_spandrel" ? "on" : ""}" data-accion="mej-perfil" data-v="equilibrado_spandrel">` +
+        `<div class="p-head"><span>Super-Resolución IA</span><span class="p-badge">${tieneSpandrel ? "spandrel listo" : "opcional"}</span></div>` +
+        `<span class="p-sub">SPAN / Real-ESRGAN vía spandrel (usa pesos en models/enhance/ o motor GPU integrado).</span>` +
+      `</button>` +
+      `<button class="mej-prof ${S.mej.perfil === "viejos_7b" ? "on" : ""}" data-accion="mej-perfil" data-v="viejos_7b">` +
+        `<div class="p-head"><span>Vídeos viejos · VHS</span><span class="p-badge">${tieneSeedvr ? "SeedVR2 listo" : "bwdif + GPU"}</span></div>` +
+        `<span class="p-sub">Pre-limpieza bwdif + denoise temporal + restauración optimizada para grabaciones antiguas.</span>` +
+      `</button>` +
+    `</div>` +
+
+    `<div class="mej-opts-grid">` +
+      `<div class="panel glass">` +
+        `<label class="lab">Resolución de salida</label>` +
+        `<div class="seg" style="margin-bottom:10px;flex-wrap:wrap">` +
+          `<button class="chip ${S.mej.salida === "1080p" ? "on" : ""}" data-accion="mej-salida" data-v="1080p">1080p (óptimo)</button>` +
+          `<button class="chip ${S.mej.salida === "4k_hibrido" ? "on" : ""}" data-accion="mej-salida" data-v="4k_hibrido">4K rápido</button>` +
+          `<button class="chip ${S.mej.salida === "4k_nativo" ? "on" : ""}" data-accion="mej-salida" data-v="4k_nativo">4K nativo</button>` +
+        `</div>` +
+        `<label class="lab">Fidelidad y nitidez (${S.mej.fidelidad}%)</label>` +
+        `<input type="range" id="mejFid" min="20" max="100" value="${S.mej.fidelidad}" style="width:100%;accent-color:var(--acc1)">` +
+        `<div style="display:flex;justify-content:space-between;font-size:11px;color:var(--mu);margin-top:3px"><span>Más conservador</span><span>Máximo detalle</span></div>` +
+      `</div>` +
+      `<div class="panel glass">` +
+        `<div class="mej-toggle-row"><div><b>Desentrelazar (VHS / MiniDV · bwdif)</b><small>Elimina rayas horizontales antes de restaurar</small></div><button class="mej-switch ${S.mej.desentrelazar ? "on" : ""}" data-accion="mej-tog" data-v="desentrelazar" aria-label="Desentrelazar"></button></div>` +
+        `<div class="mej-toggle-row"><div><b>Conservar audio original (-c:a copy)</b><small>Sin pérdida ni desincronización</small></div><button class="mej-switch ${S.mej.audioCopy ? "on" : ""}" data-accion="mej-tog" data-v="audioCopy" aria-label="Audio original"></button></div>` +
+        `<div class="mej-toggle-row"><div><b>Suavizar movimiento a 60 fps</b><small>Opcional para grabaciones antiguas a 24/30 fps</small></div><button class="mej-switch ${S.mej.rife60 ? "on" : ""}" data-accion="mej-tog" data-v="rife60" aria-label="60 fps"></button></div>` +
+      `</div>` +
+    `</div>` +
+
+    `<div class="panel glass mej-cta-bar">` +
+      `<div>` +
+        `<div class="mej-est">` +
+          `<div><span>Tiempo estimado</span><b>${esc(est.tiempo)}</b></div>` +
+          `<div><span>Hardware</span><b>${esc(est.vram)}</b></div>` +
+          `<div><span>Motor</span><b>${esc(est.motor)}</b></div>` +
+        `</div>` +
+        `<div class="mej-safe-note">● Original protegido · la copia se guarda en mejoradas/ y se enlaza en tu catálogo</div>` +
+      `</div>` +
+      `<div class="row-der">` +
+        `<button class="btn" data-accion="mej-preview">${src.video ? "Vista previa en este punto" : "Generar vista previa"}</button>` +
+        `<button class="btn pri" data-accion="mej-lanzar">${ic("sparkles")} Restaurar completo</button>` +
+      `</div>` +
+    `</div>`;
+
+  const stage = $("#mejStage");
+  if (stage) {
+    let dragging = false;
+    const updSplit = clientX => {
+      const r = stage.getBoundingClientRect();
+      const pct = Math.max(4, Math.min(96, ((clientX - r.left) / r.width) * 100));
+      S.mej.split = Math.round(pct);
+      stage.style.setProperty("--split", S.mej.split + "%");
+    };
+    stage.addEventListener("pointerdown", e => {
+      if (e.target.closest("button")) return;
+      dragging = true;
+      stage.setPointerCapture(e.pointerId);
+      updSplit(e.clientX);
+    });
+    stage.addEventListener("pointermove", e => { if (dragging) updSplit(e.clientX); });
+    stage.addEventListener("pointerup", () => { dragging = false; });
+  }
+  const scr = $("#mejScrub");
+  if (scr) scr.addEventListener("change", () => {
+    S.mej.scrubSec = Number(scr.value) || 0;
+    cargarPreviewMejora(src);
+  });
+  const fid = $("#mejFid");
+  if (fid) fid.addEventListener("input", () => {
+    S.mej.fidelidad = Number(fid.value) || 75;
+    pintaVistaMejorar();
+  });
+  renderMejorarCola();
+}
+
+async function renderMejorar(vigente = () => S.vista === "mejorar") {
+  const info = await safe("mejora_info");
+  if (!vigente()) return;
+  if (info && info.ok) {
+    S.mej.hw = info.hardware || {};
+    S.mej.cola = info.cola || [];
+    const lista = info.candidatos || [];
+    // Mantener el archivo elegido desde el visor si no estaba entre los 18 recientes
+    if (S.mej.fileId && !lista.some(c => c.id === S.mej.fileId)) {
+      const det = await safe("detalle", S.mej.fileId);
+      if (!vigente()) return;
+      if (det && det.item) {
+        lista.unshift({
+          id: det.item.id, nombre: det.item.nombre, ruta: det.item.ruta,
+          video: !!det.item.video, ancho: det.item.ancho, alto: det.item.alto,
+          duracion: 0, tamano: det.tamano_bytes,
+        });
+      }
+    }
+    S.mej.candidatos = lista;
+  }
+  pintaNav();
+  pintaVistaMejorar();
+  asegurarPollMejora();
+  const src = mejFuenteActual();
+  if (src && !S.mej.previewListo && !S.mej.previewCargando) {
+    cargarPreviewMejora(src);
+  }
+}
+
 /* ============================ VISTA: AJUSTES ================================ */
 const TEMAS_INFO = [
   ["aurora", "Aurora", "Luces pastel, cristal esmerilado y acentos lilas."],
   ["vaporwave", "Vaporwave", "Neón retro: rosa/cian sobre índigo, glow fantasma, scanlines."],
   ["neu", "Neumorphism", "Monocromo suave con relieve; acento índigo; peso ligero."],
   ["hneu", "Horror Neo", "Negro profundo, rojo sangre solo en impacto, tipografía gótica."],
+  ["glass", "Liquid Glass", "Cristal óptico neutro con bordes especulares y refracción real."],
 ];
 async function renderAjustes() {
   const e = S.estado || {};
@@ -1128,9 +1646,14 @@ async function renderAjustes() {
     const r = await api("video_tamano_cache");
     if (r && r.ok) tamVideo = bytes(r.bytes || 0);
   } catch (_) {}
+  let carpetas = [];
+  if (API() && typeof API().carpetas_vinculadas === "function") {
+    const cr = await safe("carpetas_vinculadas");
+    carpetas = (cr && cr.carpetas) || [];
+  }
   $("#v-ajustes").innerHTML =
     `<div class="greet"><div class="gtext"><h1>Ajustes</h1><p>Apariencia, catálogo y privacidad. Todo se guarda en este equipo.</p></div></div>` +
-    `<div class="sec-head"><h2>Apariencia</h2><span class="mu">Cuatro temas en claro y oscuro</span></div>` +
+    `<div class="sec-head"><h2>Apariencia</h2><span class="mu">Cinco temas en claro y oscuro</span></div>` +
     `<div class="grid-temas">` + TEMAS_INFO.map(([k, n, d]) =>
       `<button class="tema-card glass ${S.tema === k ? "on" : ""}" data-accion="ajuste-tema" data-v="${k}">` +
       `<span class="swatch sw-${k}"></span><b>${n}</b><span class="mu">${d}</span></button>`).join("") +
@@ -1147,6 +1670,8 @@ async function renderAjustes() {
     `<button class="btn sm" data-accion="ajuste-catalogo">${ic("db")} Cambiar catálogo…</button>` +
     `<button class="btn sm" data-accion="mostrar-ruta" data-r="${esc(e.catalogo || "")}">${ic("external")} Mostrar</button>` +
     `</div></div>` +
+    `<div class="sec-head"><h2>Carpetas vinculadas</h2><span class="mu">deja de leer carpetas sin borrar archivos</span></div>` +
+    bloqueCarpetasVinculadas(carpetas) +
     `<div class="sec-head"><h2>Vídeo</h2></div>` +
     `<div class="panel glass kv">` +
     `<div><span>Caché de vídeos</span><b class="mono">${esc(tamVideo)}</b></div>` +
@@ -1154,11 +1679,16 @@ async function renderAjustes() {
     `<div class="row-der" style="grid-column:1/-1;gap:8px">` +
     `<button class="btn sm danger" data-accion="vid-cache-limpiar">Limpiar caché de vídeo</button>` +
     `</div></div>` +
-    `<div class="sec-head"><h2>Motores de IA</h2></div>` +
+    `<div class="sec-head"><h2>Aceleración por hardware y motores de IA</h2></div>` +
     `<div class="panel glass">` +
-    `<div class="how-row">${ic(mod.siglip2 ? "check" : "alert")}<span><b>SigLIP 2</b> (clasificación): ${mod.siglip2 ? "pesos encontrados" : "no encontrados"} — coloca los pesos en <span class="mono">models/</span>.</span></div>` +
-    `<div class="how-row">${ic(mod.buffalo ? "check" : "alert")}<span><b>buffalo_l</b> (rostros): ${mod.buffalo ? "pesos encontrados" : "no encontrados"} — licencia de investigación, sin uso comercial.</span></div>` +
-    `<div class="how-row">${ic("check")}<span><b>Calidad y duplicados</b>: siempre activos (OpenCV/PIL + hashes perceptuales).</span></div>` +
+    (() => {
+      const hw = e.hardware || {};
+      return `<div class="how-row">${ic(hw.cuda ? "check" : "alert")}<span><b>GPU CUDA</b>: ${hw.cuda ? `${esc(hw.gpu)} (${hw.vram_total_gb || 0} GB VRAM) — activa para pHash de duplicados, SigLIP 2, DINOv2 y Mejorar IA` : "no detectada (ejecutando en CPU)"}.</span></div>` +
+        `<div class="how-row">${ic(hw.nvenc ? "check" : "alert")}<span><b>Vídeo por hardware (NVENC / NVDEC)</b>: ${hw.nvenc ? "h264_nvenc y decodificación HW activos para streaming HLS y restauración" : "codificación por software (libx264)"}.</span></div>`;
+    })() +
+    `<div class="how-row">${ic(mod.siglip2 ? "check" : "alert")}<span><b>SigLIP 2</b> (temáticas): ${mod.siglip2 ? "pesos encontrados (GPU)" : "no encontrados"} — coloca los pesos en <span class="mono">models/</span>.</span></div>` +
+    `<div class="how-row">${ic(mod.dinov2 ? "check" : "alert")}<span><b>DINOv2</b> (similitud y duplicados): ${mod.dinov2 ? "pesos encontrados (GPU)" : "no encontrados"}.</span></div>` +
+    `<div class="how-row">${ic(mod.buffalo ? "check" : "alert")}<span><b>buffalo_l</b> (rostros): ${mod.buffalo ? `pesos encontrados (${esc((e.hardware && e.hardware.ort_provider) || "CPU")})` : "no encontrados"} — licencia de investigación, sin uso comercial.</span></div>` +
     `</div>` +
     `<div class="sec-head"><h2>Datos y privacidad</h2></div>` +
     `<div class="panel glass">` +
@@ -1174,9 +1704,12 @@ function renderRight() {
   const v = S.vista;
   const cr = $("#colRight");
   const e = S.estado || {};
+  if (v === "mejorar") {
+    renderMejorarCola();
+    return;
+  }
   if (v === "inicio") {
     const man = e.manifest;
-    const tags = (S.facetas && S.facetas.etiquetas || []).slice(0, 6);
     cr.innerHTML =
       `<div class="r-head"><span class="pill"><span class="gdot"></span> IA local</span></div>` +
       `<div class="card glass"><h3>Actividad reciente</h3>` +
@@ -1186,32 +1719,37 @@ function renderRight() {
       `</div>` +
       `<div class="card glass"><h3>Almacenamiento catalogado</h3>` +
       `<b class="big-num">${bytes(e.bytes_total)}</b><p class="mu">suma de los archivos del catálogo (originales intactos)</p>` +
-      `<button class="btn sm btn-wide" data-accion="mostrar-ruta" data-r="${esc(e.catalogo || "")}">${ic("db")} Mostrar catálogo</button></div>` +
-      (tags.length ? `<div class="card glass"><h3>Etiquetas frecuentes</h3><div class="chips">` +
-        tags.map(t => `<button class="chip-t" data-accion="fil-etiqueta" data-v="${esc(t.nombre)}">${esc(t.nombre)} <b>${t.n}</b></button>`).join("") +
-        `</div></div>` : "");
+      `<button class="btn sm btn-wide" data-accion="mostrar-ruta" data-r="${esc(e.catalogo || "")}">${ic("db")} Mostrar catálogo</button></div>`;
   } else if (v === "galeria") {
-    const f = S.facetas || {categorias: [], etiquetas: []};
-    const ets = (f.etiquetas || []).slice(0, 40);
+    const f = S.facetas || {categorias: []};
+    const bloqueTematicas = S.filtros.orden === "tematica"
+      ? `<div class="card glass">` +
+        `<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">` +
+        `<h3 style="margin:0">Temáticas</h3>` +
+        `<button class="mini" data-accion="tematica-nueva">${ic("plus")} Nueva</button></div>` +
+        ((S.tematicasIndice && S.tematicasIndice.length)
+          ? S.tematicasIndice.map((t, i) => {
+              const titulo = t.nombre || "Sin clasificar";
+              const activo = S.temaActivo === (t.nombre || "");
+              return `<div class="tag-row ${activo ? "on" : ""}" data-jump="tema-sec-${i}" data-titulo="${esc(t.nombre || "")}" role="button" tabindex="0">` +
+                `<span class="nm" style="width:auto;flex:1">${esc(titulo)}</span><span class="ct">${num(t.n)}</span></div>`;
+            }).join("")
+          : `<p class="mu">Crea una temática o analiza tu biblioteca con IA.</p>`) +
+        `</div>` +
+        `<div class="card glass"><h3>Salto rápido</h3><p class="mu">Pulsa cualquier temática para saltar directo a sus fotos y vídeos. Dentro de cada bloque se agrupan por similitud visual (DINOv2).</p></div>`
+      : "";
     cr.innerHTML =
-      // Recuadro de etiquetas (acuerdo dic 2026): filtro lateral de la galería.
-      // Clic filtra; clic de nuevo sobre la activa la quita (toggle en el
-      // handler fil-etiqueta). Shimmer y fondo animado intactos.
-      `<div class="card glass"><h3>Etiquetas</h3>` +
-      (ets.length ? `<div class="chips r-tags">` +
-        ets.map(t => `<button class="chip ${S.filtros.etiqueta === t.nombre ? "on" : ""}" data-accion="fil-etiqueta" data-v="${esc(t.nombre)}" title="Filtrar la galería por «${esc(t.nombre)}» — clic de nuevo para quitar">${esc(t.nombre)} <b>${t.n}</b></button>`).join("") +
-        `</div>`
-        : `<p class="mu">Se rellenan al indexar con etiquetas de IA o al etiquetar a mano.</p>`) + `</div>` +
-      `<div class="card glass"><h3>Categorías</h3>` +
-      (f.categorias.length ? f.categorias.slice(0, 8).map(c =>
+      bloqueTematicas +
+      `<div class="card glass"><h3>Temáticas</h3>` +
+      (f.categorias.length ? f.categorias.slice(0, 12).map(c =>
         `<div class="tag-row ${S.filtros.categoria === c.nombre ? "on" : ""}" data-accion="fil-cat" data-v="${esc(c.nombre)}" role="button" tabindex="0" title="Filtrar por «${esc(c.nombre)}»"><span class="nm">${esc(c.nombre)}</span><span class="bar"><i style="width:${Math.round(100 * c.n / f.categorias[0].n)}%"></i></span><span class="ct">${c.n}</span></div>`).join("")
-        : `<p class="mu">Se rellenan al indexar con etiquetas de IA.</p>`) + `</div>` +
-      `<div class="card glass"><h3>Consejo</h3><p class="mu">Haz clic en una foto para ver el detalle y las sugerencias de la IA. Usa el check (o el modo Seleccionar) para acciones por lotes; todo lo masivo pide confirmación con su alcance.</p></div>`;
+        : `<p class="mu">Se rellenan al analizar con IA o al mover elementos a una temática.</p>`) + `</div>` +
+      `<div class="card glass"><h3>Consejo</h3><p class="mu">Haz clic en una foto o vídeo para verlo en grande, cambiar su temática o restaurarlo en Mejorar IA. Usa el check (o Seleccionar) para acciones por lotes.</p></div>`;
   } else if (v === "duplicados") {
     cr.innerHTML =
       `<div class="card glass"><h3>Cómo se detectan</h3>` +
-      `<div class="how-row">${ic("copy")}<span><b>Hash perceptual</b> (phash): candidatos casi idénticos.</span></div>` +
-      `<div class="how-row">${ic("sparkles")}<span><b>Embedding CLIP</b>: confirmación por similitud semántica (coseno ≥ 0,9).</span></div>` +
+      `<div class="how-row">${ic("copy")}<span><b>Exactos (SHA-256)</b>: archivos idénticos byte a byte. El botón «Papelera solo exactos» solo toca estos.</span></div>` +
+      `<div class="how-row">${ic("sparkles")}<span><b>Similares (DINOv2 + phash)</b>: candidatos parecidos que revisas tú; nunca entran en el borrado masivo.</span></div>` +
       `<div class="how-row">${ic("check")}<span><b>La mejor copia</b> se marca por puntuación de calidad (DEC-2/GAL-5).</span></div>` +
       `<div class="how-row">${ic("trash")}<span>Papelar = sale del catálogo, recuperable 30 días. El disco no se toca.</span></div></div>`;
   } else if (v === "indexar") {
@@ -1379,14 +1917,18 @@ async function abrirVisor(id, navIds = null) {
     `<div><span>Tipo</span><b>${it.video ? "Vídeo" : "Imagen"}</b></div>` +
     `</div>` +
     `<p class="mono ruta" title="${esc(it.ruta)}">${esc(it.ruta)}</p>` +
-    etiquetasHtml +
-    (top3 ? `<div class="visor-sec"><h3>${ic("sparkles")} Sugerencias de la IA</h3>${top3}` +
-      ((it.auto_tags || []).length ? `<div class="chips" style="margin-top:8px">${it.auto_tags.map(t => `<span class="chip-t">${esc(t)}</span>`).join("")}</div>` : "") +
-      (flags.length ? `<p class="mu" style="margin-top:8px">Calidad: ${flags.join(", ")}${q.score != null ? ` · puntuación ${q.score.toFixed(2)}` : ""}</p>` : "") +
-      `</div>` : "") +
-    `<div class="visor-sec"><h3>${ic("sparkles")} Sugerencias de biblioteca</h3>` +
-    `<p class="mu">Similitudes no calibradas: revisa cada sugerencia antes de aceptarla.</p>` +
-    (sugerenciasHtml || `<p class="mu">No hay sugerencias vigentes para este archivo.</p>`) + `</div>` +
+    `<div class="visor-sec"><h3>${ic("sparkles")} Temática</h3>` +
+    `<p class="mu" style="margin-bottom:8px">Actual: <b>${esc(it.tematica || it.categoria || "Sin clasificar")}</b></p>` +
+    `<div class="row-der">` +
+    `<button class="btn sm" data-accion="visor-tematica-mover" data-id="${id}">${ic("edit")} Cambiar temática</button>` +
+    ((it.tematica || it.categoria)
+      ? `<button class="btn sm danger" data-accion="visor-tematica-quitar" data-id="${id}">${ic("minus")} Quitar</button>`
+      : "") +
+    `</div></div>` +
+    `<div class="visor-sec"><h3>${ic("sparkles")} Restauración con IA</h3>` +
+    `<p class="mu" style="margin-bottom:8px">Escala a 1080p/4K, limpia ruido o desentrelaza en tu GPU sin tocar el original.</p>` +
+    `<div class="row-der"><button class="btn sm pri" data-accion="visor-mejorar" data-id="${id}">${ic("sparkles")} Abrir en Mejorar IA</button></div></div>` +
+    (flags.length ? `<div class="visor-sec"><h3>${ic("eye")} Calidad</h3><p class="mu">${flags.join(", ")}${q.score != null ? ` · puntuación ${q.score.toFixed(2)}` : ""}</p></div>` : "") +
     ((d.caras || []).length ? `<div class="visor-sec"><h3>${ic("user")} Rostros</h3><div class="chips">${caras}</div></div>` : "") +
     (similar ? `<div class="visor-sec"><h3>${ic("copy")} Fotos similares</h3><div class="sim-row">${similar}</div></div>` : "") +
     `<div class="visor-acc">` +
@@ -1433,6 +1975,10 @@ function detenerVideo() {
     try { sesion.hls.destroy(); } catch (_) {}
     sesion.hls = null;
   }
+  if (sesion.limpiarWin) {
+    try { sesion.limpiarWin(); } catch (_) {}
+    sesion.limpiarWin = null;
+  }
   const v = sesion.video;
   if (v) {
     try { v.pause(); } catch (_) {}
@@ -1466,12 +2012,25 @@ function cablegarVideo(root, id) {
   const prepBar = vp.querySelector(".vp-prep-bar i");
   const vel = vp.querySelector(".vp-vel");
   const buf = vp.querySelector(".vp-buf");
-  const s = sesionVideo = {activa: true, video, id, duracion: 0, intentando: false,
+  const s = sesionVideo = {activa: true, video, id, duracion: 0, duracionTotal: 0,
+    hlsOffset: 0, hlsActivo: false, seekToken: 0, intentando: false,
     ciclos: 0, timerPrep: null, timerHls: null, sondeos: 0, falloNativo: false,
-    quierePlay: false, reanudar: false, posicion: 0, hls: null, hlsIntentado: false};
+    quierePlay: false, reanudar: false, posicion: 0, hls: null, hlsIntentado: false,
+    limpiarWin: null};
   const vigente = () => s.activa && sesionVideo === s;
   const fmt = ms => ms == null || !isFinite(ms) ? '–:––'
     : `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
+  const tiempoRealSeg = () => s.hlsOffset + (isFinite(video.currentTime) ? video.currentTime : 0);
+  const actualizarTiempo = () => {
+    if (!vigente()) return;
+    const vd = (isFinite(video.duration) && video.duration > 0) ? (s.hlsOffset + video.duration) * 1000 : 0;
+    const d = Math.max(s.duracionTotal || 0, vd);
+    if (d > 0) s.duracion = d;
+    if (seek.dataset.drag) return;
+    const cur = tiempoRealSeg() * 1000;
+    tiempo.textContent = `${fmt(cur)} / ${fmt(s.duracion || null)}`;
+    if (s.duracion) seek.value = String(Math.min(1000, Math.max(0, Math.round(1000 * cur / s.duracion))));
+  };
   const pintar = () => {
     if (!vigente()) return;
     const playing = !video.paused && !video.ended;
@@ -1496,6 +2055,7 @@ function cablegarVideo(root, id) {
   const pedirSrc = (forzar) => {
     api("video_src", id, !!forzar).then(r => {
       if (!vigente()) return;
+      if (r && r.duracion_ms > 0) { s.duracionTotal = Number(r.duracion_ms); actualizarTiempo(); }
       if (r && r.ok && r.src) {
         video.src = r.src;
         video.load();
@@ -1549,7 +2109,7 @@ function cablegarVideo(root, id) {
      ~1-3 s en vez de esperar la transcodificación completa. Si el reproductor
      no está disponible o hay error fatal, respaldo a la transcodificación MP4
      (preparar). Un intento por sesión (hlsIntentado): sin bucles. */
-  const conectarHls = (src) => {
+  const conectarHls = (src, offsetSec = 0) => {
     if (!vigente()) return;
     const H = window.Hls;
     if (!H || typeof H.isSupported !== "function" || !H.isSupported()) {
@@ -1557,51 +2117,96 @@ function cablegarVideo(root, id) {
       preparar();
       return;
     }
+    if (s.hls) {
+      try { s.hls.destroy(); } catch (_) {}
+      s.hls = null;
+    }
+    s.hlsActivo = true;
+    s.hlsOffset = Math.max(0, Number(offsetSec) || 0);
     s.intentando = true;
-    const hls = new H({});
+    const hls = new H({
+      startPosition: 0,
+      liveSyncDurationCount: 1,
+      liveMaxLatencyDurationCount: 3,
+      maxBufferLength: 12,
+      backBufferLength: 60,
+      enableWorker: true,
+    });
     s.hls = hls;
+    let reintentosHls = 0;
     hls.on(H.Events.ERROR, (_e, data) => {
-      if (!data || !data.fatal || !vigente()) return;
+      if (!data || !data.fatal || !vigente() || s.hls !== hls) return;
+      if (reintentosHls < 2) {
+        reintentosHls += 1;
+        if (data.type === H.ErrorTypes.MEDIA_ERROR) { hls.recoverMediaError(); return; }
+        if (data.type === H.ErrorTypes.NETWORK_ERROR) { hls.startLoad(); return; }
+      }
       try { hls.destroy(); } catch (_) {}
       s.hls = null;
       s.intentando = false;
       preparar();  // respaldo: transcodificación MP4
     });
     hls.on(H.Events.MANIFEST_PARSED, () => {
-      if (!vigente()) return;
+      if (!vigente() || s.hls !== hls) return;
       s.intentando = false;
       if (prep) prep.hidden = true;
+      if (buf) buf.hidden = true;
       if (vel) video.playbackRate = Number(vel.value) || 1;
+      actualizarTiempo();
       if (s.quierePlay || s.reanudar) {
         const reanudar = s.reanudar;
         s.quierePlay = s.reanudar = false;
-        if (reanudar && s.posicion > 0) {
-          try { video.currentTime = s.posicion; } catch (_) {}
+        if (reanudar && s.posicion > s.hlsOffset) {
+          try { video.currentTime = s.posicion - s.hlsOffset; } catch (_) {}
         }
         const p = video.play();
         if (p && p.catch) p.catch(() => {});
       }
     });
+    if (H.Events.LEVEL_UPDATED) {
+      hls.on(H.Events.LEVEL_UPDATED, () => { if (s.hls === hls) actualizarTiempo(); });
+    }
     hls.loadSource(src);
     hls.attachMedia(video);
   };
-  const iniciarHls = () => {
+  const iniciarHls = (inicioSec = 0) => {
     if (!vigente()) return;
-    if (s.intentando) { preparar(); return; }
-    if (s.hlsIntentado) { preparar(); return; }  // ya se intentó: directo a MP4
-    s.hlsIntentado = true;
+    const esSalto = inicioSec > 0 || s.hlsActivo;
+    if (!esSalto) {
+      if (s.intentando) { preparar(); return; }
+      if (s.hlsIntentado) { preparar(); return; }  // ya se intentó: directo a MP4
+      s.hlsIntentado = true;
+    }
+    const token = ++s.seekToken;
+    clearTimeout(s.timerHls);
+    const objetivoSec = Math.max(0, Number(inicioSec) || 0);
+    const objetivoMs = Math.round(objetivoSec * 1000);
+    if (esSalto) {
+      if (s.hls) { try { s.hls.destroy(); } catch (_) {} s.hls = null; }
+      s.hlsOffset = objetivoSec;
+      s.posicion = 0;
+      s.reanudar = false;
+      s.sondeos = 0;
+      if (buf) buf.hidden = false;
+      mostrarPrep(`Saltando a ${fmt(objetivoMs)}…`, 0);
+      if (s.duracion) seek.value = String(Math.min(1000, Math.round(1000 * objetivoMs / s.duracion)));
+      tiempo.textContent = `${fmt(objetivoMs)} / ${fmt(s.duracion || null)}`;
+    } else {
+      mostrarPrep("Preparando el vídeo…", 0);
+    }
     s.intentando = true;
-    mostrarPrep("Preparando el vídeo…", 0);
+    const vigenteSalto = () => vigente() && s.seekToken === token;
     const conectar = () => {
-      api("video_hls_url", id).then(u => {
-        if (!vigente()) return;
-        if (u && u.ok && u.src) { conectarHls(u.src); return; }
+      api("video_hls_url", id, objetivoMs).then(u => {
+        if (!vigenteSalto()) return;
+        if (u && u.duracion_ms > 0) { s.duracionTotal = Number(u.duracion_ms); actualizarTiempo(); }
+        if (u && u.ok && u.src) { conectarHls(u.src, objetivoSec); return; }
         s.intentando = false;
         preparar();
-      }).catch(() => { if (vigente()) { s.intentando = false; preparar(); } });
+      }).catch(() => { if (vigenteSalto()) { s.intentando = false; preparar(); } });
     };
     const sondearHls = () => {
-      if (!vigente()) return;
+      if (!vigenteSalto()) return;
       if (++s.sondeos > 750) {  // mismo techo que el sondeo MP4: sin bucle infinito
         s.intentando = false;
         mostrarError("El vídeo está tardando demasiado en prepararse. "
@@ -1609,26 +2214,55 @@ function cablegarVideo(root, id) {
         return;
       }
       api("video_hls_estado", id).then(r => {
-        if (!vigente()) return;
-        if (r && (r.estado === "streaming" || r.estado === "listo")) { conectar(); return; }
+        if (!vigenteSalto()) return;
+        if (r && r.duracion_ms > 0) { s.duracionTotal = Number(r.duracion_ms); }
+        if (r && (r.estado === "streaming" || r.estado === "listo")
+            && (r.inicio_ms == null || Number(r.inicio_ms) === objetivoMs)) {
+          conectar();
+          return;
+        }
         if (r && r.estado === "error") { s.intentando = false; preparar(); return; }
         const pct = r && r.progreso != null ? r.progreso : null;
-        mostrarPrep(pct != null ? `Preparando el vídeo… ${pct}%` : "Preparando el vídeo…", pct);
-        s.timerHls = setTimeout(sondearHls, 600);
-      }).catch(() => { if (vigente()) s.timerHls = setTimeout(sondearHls, 1200); });
+        mostrarPrep(esSalto ? `Saltando a ${fmt(objetivoMs)}…`
+          : (pct != null ? `Preparando el vídeo… ${pct}%` : "Preparando el vídeo…"), pct);
+        s.timerHls = setTimeout(sondearHls, 150);
+      }).catch(() => { if (vigenteSalto()) s.timerHls = setTimeout(sondearHls, 400); });
     };
-    api("video_hls_preparar", id).then(r => {
-      if (!vigente()) return;
+    api("video_hls_preparar", id, objetivoSec).then(r => {
+      if (!vigenteSalto()) return;
+      if (r && r.duracion_ms > 0) { s.duracionTotal = Number(r.duracion_ms); }
       if (!r || r.ok === false) { s.intentando = false; preparar(); return; }
       if (r.estado === "streaming" || r.estado === "listo") { conectar(); return; }
       if (r.estado === "error") { s.intentando = false; preparar(); return; }
       sondearHls();
-    }).catch(() => { if (vigente()) { s.intentando = false; preparar(); } });
+    }).catch(() => { if (vigenteSalto()) { s.intentando = false; preparar(); } });
+  };
+  /* Salto libre a cualquier minuto/segundo exacto: si ya está dentro del tramo
+     HLS generado, busca en 0 ms; si cae fuera (p. ej. saltar al minuto 5 de un
+     vídeo de 1.8 GB), relanza ffmpeg con -ss instantáneo desde ese punto. */
+  const irATiempo = (objetivoSec, conservarPlay = null) => {
+    if (!vigente() || !s.duracion) return;
+    const maxSec = Math.max(0, s.duracion / 1000 - 0.25);
+    const t = Math.min(Math.max(Number(objetivoSec) || 0, 0), maxSec);
+    if (!s.hlsActivo) {
+      try { video.currentTime = t; } catch (_) {}
+      actualizarTiempo();
+      return;
+    }
+    const vd = (isFinite(video.duration) && video.duration > 0) ? video.duration : 0;
+    const dentro = vd > 0 && t >= s.hlsOffset && t <= s.hlsOffset + Math.max(0, vd - 0.35);
+    if (dentro && !s.intentando) {
+      try { video.currentTime = t - s.hlsOffset; } catch (_) {}
+      actualizarTiempo();
+      return;
+    }
+    const seguir = conservarPlay != null ? !!conservarPlay : (!video.paused || s.quierePlay);
+    s.quierePlay = seguir;
+    iniciarHls(t);
   };
   video.addEventListener('loadedmetadata', () => {
     if (!vigente()) return;
-    s.duracion = (video.duration || 0) * 1000;
-    tiempo.textContent = `0:00 / ${fmt(s.duracion || null)}`;
+    actualizarTiempo();
     /* conservar intención de reproducir y posición durante la preparación:
        si el usuario pulsó play (o iba reproduciendo cuando falló el códec),
        se reanuda solo cuando la fuente ya está lista */
@@ -1642,11 +2276,8 @@ function cablegarVideo(root, id) {
       if (p && p.catch) p.catch(() => {});
     }
   });
-  video.addEventListener('timeupdate', () => {
-    if (!vigente() || seek.dataset.drag) return;
-    tiempo.textContent = `${fmt(video.currentTime * 1000)} / ${fmt(s.duracion || null)}`;
-    if (s.duracion) seek.value = String(Math.round(1000 * video.currentTime * 1000 / s.duracion));
-  });
+  video.addEventListener('durationchange', actualizarTiempo);
+  video.addEventListener('timeupdate', actualizarTiempo);
   video.addEventListener('play', pintar);
   video.addEventListener('pause', pintar);
   video.addEventListener('ended', pintar);
@@ -1702,13 +2333,11 @@ function cablegarVideo(root, id) {
   };
   vp._nativoToggle = alternar;
   vp._nativoMute = () => { S.muteado = !S.muteado; video.muted = S.muteado; pintar(); };
-  vp._nativoSeek = ms => { if (vigente() && s.duracion) video.currentTime = ms / 1000; };
+  vp._nativoSeek = ms => irATiempo((Number(ms) || 0) / 1000, true);
   /* salto ±segundos (Fase 4.4, teclas J/L); las flechas siguen navegando */
   vp._nativoSaltar = seg => {
     if (!vigente() || !s.duracion) return;
-    const dur = s.duracion / 1000;
-    const t = Math.min(Math.max((video.currentTime || 0) + seg, 0), Math.max(dur - 0.25, 0));
-    try { video.currentTime = t; } catch (_) {}
+    irATiempo(tiempoRealSeg() + seg);
   };
   video.addEventListener('click', alternar);
   vp.addEventListener('click', e => {
@@ -1738,12 +2367,24 @@ function cablegarVideo(root, id) {
   if (vel) vel.addEventListener('change', () => {
     video.playbackRate = Number(vel.value) || 1;
   });
+  const soltarDrag = () => { delete seek.dataset.drag; };
   seek.addEventListener('pointerdown', () => { seek.dataset.drag = '1'; });
-  seek.addEventListener('pointerup', () => { delete seek.dataset.drag; });
-  seek.addEventListener('pointercancel', () => { delete seek.dataset.drag; });
-  seek.addEventListener('change', () => {
+  seek.addEventListener('pointerup', soltarDrag);
+  seek.addEventListener('pointercancel', soltarDrag);
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('pointerup', soltarDrag);
+    s.limpiarWin = () => window.removeEventListener('pointerup', soltarDrag);
+  }
+  /* Vista previa en vivo del minuto/segundo exacto mientras arrastras la barra */
+  seek.addEventListener('input', () => {
     if (!vigente() || !s.duracion) return;
-    video.currentTime = Number(seek.value) * s.duracion / 1000000;
+    const ms = Math.round(Number(seek.value) * s.duracion / 1000);
+    tiempo.textContent = `${fmt(ms)} / ${fmt(s.duracion)}`;
+  });
+  seek.addEventListener('change', () => {
+    soltarDrag();
+    if (!vigente() || !s.duracion) return;
+    irATiempo(Number(seek.value) * s.duracion / 1000000);
   });
   video.volume = S.volumen;
   video.muted = S.muteado;
@@ -1760,9 +2401,6 @@ function pintaSel() {
   $("#selN").textContent = String(S.sel.size);
   const pal = $("#selPal");
   if (pal) pal.textContent = S.sel.size === 1 ? "seleccionado" : "seleccionados";
-  /* «Quitar del tema» solo con el filtro de tema activo (dic 2026) */
-  const bq = $("#btnTemaQuitar");
-  if (bq) bq.hidden = !(S.vista === "galeria" && S.filtros.tema_id && S.sel.size > 0);
   /* al vaciarse la selección la barra se oculta: el menú «Más» cae con ella */
   if (S.sel.size === 0) cierraMenuSel(false);
 }
@@ -1905,25 +2543,33 @@ async function accionAlbumAdd() {
   if (r) { toast(`${r.n} foto(s) añadidas al álbum.`); await refrescar(); }
 }
 
-/* Añadir la selección a un tema, o crear uno nuevo aquí mismo (dic 2026).
-   Espejo de accionAlbumAdd: la categoría es manual e independiente. */
-async function accionTemaAdd() {
-  const ids = idsSel();
-  const temas = await safe("temas_lista") || [];
-  const opciones = temas.map(t => ({id: t.id, label: t.nombre, sub: `${t.n} archivos`}));
-  opciones.push({id: "nuevo", label: "Nuevo tema…", sub: "crear y añadir"});
-  const op = await dlgLista({titulo: "Añadir a tema", texto: `<b>${ids.length} archivo${ids.length === 1 ? "" : "s"}</b> seleccionado(s).`, opciones});
+async function accionTematicaAsignar(idsOverride = null) {
+  const ids = idsOverride || idsSel();
+  if (!ids.length) return;
+  const idx = await safe("galeria_indice_tematicas", {}) || {};
+  const lista = (idx.tematicas || []).filter(t => t.nombre);
+  const opciones = lista.map(t => ({id: t.nombre, label: t.nombre, sub: `${t.n} archivos`}));
+  opciones.push({id: "__nueva__", label: "Nueva temática…", sub: "crear y mover"});
+  const op = await dlgLista({
+    titulo: "Mover a temática",
+    texto: `<b>${ids.length} archivo${ids.length === 1 ? "" : "s"}</b> seleccionado(s). Se conservará al re-analizar (anti-rescan).`,
+    opciones,
+  });
   if (!op) return;
-  let tid = op.id;
-  if (tid === "nuevo") {
-    const nombre = await dlgPrompt({titulo: "Nuevo tema", placeholder: "Nombre del tema", ok: "Crear"});
+  let nombre = op.id;
+  if (nombre === "__nueva__") {
+    nombre = await dlgPrompt({titulo: "Nueva temática", placeholder: "Ej.: Recetas, Viaje a Roma", ok: "Crear y mover"});
     if (!nombre) return;
-    const r = await safe("tema_crear", nombre);
-    if (!r) return;
-    tid = r.id;
   }
-  const r = await safe("tema_anadir", ids, tid);
-  if (r) { toast(`${r.n} archivo(s) en el tema (${r.nuevos} nuevos).`); await refrescar(); }
+  const r = await safe("tematica_asignar", ids, nombre);
+  if (r) {
+    toast(`${r.n} archivo(s) movidos a «${r.nombre}» (deshacible).`);
+    S.sel.clear();
+    pintaSel();
+    await refrescar();
+    if (S.visorId && idsOverride) await abrirVisor(S.visorId, S.navIds);
+    else if (S.vista === "galeria") await renderVista();
+  }
 }
 
 /* ---- progreso flotante ------------------------------------------------------ */
@@ -1980,6 +2626,12 @@ async function manejarAccion(btn) {
   const id = btn.dataset.id ? Number(btn.dataset.id) : null;
   switch (acc) {
     /* navegación */
+    case "colapsar-side": {
+      const on = document.body.classList.toggle("nav-colapsada");
+      try { window.localStorage.setItem("visionai_nav_colapsada", on ? "1" : "0"); } catch (_) {}
+      setTimeout(() => { if (S.vista === "galeria") refluirGaleria(); }, 230);
+      return;
+    }
     case "ir-indexar": return go("indexar");
     case "ir-galeria": return go("galeria");
     case "ir-duplicados": return go("duplicados");
@@ -1992,19 +2644,9 @@ async function manejarAccion(btn) {
     }
     case "indexar-iniciar": {
       const carp = ($("#inpCarpeta") || {}).value?.trim() || S.carpeta;
-      const ets = ($("#inpEtiquetas") || {}).value?.trim() ?? S.etiquetas;
       const exp = !!($("#chkExport") || {}).checked;
       if (!carp) { toast("Elige primero una carpeta.", "alert"); return; }
-      /* modo de taxonomía: null = todas las integradas; Set = selección
-         concreta; vacío = ninguna. Lo escrito a mano se añade en los tres
-         casos (el backend lo resuelve con _resolver_etiquetas). */
-      let taxMode, payload;
-      const sel = S.taxSel;
-      if (sel === null && !ets) { taxMode = "todas"; payload = ""; }
-      else if (sel === null && ets) { taxMode = "personal"; payload = ets; }
-      else if (sel !== null && sel.size === 0 && !ets) { taxMode = "ninguna"; payload = ""; }
-      else { taxMode = "sel"; payload = Array.from(sel || []).concat(ets ? [ets] : []).join(", "); }
-      const r = await safe("indexar", carp, payload, exp, taxMode);
+      const r = await safe("indexar", carp, "", exp, "todas");
       if (r) { arrancarPoll(); toast("Indexado iniciado."); }
       return;
     }
@@ -2045,7 +2687,7 @@ async function manejarAccion(btn) {
        galería vuelve a estar completa (queja del usuario dic 2026: al
        deseleccionar se quedaba viendo el subconjunto). */
     case "fil-todas": clearTimeout(qT); qT = null; S.filtros.categoria = null; S.filtros.etiqueta = null;
-      S.filtros.album_id = null; S.filtros.tema_id = null; S.filtros.persona_id = null;
+      S.filtros.album_id = null; S.filtros.persona_id = null;
       S.filtros.favorito = false; S.filtros.video = false; S.filtros.imagen = false; S.filtros.q = "";
       S.ctxNombre = null; $("#q").value = ""; return renderVista();
     case "fil-cat": S.filtros.categoria = (S.filtros.categoria === btn.dataset.v ? null : btn.dataset.v); return renderVista();
@@ -2087,7 +2729,7 @@ async function manejarAccion(btn) {
     case "eta-cerrar": S.etaAbierta = null; return renderVista();
     case "eta-mas": S.etaLim += 240; return renderVista();
     case "fil-limpiar-ctx": S.filtros.etiqueta = null; S.filtros.album_id = null;
-      S.filtros.persona_id = null; S.filtros.tema_id = null;
+      S.filtros.persona_id = null;
       S.ctxNombre = null; return go("galeria", S.filtros, null);
     case "modo-sel": S.modoSel = !S.modoSel; $$('.ph').forEach(f => f.classList.toggle("modo-sel", S.modoSel)); btn.classList.toggle("on", S.modoSel); return;
     case "cargar-mas": return cargarMas();
@@ -2103,14 +2745,56 @@ async function manejarAccion(btn) {
     case "tag-add": return accionTag(false);
     case "tag-rm": return accionTag(true);
     case "album-add": return accionAlbumAdd();
-    case "tema-add": return accionTemaAdd();
-    /* quitar del tema activo: solo tiene sentido con el filtro tema_id puesto
-       (el botón se muestra/oculta en pintaSel) */
-    case "tema-quitar": {
-      const tid = S.filtros.tema_id;
-      if (!tid) return;
-      const r = await safe("tema_quitar", idsSel(), tid);
-      if (r) { toast(`${r.n} archivo(s) quitados del tema.`); await renderVista(); }
+    case "tematica-asignar": return accionTematicaAsignar();
+    case "tematica-quitar": {
+      const ids = idsSel();
+      if (!ids.length) return;
+      const r = await safe("tematica_quitar", ids);
+      if (r) {
+        toast(`${r.n} archivo(s) pasados a Sin clasificar (deshacible).`);
+        S.sel.clear(); pintaSel();
+        await refrescar();
+        if (S.vista === "galeria") await renderVista();
+      }
+      return;
+    }
+    case "tematica-nueva": {
+      const nombre = await dlgPrompt({titulo: "Nueva temática", placeholder: "Ej.: Recetas, Trabajo, Viaje", ok: "Crear"});
+      if (!nombre) return;
+      const r = await safe("tematica_crear", nombre);
+      if (r) { toast(`Temática «${r.nombre}» creada.`); await refrescar(); return renderVista("galeria"); }
+      return;
+    }
+    case "tematica-renombrar": {
+      const actual = btn.dataset.v || "";
+      if (!actual) return;
+      const nuevo = await dlgPrompt({titulo: "Renombrar temática", valor: actual, ok: "Renombrar"});
+      if (!nuevo || nuevo === actual) return;
+      const r = await safe("tematica_renombrar", actual, nuevo);
+      if (r) { toast(`Temática renombrada a «${nuevo}».`); await refrescar(); return renderVista("galeria"); }
+      return;
+    }
+    case "tematica-borrar": {
+      const actual = btn.dataset.v || "";
+      if (!actual) return;
+      const ok = await dlgConfirm({
+        titulo: "Eliminar temática", peligro: true, ok: "Eliminar temática",
+        texto: `La temática «<b>${esc(actual)}</b>» se eliminará y sus archivos pasarán a Sin clasificar. <b>No se borra ningún archivo.</b>`,
+      });
+      if (!ok) return;
+      const r = await safe("tematica_borrar", actual);
+      if (r) { toast(r.mensaje || "Temática eliminada."); await refrescar(); return renderVista("galeria"); }
+      return;
+    }
+    case "visor-tematica-mover": return accionTematicaAsignar([id]);
+    case "visor-tematica-quitar": {
+      const r = await safe("tematica_quitar", [id]);
+      if (r) {
+        toast("Quitado de la temática → Sin clasificar (deshacible).");
+        await refrescar();
+        await abrirVisor(id, S.navIds);
+        if (S.vista === "galeria") await renderVista("galeria", false);
+      }
       return;
     }
     case "fav": {
@@ -2152,34 +2836,6 @@ async function manejarAccion(btn) {
       if (!ok) return;
       const r = await safe("album_borrar", id);
       if (r) { toast("Álbum disuelto."); await refrescar(); return renderVista("albumes"); }
-      return;
-    }
-    /* temas (categoría manual, dic 2026) */
-    case "tema-nuevo": {
-      const nombre = await dlgPrompt({titulo: "Nuevo tema", placeholder: "Nombre del tema", ok: "Crear"});
-      if (!nombre) return;
-      const r = await safe("tema_crear", nombre);
-      if (r) { toast(`Tema «${nombre}» creado.`); await refrescar(); return renderVista("temas"); }
-      return;
-    }
-    case "tema-abrir": {
-      const t = (await safe("temas_lista") || []).find(x => x.id === id);
-      return go("galeria", {tema_id: id}, t ? `Tema: ${t.nombre}` : "Tema");
-    }
-    case "tema-renombrar": {
-      const actual = (await safe("temas_lista") || []).find(x => x.id === id);
-      const nombre = await dlgPrompt({titulo: "Renombrar tema", valor: actual ? actual.nombre : "", ok: "Renombrar"});
-      if (!nombre) return;
-      const r = await safe("tema_renombrar", id, nombre);
-      if (r) { await renderVista("temas"); return; }
-      return;
-    }
-    case "tema-borrar": {
-      const ok = await dlgConfirm({titulo: "Borrar tema", peligro: true, ok: "Disolver tema",
-        texto: `El tema se disolverá. <b>Los archivos no se borran</b>: siguen en tu biblioteca.`});
-      if (!ok) return;
-      const r = await safe("tema_borrar", id);
-      if (r) { toast("Tema disuelto."); await refrescar(); return renderVista("temas"); }
       return;
     }
     /* etiquetas / personas */
@@ -2288,6 +2944,7 @@ async function manejarAccion(btn) {
       const vp = document.querySelector("#visor .vp");
       if (!vp) return;
       const ms = Number(btn.dataset.t) || 0;
+      if (vp._nativoSeek) { vp._nativoSeek(ms); return; }
       const video = vp.querySelector("video");
       if (video) {
         try { video.currentTime = ms / 1000; } catch (_) {}
@@ -2305,6 +2962,10 @@ async function manejarAccion(btn) {
       return go("galeria", {persona_id: pid}, `Persona: ${nom}`);
     }
     /* duplicados */
+    case "dups-filtro": {
+      S.dupsFiltro = btn.dataset.v || "todos";
+      return renderVista("duplicados");
+    }
     case "dups-analizar": {
       const r = await safe("duplicados_analizar");
       if (r) { arrancarPoll(); return; }
@@ -2317,8 +2978,34 @@ async function manejarAccion(btn) {
     }
     case "dups-todos": {
       const ids = (btn.dataset.ids || "").split(",").filter(Boolean).map(Number);
-      if (!ids.length) { toast("No hay duplicados que papelar.", "alert"); return; }
-      return accionPapelera(ids);
+      if (!ids.length) { toast("No hay copias exactas SHA-256 que papelar.", "alert"); return; }
+      const ok = await dlgConfirm({
+        titulo: "Papelera solo coincidencias exactas",
+        texto: `Se moverán a la papelera <b>${num(ids.length)} copia${ids.length === 1 ? "" : "s"} exacta${ids.length === 1 ? "" : "s"} (SHA-256)</b> (recuperables 30 días). Las coincidencias visualmente similares (DINOv2) <b>no se tocarán</b> y tus originales en disco permanecen intactos.`,
+        ok: `Papelar ${num(ids.length)} exactos`, peligro: true,
+      });
+      if (!ok) return;
+      const r = await safe("papelera", ids);
+      if (r) { S.sel.clear(); pintaSel(); toast(r.mensaje); await refrescar(); await renderVista(); }
+      return;
+    }
+    case "carpeta-desvincular":
+    case "carpeta-desvincular-elegir": {
+      let ruta = acc === "carpeta-desvincular" ? (btn.dataset.r || "").trim() : "";
+      if (!ruta) {
+        const ele = await safe("elegir_carpeta");
+        if (!ele || !ele.ruta) return;
+        ruta = ele.ruta;
+      }
+      const ok = await dlgConfirm({
+        titulo: "Desvincular carpeta de la app",
+        texto: `La carpeta <span class="mono">${esc(ruta)}</span> dejará de leerse en VisionAI y sus entradas saldrán del catálogo. <b>Tus fotos y vídeos originales en el disco NO se borran ni modifican.</b>`,
+        ok: "Desvincular carpeta", peligro: true,
+      });
+      if (!ok) return;
+      const r = await safe("carpeta_desvincular", ruta);
+      if (r) { toast(r.mensaje); await refrescar(); await renderVista(); }
+      return;
     }
     case "dups-mas": return cargarMasDups();
     /* «Conservar» INDIVIDUAL (punto 3): marca UN archivo como «no duplicado»
@@ -2467,6 +3154,76 @@ async function manejarAccion(btn) {
       S.sel.delete(S.visorId); pintaSel();
       return;
     }
+    case "visor-mejorar": {
+      const fid = id || S.visorId;
+      cerrarVisor();
+      S.mej.fileId = fid;
+      S.mej.scrubSec = 0;
+      S.mej.previewAntes = null;
+      S.mej.previewDespues = null;
+      S.mej.previewListo = false;
+      return go("mejorar");
+    }
+    case "mej-src": {
+      S.mej.fileId = id;
+      S.mej.scrubSec = 0;
+      S.mej.previewAntes = null;
+      S.mej.previewDespues = null;
+      S.mej.previewListo = false;
+      const src = mejFuenteActual();
+      pintaVistaMejorar();
+      if (src) return cargarPreviewMejora(src);
+      return;
+    }
+    case "mej-perfil": S.mej.perfil = btn.dataset.v; pintaVistaMejorar(); return;
+    case "mej-salida": S.mej.salida = btn.dataset.v; S.mej.previewListo = false; pintaVistaMejorar(); return;
+    case "mej-zoom": S.mej.zoom2 = !S.mej.zoom2; pintaVistaMejorar(); return;
+    case "mej-tog": S.mej[btn.dataset.v] = !S.mej[btn.dataset.v]; pintaVistaMejorar(); return;
+    case "mej-preview": return cargarPreviewMejora(mejFuenteActual());
+    case "mej-lanzar": {
+      const src = mejFuenteActual();
+      if (!src) return;
+      const r = await safe("mejora_lanzar", src.id, S.mej.perfil, S.mej.salida,
+                           S.mej.fidelidad, S.mej.desentrelazar, S.mej.audioCopy, S.mej.rife60);
+      if (r && r.ok && r.job) {
+        S.mej.cola.unshift(r.job);
+        toast("Restauración iniciada en GPU con guardado por bloques.");
+        pintaNav();
+        renderMejorarCola();
+        asegurarPollMejora();
+      }
+      return;
+    }
+    case "mej-toggle-job": {
+      const jid = btn.dataset.v;
+      const j = (S.mej.cola || []).find(x => x.id === jid);
+      if (!j) return;
+      const r = await safe(j.estado === "pausado" ? "mejora_reanudar" : "mejora_pausar", jid);
+      if (r && r.ok && r.job) {
+        Object.assign(j, r.job);
+        if (r.mensaje) toast(r.mensaje);
+        pintaNav();
+        renderMejorarCola();
+        asegurarPollMejora();
+      }
+      return;
+    }
+    case "mej-cancel-job": {
+      const jid = btn.dataset.v;
+      const r = await safe("mejora_cancelar", jid);
+      if (r && r.ok) {
+        S.mej.cola = (S.mej.cola || []).filter(x => x.id !== jid);
+        toast(r.mensaje || "Trabajo cancelado.");
+        pintaNav();
+        renderMejorarCola();
+      }
+      return;
+    }
+    case "mej-abrir-copia": {
+      if (id) return abrirVisor(id, null);
+      if (btn.dataset.r) return safe("abrir_archivo", btn.dataset.r);
+      return;
+    }
     case "visor-abrir": return safe("abrir_archivo", S.visorDatos.item.ruta);
     case "visor-mostrar": return safe("mostrar_en_carpeta", S.visorDatos.item.ruta);
     case "visor-papelera": return accionPapelera([S.visorId]).then(() => cerrarVisor());
@@ -2524,6 +3281,14 @@ function wireEventos() {
       const t = m.parentElement && m.parentElement.querySelector("[aria-expanded]");
       if (t) t.setAttribute("aria-expanded", "false");
     });
+    const jump = ev.target.closest("[data-jump]");
+    if (jump) {
+      S.temaActivo = jump.dataset.titulo || "";
+      $$("#colRight [data-jump]").forEach(x => x.classList.toggle("on", x === jump));
+      const el = document.getElementById(jump.dataset.jump);
+      if (el && el.scrollIntoView) el.scrollIntoView({behavior: "smooth", block: "start"});
+      return;
+    }
     const btn = ev.target.closest("[data-accion]");
     const fig = ev.target.closest(".ph");
     const navA = ev.target.closest("#nav a");
@@ -2668,6 +3433,7 @@ let _bannerVisto = false;
 let _booted = false;
 
 function bannerSinApi() {
+  revelarApp();
   if (_bannerVisto || !$("#mid")) return;
   _bannerVisto = true;
   $("#mid").insertAdjacentHTML("afterbegin",
@@ -2733,20 +3499,32 @@ async function boot() {
   _booted = true;
   quitarBannerApi();
   wireEventos();
-  instalarBordes();
   const turnoInicial = turnoVista;
   const est = await safe("estado");
-  if (!est) return;
+  if (!est) { revelarApp(); return; }
   S.estado = est;
   S.thumbsBase = est.thumbs_base || "";
+  if (est.chrome_nativo) {
+    document.body.classList.add("chrome-nativo");
+    try { if (window.localStorage) localStorage.setItem("visionai_chrome_nativo", "1"); } catch (_) {}
+  } else {
+    document.body.classList.remove("chrome-nativo");
+    try { if (window.localStorage) localStorage.setItem("visionai_chrome_nativo", "0"); } catch (_) {}
+    instalarBordes();
+  }
   aplicarTema(est.ajustes.tema);
   aplicarModo(est.ajustes.modo);
   aplicarTamThumb(est.ajustes.tam_thumb);
+  try {
+    if (window.localStorage && window.localStorage.getItem("visionai_nav_colapsada") === "1") {
+      document.body.classList.add("nav-colapsada");
+    }
+  } catch (_) {}
   S.carpeta = est.ajustes.ultima_carpeta || "";
   S.etiquetas = est.ajustes.etiquetas || "";
   pintaNav();
+  revelarApp();
   S.facetas = await safe("facetas");
-  S.tax = await safe("etiquetas_sugeridas");
   pintarTituloBarra();
   if (turnoVista === turnoInicial) await go("galeria");
   if (est.tarea && est.tarea.activa) arrancarPoll();

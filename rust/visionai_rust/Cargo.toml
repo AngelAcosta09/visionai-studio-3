@@ -1,0 +1,19 @@
+[package]
+name = "visionai_rust"
+version = "0.1.0"
+edition = "2021"
+description = "Aceleración híbrida en Rust para VisionAI Studio 3 (escaneo, SHA-256, miniaturas, pHash y similitud)"
+
+[lib]
+name = "visionai_rust"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.23", features = ["extension-module"] }
+rayon = "1.10"
+walkdir = "2.5"
+sha2 = "0.10"
+hex = "0.4"
+image = "0.25"
+fast_image_resize = "4.2"
+kamadak-exif = "0.5"

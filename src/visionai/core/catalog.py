@@ -11,6 +11,7 @@ Regla del plan: `core/` NO importa `gui/`. Solo stdlib + config + numpy.
 from __future__ import annotations
 
 import json
+import os
 from contextlib import contextmanager
 import sqlite3
 import time
@@ -76,16 +77,6 @@ CREATE TABLE IF NOT EXISTS album_files (
     file_id INTEGER NOT NULL REFERENCES files(id),
     PRIMARY KEY (album_id, file_id)
 );
-CREATE TABLE IF NOT EXISTS temas (
-    id INTEGER PRIMARY KEY,
-    name TEXT NOT NULL UNIQUE,
-    created_at REAL
-);
-CREATE TABLE IF NOT EXISTS tema_files (
-    tema_id INTEGER NOT NULL REFERENCES temas(id),
-    file_id INTEGER NOT NULL REFERENCES files(id),
-    PRIMARY KEY (tema_id, file_id)
-);
 CREATE TABLE IF NOT EXISTS embeddings (
     file_id INTEGER NOT NULL REFERENCES files(id),
     kind TEXT NOT NULL,
@@ -115,6 +106,26 @@ CREATE TABLE IF NOT EXISTS dup_keeps (
     path TEXT NOT NULL,
     hash TEXT,
     decided_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS custom_tematicas (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    created_at REAL
+);
+CREATE TABLE IF NOT EXISTS file_tematica_override (
+    file_id INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
+    tematica TEXT,
+    updated_at REAL
+);
+CREATE TABLE IF NOT EXISTS linked_folders (
+    path TEXT PRIMARY KEY,
+    added_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS enhanced_links (
+    file_id INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
+    parent_file_id INTEGER REFERENCES files(id) ON DELETE SET NULL,
+    profile TEXT NOT NULL,
+    created_at REAL NOT NULL
 );
 """
 
@@ -195,13 +206,15 @@ class Catalog:
             "CREATE INDEX IF NOT EXISTS idx_files_trash_mtime ON files(in_trash, mtime)",
             "CREATE INDEX IF NOT EXISTS idx_files_trash_added ON files(in_trash, added_at)",
             "CREATE INDEX IF NOT EXISTS idx_files_trash_size ON files(in_trash, size)",
-            # Fase 1: índices para las consultas frecuentes de caras/álbumes/temas.
+            # Fase 1: índices para las consultas frecuentes de caras/álbumes.
             "CREATE INDEX IF NOT EXISTS idx_face_links_person ON face_links(person_id)",
             "CREATE INDEX IF NOT EXISTS idx_file_tags_tag ON file_tags(tag_id)",
             "CREATE INDEX IF NOT EXISTS idx_album_files_file ON album_files(file_id)",
-            "CREATE INDEX IF NOT EXISTS idx_tema_files_file ON tema_files(file_id)",
             "CREATE INDEX IF NOT EXISTS idx_corrections_kind_file ON corrections(kind, file_id)",
             "CREATE INDEX IF NOT EXISTS idx_files_hash ON files(hash)",
+            # Fase 5.3: índices para orden «Temática» y overrides anti-rescan.
+            "CREATE INDEX IF NOT EXISTS idx_analyses_category ON analyses(category)",
+            "CREATE INDEX IF NOT EXISTS idx_override_tematica ON file_tematica_override(tematica)",
         ):
             try:
                 self.con.execute(ddl)
@@ -326,9 +339,15 @@ class Catalog:
         Mismo alcance que el vaciado completo, dup_keeps incluido: la
         decisión «conservar» sobre un archivo purgado no tiene objeto (ver
         purge_trashed)."""
-        for tabla in ("face_links", "file_tags", "album_files", "tema_files", "embeddings",
-                      "corrections", "analyses", "dup_keeps"):
+        for tabla in ("face_links", "file_tags", "album_files", "embeddings",
+                      "corrections", "analyses", "dup_keeps", "file_tematica_override",
+                      "enhanced_links"):
             self.con.execute(f"DELETE FROM {tabla} WHERE file_id = ?", (file_id,))
+        # Compatibilidad con catálogos anteriores a Fase 5.1 que aún tengan tema_files
+        try:
+            self.con.execute("DELETE FROM tema_files WHERE file_id = ?", (file_id,))
+        except sqlite3.OperationalError:
+            pass
         self.con.execute("DELETE FROM files WHERE id = ?", (file_id,))
         self.con.commit()
 
@@ -639,48 +658,135 @@ class Catalog:
         self.con.execute("UPDATE albums SET cover_file_id = ? WHERE id = ?", (file_id, album_id))
         self.con.commit()
 
-    # --- temas (categoría manual independiente, dic 2026) --------------------
-    # Puramente manuales: los crea el usuario y les asigna fotos/vídeos desde
-    # la galería; la IA no los toca. Independientes de álbumes y etiquetas a
-    # propósito: cada categoría conserva su significado. Borrar un tema nunca
-    # borra archivos (mismo principio que ALB-1).
-
-    def create_tema(self, name: str) -> int:
-        cur = self.con.execute("INSERT INTO temas(name, created_at) VALUES(?, ?)", (name, time.time()))
+    # --- temáticas editables + override anti-rescan (Fase 5.3) ---------------
+    def create_tematica(self, name: str) -> int:
+        cur = self.con.execute(
+            "INSERT INTO custom_tematicas(name, created_at) VALUES(?, ?)",
+            (name, time.time()),
+        )
         self.con.commit()
-        rowid = cur.lastrowid
-        if rowid is None:  # un INSERT exitoso nunca deja rowid None; solo satisface al verificador de tipos
-            raise sqlite3.DatabaseError("El catálogo no devolvió id para el tema")
-        return int(rowid)
+        return int(cur.lastrowid)
 
-    def rename_tema(self, tema_id: int, name: str) -> None:
-        self.con.execute("UPDATE temas SET name = ? WHERE id = ?", (name, tema_id))
+    def list_custom_tematicas(self):
+        return self.con.execute("SELECT * FROM custom_tematicas ORDER BY name COLLATE NOCASE").fetchall()
+
+    def rename_tematica(self, old_name: str, new_name: str) -> int:
+        """Renombra una temática (propia o detectada por IA) preservando anti-rescan."""
+        ahora = time.time()
+        self.con.execute("BEGIN IMMEDIATE")
+        try:
+            existe_custom = self.con.execute(
+                "SELECT id FROM custom_tematicas WHERE name = ?", (old_name,)
+            ).fetchone()
+            if existe_custom:
+                self.con.execute("UPDATE custom_tematicas SET name = ? WHERE name = ?", (new_name, old_name))
+            else:
+                self.con.execute(
+                    "INSERT OR IGNORE INTO custom_tematicas(name, created_at) VALUES(?, ?)",
+                    (new_name, ahora),
+                )
+            # Archivos cuya temática efectiva era old_name: pasan a override new_name
+            afectados = [
+                int(r["id"])
+                for r in self.con.execute(
+                    "SELECT f.id FROM files f "
+                    "LEFT JOIN analyses a ON a.file_id = f.id "
+                    "LEFT JOIN file_tematica_override o ON o.file_id = f.id "
+                    "WHERE (CASE WHEN o.file_id IS NOT NULL THEN o.tematica ELSE a.category END) = ?",
+                    (old_name,),
+                )
+            ]
+            for fid in afectados:
+                self.con.execute(
+                    "INSERT OR REPLACE INTO file_tematica_override(file_id, tematica, updated_at) "
+                    "VALUES(?, ?, ?)",
+                    (fid, new_name, ahora),
+                )
+            self.con.commit()
+        except BaseException:
+            self.con.rollback()
+            raise
+        return len(afectados)
+
+    def delete_tematica(self, name: str) -> int:
+        """Elimina una temática y pasa sus archivos a «Sin clasificar» (override NULL).
+        NUNCA borra archivos del catálogo ni del disco."""
+        ahora = time.time()
+        self.con.execute("BEGIN IMMEDIATE")
+        try:
+            self.con.execute("DELETE FROM custom_tematicas WHERE name = ?", (name,))
+            afectados = [
+                int(r["id"])
+                for r in self.con.execute(
+                    "SELECT f.id FROM files f "
+                    "LEFT JOIN analyses a ON a.file_id = f.id "
+                    "LEFT JOIN file_tematica_override o ON o.file_id = f.id "
+                    "WHERE (CASE WHEN o.file_id IS NOT NULL THEN o.tematica ELSE a.category END) = ?",
+                    (name,),
+                )
+            ]
+            for fid in afectados:
+                self.con.execute(
+                    "INSERT OR REPLACE INTO file_tematica_override(file_id, tematica, updated_at) "
+                    "VALUES(?, NULL, ?)",
+                    (fid, ahora),
+                )
+            self.con.commit()
+        except BaseException:
+            self.con.rollback()
+            raise
+        return len(afectados)
+
+    def set_files_tematica(self, file_ids, tematica: str | None) -> list[dict]:
+        """Asigna o quita (None) la temática de un lote con override anti-rescan y Deshacer."""
+        ids = [int(i) for i in (file_ids or [])]
+        if not ids:
+            return []
+        ahora = time.time()
+        cambios: list[dict] = []
+        self.con.execute("BEGIN IMMEDIATE")
+        try:
+            if tematica is not None:
+                self.con.execute(
+                    "INSERT OR IGNORE INTO custom_tematicas(name, created_at) VALUES(?, ?)",
+                    (tematica, ahora),
+                )
+            for fid in ids:
+                prev = self.con.execute(
+                    "SELECT tematica FROM file_tematica_override WHERE file_id = ?", (fid,)
+                ).fetchone()
+                cambios.append({
+                    "file_id": fid,
+                    "had_override": prev is not None,
+                    "prev_tematica": prev["tematica"] if prev is not None else None,
+                })
+                self.con.execute(
+                    "INSERT OR REPLACE INTO file_tematica_override(file_id, tematica, updated_at) "
+                    "VALUES(?, ?, ?)",
+                    (fid, tematica, ahora),
+                )
+            self.con.execute(
+                "INSERT INTO corrections(kind, file_id, person_id, payload, created_at) VALUES(?,?,?,?,?)",
+                ("tematica_override", None, None,
+                 json.dumps({"tematica": tematica, "cambios": cambios}), ahora),
+            )
+            self.con.commit()
+        except BaseException:
+            self.con.rollback()
+            raise
+        return cambios
+
+    def restore_file_tematica_override(self, file_id: int, had_override: bool,
+                                       prev_tematica: str | None) -> None:
+        if had_override:
+            self.con.execute(
+                "INSERT OR REPLACE INTO file_tematica_override(file_id, tematica, updated_at) "
+                "VALUES(?, ?, ?)",
+                (int(file_id), prev_tematica, time.time()),
+            )
+        else:
+            self.con.execute("DELETE FROM file_tematica_override WHERE file_id = ?", (int(file_id),))
         self.con.commit()
-
-    def delete_tema(self, tema_id: int) -> None:
-        """Borrar un tema NUNCA borra archivos: disuelve las pertenencias."""
-        self.con.execute("DELETE FROM tema_files WHERE tema_id = ?", (tema_id,))
-        self.con.execute("DELETE FROM temas WHERE id = ?", (tema_id,))
-        self.con.commit()
-
-    def add_to_tema(self, tema_id: int, file_id: int) -> None:
-        self.con.execute("INSERT OR IGNORE INTO tema_files(tema_id, file_id) VALUES(?, ?)", (tema_id, file_id))
-        self.con.commit()
-
-    def in_tema(self, tema_id: int, file_id: int) -> bool:
-        return self.con.execute("SELECT 1 FROM tema_files WHERE tema_id = ? AND file_id = ?",
-                                (tema_id, file_id)).fetchone() is not None
-
-    def remove_from_tema(self, tema_id: int, file_id: int) -> None:
-        self.con.execute("DELETE FROM tema_files WHERE tema_id = ? AND file_id = ?", (tema_id, file_id))
-        self.con.commit()
-
-    def tema_file_ids(self, tema_id: int) -> list[int]:
-        return [r["file_id"] for r in self.con.execute(
-            "SELECT file_id FROM tema_files WHERE tema_id = ?", (tema_id,))]
-
-    def list_temas(self):
-        return self.con.execute("SELECT * FROM temas ORDER BY name").fetchall()
 
     # --- caché de embeddings (NFR-1) ----------------------------------------
     def store_embedding(self, file_id: int, kind: str, vec) -> None:
@@ -734,3 +840,188 @@ class Catalog:
 
     def get_analysis(self, file_id: int):
         return self.con.execute("SELECT * FROM analyses WHERE file_id = ?", (file_id,)).fetchone()
+
+    # --- carpetas vinculadas / desvincular (solo SQLite, sin tocar disco) ----
+    @staticmethod
+    def _norm_folder(ruta: str | Path) -> str:
+        p = Path(str(ruta).strip().strip('"'))
+        try:
+            p = p.resolve()
+        except OSError:
+            pass
+        return os.path.normpath(str(p))
+
+    @staticmethod
+    def _en_carpeta(ruta_archivo: str, carpeta_norm: str) -> bool:
+        a = os.path.normcase(os.path.normpath(str(ruta_archivo)))
+        c = os.path.normcase(os.path.normpath(str(carpeta_norm)))
+        if a == c:
+            return True
+        pref = c if c.endswith(os.sep) else (c + os.sep)
+        return a.startswith(pref)
+
+    def register_linked_folder(self, ruta: str | Path) -> str:
+        """Registra una carpeta raíz vinculada en el catálogo (idempotente)."""
+        norm = self._norm_folder(ruta)
+        self.con.execute(
+            "INSERT OR IGNORE INTO linked_folders(path, added_at) VALUES(?, ?)",
+            (norm, time.time()),
+        )
+        self._commit_indexado()
+        return norm
+
+    def list_linked_folders(self) -> list[dict]:
+        """Devuelve las carpetas vinculadas (registradas + inferidas de filas
+        existentes) con conteo de fotos y vídeos activos."""
+        registradas = [
+            r["path"] for r in self.con.execute(
+                "SELECT path FROM linked_folders ORDER BY added_at ASC, path COLLATE NOCASE ASC"
+            ).fetchall()
+        ]
+        filas = self.con.execute(
+            "SELECT path, is_video, in_trash FROM files"
+        ).fetchall()
+
+        # Ordenar registradas de más específica a más general para asignar cada
+        # archivo a la raíz registrada más cercana sin contar dos veces.
+        reg_norm = [self._norm_folder(r) for r in registradas]
+        reg_sorted = sorted(
+            dict.fromkeys(reg_norm),
+            key=lambda s: len(os.path.normcase(s)),
+            reverse=True,
+        )
+        conteos: dict[str, dict] = {
+            r: {"ruta": r, "archivos": 0, "fotos": 0, "videos": 0, "papelera": 0, "registrada": True}
+            for r in dict.fromkeys(reg_norm)
+        }
+        sin_cubrir: list[tuple[str, int, int]] = []
+        for f in filas:
+            p = str(f["path"])
+            is_vid = int(f["is_video"] or 0)
+            in_tr = int(f["in_trash"] or 0)
+            asignada = None
+            for r in reg_sorted:
+                if self._en_carpeta(p, r):
+                    asignada = r
+                    break
+            if asignada is not None:
+                c = conteos[asignada]
+                c["archivos"] += 1
+                if in_tr:
+                    c["papelera"] += 1
+                elif is_vid:
+                    c["videos"] += 1
+                else:
+                    c["fotos"] += 1
+            else:
+                sin_cubrir.append((p, is_vid, in_tr))
+
+        # Catálogos anteriores a linked_folders: inferir raíces limpias por cubo
+        # (unidad + carpeta superior, o C:\Users\<usuario>\<carpeta>) y ajustar
+        # al commonpath real de cada grupo.
+        if sin_cubrir:
+            cubos: dict[tuple, list[tuple[str, int, int]]] = {}
+            for item in sin_cubrir:
+                p_norm = os.path.normpath(item[0])
+                partes = Path(p_norm).parts
+                if len(partes) >= 4 and partes[1].lower() == "users":
+                    clave = tuple(x.lower() for x in partes[:4])
+                elif len(partes) >= 2:
+                    clave = tuple(x.lower() for x in partes[:2])
+                else:
+                    clave = (partes[0].lower(),) if partes else ("",)
+                cubos.setdefault(clave, []).append(item)
+            for grupo in cubos.values():
+                padres = [os.path.dirname(os.path.normpath(x[0])) or os.path.normpath(x[0]) for x in grupo]
+                try:
+                    raiz = os.path.commonpath(padres)
+                except ValueError:
+                    raiz = padres[0]
+                c = conteos.setdefault(
+                    raiz,
+                    {"ruta": raiz, "archivos": 0, "fotos": 0, "videos": 0, "papelera": 0, "registrada": False},
+                )
+                for _p, is_vid, in_tr in grupo:
+                    c["archivos"] += 1
+                    if in_tr:
+                        c["papelera"] += 1
+                    elif is_vid:
+                        c["videos"] += 1
+                    else:
+                        c["fotos"] += 1
+
+        # Ocultar carpetas registradas con 0 archivos solo si ya no existen en disco
+        salida = [
+            v for v in conteos.values()
+            if v["archivos"] > 0 or (v["registrada"] and Path(v["ruta"]).is_dir())
+        ]
+        salida.sort(key=lambda x: (-x["archivos"], x["ruta"].casefold()))
+        return salida
+
+    def unlink_folder(self, ruta: str | Path) -> dict:
+        """Desvincula una carpeta del catálogo SQLite SIN tocar los archivos en disco.
+
+        Elimina únicamente las filas de `files` (y sus registros asociados en
+        tablas dependientes) cuya ruta esté bajo `ruta`. Los originales en el
+        sistema de archivos jamás se modifican ni se borran (const. #3).
+        """
+        norm = self._norm_folder(ruta)
+        filas = self.con.execute("SELECT id, path FROM files").fetchall()
+        ids = [int(r["id"]) for r in filas if self._en_carpeta(r["path"], norm)]
+        linked = [
+            r["path"] for r in self.con.execute("SELECT path FROM linked_folders").fetchall()
+            if self._en_carpeta(r["path"], norm)
+        ]
+
+        tablas = (
+            "face_links", "file_tags", "album_files", "embeddings",
+            "corrections", "analyses", "dup_keeps", "file_tematica_override",
+            "enhanced_links",
+            "library_analysis_suggestions", "library_analysis_state",
+        )
+        existentes = {
+            r[0] for r in self.con.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            ).fetchall()
+        }
+        tablas_activas = [t for t in tablas if t in existentes]
+        if "tema_files" in existentes:
+            tablas_activas.append("tema_files")
+
+        self.con.execute("BEGIN IMMEDIATE")
+        try:
+            for i in range(0, len(ids), 900):
+                trozo = ids[i:i + 900]
+                ph = ",".join("?" * len(trozo))
+                self.con.execute(
+                    f"UPDATE albums SET cover_file_id = NULL WHERE cover_file_id IN ({ph})",
+                    trozo,
+                )
+                for tabla in tablas_activas:
+                    self.con.execute(f"DELETE FROM {tabla} WHERE file_id IN ({ph})", trozo)
+                self.con.execute(f"DELETE FROM files WHERE id IN ({ph})", trozo)
+            for lp in linked:
+                self.con.execute("DELETE FROM linked_folders WHERE path = ?", (lp,))
+            self.con.commit()
+        except BaseException:
+            self.con.rollback()
+            raise
+        return {"carpeta": norm, "eliminados": len(ids)}
+
+    # --- copias restauradas / Mejorar IA (v4, originales intactos) -----------
+    def link_enhanced_file(self, file_id: int, parent_file_id: int | None, profile: str) -> None:
+        self.con.execute(
+            "INSERT OR REPLACE INTO enhanced_links(file_id, parent_file_id, profile, created_at) "
+            "VALUES(?, ?, ?, ?)",
+            (int(file_id), int(parent_file_id) if parent_file_id is not None else None,
+             str(profile), time.time()),
+        )
+        self._commit_indexado()
+
+    def list_enhanced_for(self, parent_file_id: int):
+        return self.con.execute(
+            "SELECT e.file_id, e.profile, e.created_at, f.path, f.width, f.height "
+            "FROM enhanced_links e JOIN files f ON f.id = e.file_id "
+            "WHERE e.parent_file_id = ? AND f.in_trash = 0 ORDER BY e.created_at DESC",
+            (int(parent_file_id),),
+        ).fetchall()

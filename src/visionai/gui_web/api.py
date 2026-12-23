@@ -23,6 +23,7 @@ import logging
 import os
 import sqlite3
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -33,23 +34,34 @@ from .. import config
 from .. import labels as etiquetas_mod
 from ..core.catalog import Catalog
 from ..core.report import build as build_informe
+from ..engines.similarity import order_by_similarity
 from ..gallery import FaceGallery
 from . import thumbs
 from . import chrome
 from . import video_cache
+from .api_duplicados import ApiDuplicadosMixin
+from .api_media import ApiMediaMixin
+from .api_mejora import ApiMejoraMixin
+from .api_organizacion import ApiOrganizacionMixin
+from .api_personas import ApiPersonasMixin
 from .media_server import MediaServer
 
 _log = logging.getLogger("visionai.gui_web")
 
 MANIFESTO_NOMBRE = "ultimo_manifest.json"
 TEMAS_WEB = {"aurora": "Aurora", "vaporwave": "Vaporwave",
-             "neu": "Neumorphism", "hneu": "Horror Neo"}
+             "neu": "Neumorphism", "hneu": "Horror Neo", "glass": "Liquid Glass"}
 TEMAS_WEB_INV = {v: k for k, v in TEMAS_WEB.items()}
+_TEMATICA_EXPR = "CASE WHEN o.file_id IS NOT NULL THEN o.tematica ELSE a.category END"
 _ORDENES = {
     "recientes": "f.mtime DESC",
     "antiguas": "f.mtime ASC",
     "nombre": "f.path COLLATE NOCASE ASC",
     "anadidos": "f.added_at DESC",
+    "tematica": (
+        f"CASE WHEN ({_TEMATICA_EXPR}) IS NULL OR TRIM({_TEMATICA_EXPR})='' THEN 1 ELSE 0 END ASC, "
+        f"({_TEMATICA_EXPR}) COLLATE NOCASE ASC, f.mtime DESC, f.id DESC"
+    ),
 }
 _VIDEO_EXTS = {".mp4", ".avi", ".mov", ".mkv", ".webm"}
 
@@ -78,7 +90,7 @@ def _json_lista(texto):
         return []
 
 
-class Api:
+class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMixin, ApiMejoraMixin):
     """Objeto expuesto a JavaScript como `window.pywebview.api`."""
 
     def __init__(self, catalogo=None, salida=None, classifier=None,
@@ -297,18 +309,25 @@ class Api:
                 datos["papelera"] = q("SELECT COUNT(*) n FROM files WHERE in_trash=1").fetchone()["n"]
                 datos["favoritos"] = q("SELECT COUNT(*) n FROM files WHERE in_trash=0 AND favorite=1").fetchone()["n"]
                 datos["albumes"] = q("SELECT COUNT(*) n FROM albums").fetchone()["n"]
-                datos["temas"] = q("SELECT COUNT(*) n FROM temas").fetchone()["n"]
                 datos["etiquetas"] = q("SELECT COUNT(*) n FROM tags").fetchone()["n"]
                 datos["personas"] = q("SELECT COUNT(*) n FROM persons").fetchone()["n"]
         except sqlite3.Error:
             datos.update(fotos=0, videos=0, papelera=0, favoritos=0,
-                         albumes=0, temas=0, etiquetas=0, personas=0)
+                         albumes=0, etiquetas=0, personas=0)
         dups = self._dups_estado()
         datos["duplicados"] = len(dups["grupos"]) if dups else 0
         datos["bytes_total"] = self._bytes_total()
         # Fase 3.2: URL base de miniaturas para la galería (servidor local;
         # "" si no está disponible y la UI usa el flujo por lotes)
         datos["thumbs_base"] = self.thumbs_base()
+        # Chrome nativo de Windows: oculta la barra HTML duplicada y desactiva
+        # bordes manuales para conservar Snap Layouts y comportamiento nativo.
+        datos["chrome_nativo"] = (sys.platform == "win32")
+        try:
+            from ..engines.enhance import estado_hardware
+            datos["hardware"] = estado_hardware()
+        except Exception:
+            datos["hardware"] = None
         return datos
 
     def _liberar_memoria(self):
@@ -332,7 +351,11 @@ class Api:
                 return bool(config.find_model(nombre))
             except Exception:
                 return False
-        return {"siglip2": _hay(config.SIGLIP2_ARCH), "buffalo": _hay(config.BUFFALO_L)}
+        return {
+            "siglip2": _hay(config.SIGLIP2_ARCH),
+            "buffalo": _hay(config.BUFFALO_L),
+            "dinov2": _hay(config.DINOV2_ARCH),
+        }
 
     def _manifest(self):
         ruta = self._ruta_manifiesto()
@@ -430,9 +453,10 @@ class Api:
 
     # --- indexado ----------------------------------------------------------------
     def _workers_indexado(self) -> int:
-        """Hilos de indexado: I/O + decode + inferencia. Con GPU el cuello es
-        el disco/CPU, así que unos pocos hilos bastan (24 lógicos -> 6)."""
-        return max(2, min(6, (os.cpu_count() or 4) // 4))
+        """Hilos de indexado: I/O + decode + inferencia. Aprovecha la CPU
+        moderna para prefetch/decode y alimentar la GPU sin saturar el disco
+        (24 hilos lógicos -> 12)."""
+        return max(4, min(12, (os.cpu_count() or 8) // 2))
 
     @staticmethod
     def _resolver_etiquetas(customs: list, tax) -> tuple:
@@ -665,9 +689,11 @@ class Api:
             dwm = ctypes.windll.dwmapi
             color = ctypes.c_int(int(rgb) & 0xFFFFFF)
             modo = ctypes.c_int(1 if oscuro else 0)
-            texto = ctypes.c_int(0xFFFFFF if oscuro else 0x001010)
+            texto = ctypes.c_int(0xFFFFFF if oscuro else 0x001E1A18)
             dwm.DwmSetWindowAttribute(ctypes.c_void_p(hwnd), 20,
-                                      ctypes.byref(modo), ctypes.sizeof(modo))   # modo oscuro inmersivo
+                                      ctypes.byref(modo), ctypes.sizeof(modo))    # modo oscuro inmersivo
+            dwm.DwmSetWindowAttribute(ctypes.c_void_p(hwnd), 34,
+                                      ctypes.byref(color), ctypes.sizeof(color))  # color del borde (Win11)
             dwm.DwmSetWindowAttribute(ctypes.c_void_p(hwnd), 35,
                                       ctypes.byref(color), ctypes.sizeof(color))  # color del caption (Win11)
             dwm.DwmSetWindowAttribute(ctypes.c_void_p(hwnd), 36,
@@ -678,8 +704,7 @@ class Api:
             return {"ok": False, "mensaje": f"No se pudo tiñir la barra nativa: {type(exc).__name__}: {exc}"}
 
     # --- listado / facetas --------------------------------------------------------
-    def listar(self, filtros=None) -> dict:
-        f = filtros or {}
+    def _construir_filtros_listar(self, f: dict) -> tuple[list[str], list]:
         where: list = ["f.in_trash = ?"]
         args: list = [1 if f.get("papelera") else 0]
         q = str(f.get("q") or "").strip()
@@ -690,12 +715,19 @@ class Api:
                          "  WHERE ft2.file_id=f.id AND t2.name LIKE ? ESCAPE '\\') "
                          "OR EXISTS(SELECT 1 FROM face_links fl3 JOIN persons p3 ON p3.id=fl3.person_id "
                          "  WHERE fl3.file_id=f.id AND fl3.state!='rejected' AND p3.name LIKE ? ESCAPE '\\') "
+                         "OR EXISTS(SELECT 1 FROM file_tematica_override o2 WHERE o2.file_id=f.id "
+                         "  AND o2.tematica LIKE ? ESCAPE '\\') "
                          "OR EXISTS(SELECT 1 FROM analyses a2 WHERE a2.file_id=f.id "
                          "  AND (a2.category LIKE ? ESCAPE '\\' OR a2.top3 LIKE ? ESCAPE '\\')))")
-            args += [like] * 5
+            args += [like] * 6
         if f.get("categoria"):
-            where.append("EXISTS(SELECT 1 FROM analyses a WHERE a.file_id=f.id AND a.category=?)")
-            args.append(str(f["categoria"]))
+            cat_val = str(f["categoria"])
+            where.append(
+                "(EXISTS(SELECT 1 FROM file_tematica_override o3 WHERE o3.file_id=f.id AND o3.tematica=?) "
+                "OR (NOT EXISTS(SELECT 1 FROM file_tematica_override o4 WHERE o4.file_id=f.id) "
+                "    AND EXISTS(SELECT 1 FROM analyses a3 WHERE a3.file_id=f.id AND a3.category=?)))"
+            )
+            args += [cat_val, cat_val]
         if f.get("etiqueta"):
             where.append("EXISTS(SELECT 1 FROM file_tags ft JOIN tags t ON t.id=ft.tag_id "
                          "WHERE ft.file_id=f.id AND t.name=?)")
@@ -703,9 +735,6 @@ class Api:
         if f.get("album_id"):
             where.append("EXISTS(SELECT 1 FROM album_files af WHERE af.file_id=f.id AND af.album_id=?)")
             args.append(int(f["album_id"]))
-        if f.get("tema_id"):
-            where.append("EXISTS(SELECT 1 FROM tema_files tf WHERE tf.file_id=f.id AND tf.tema_id=?)")
-            args.append(int(f["tema_id"]))
         if f.get("persona_id"):
             where.append("EXISTS(SELECT 1 FROM face_links fl WHERE fl.file_id=f.id "
                          "AND fl.person_id=? AND fl.state!='rejected')")
@@ -716,16 +745,71 @@ class Api:
             where.append("f.is_video=1")
         if f.get("imagen"):
             where.append("f.is_video=0")
-        orden = _ORDENES.get(str(f.get("orden")), _ORDENES["recientes"])
+        return where, args
+
+    def listar(self, filtros=None) -> dict:
+        f = filtros or {}
+        where, args = self._construir_filtros_listar(f)
+        orden_clave = str(f.get("orden") or "recientes")
+        orden = _ORDENES.get(orden_clave, _ORDENES["recientes"])
         if f.get("papelera"):
             orden = "f.trash_at DESC"
         limite = max(1, min(int(f.get("limite") or 240), 1000))
         offset = max(int(f.get("offset") or 0), 0)
-        sql = (f"SELECT f.*, a.category, a.decision, a.reasons, a.top3, a.auto_tags, "
+        count_sql = f"SELECT COUNT(*) n FROM files f WHERE {' AND '.join(where)}"
+
+        if orden_clave == "tematica" and not f.get("papelera"):
+            # Fase 5.3: agrupa por temática efectiva (override > analyses.category)
+            # y dentro de cada temática ordena fotos y vídeos juntos por similitud
+            # visual (DINOv2 -> CLIP -> mtime DESC).
+            sql_all = (
+                f"SELECT f.*, a.category, {_TEMATICA_EXPR} AS tematica, "
+                f"a.decision, a.reasons, a.top3, a.auto_tags, a.quality, a.n_faces, a.analyzed_at "
+                f"FROM files f "
+                f"LEFT JOIN analyses a ON a.file_id=f.id "
+                f"LEFT JOIN file_tematica_override o ON o.file_id=f.id "
+                f"WHERE {' AND '.join(where)} ORDER BY {orden}"
+            )
+            with self._cat() as cat:
+                rows_all = cat.con.execute(sql_all, args).fetchall()
+                total = len(rows_all)
+                if total == 0:
+                    return {"items": [], "total": 0}
+                grupos: dict[str, list] = {}
+                orden_claves: list[str] = []
+                for r in rows_all:
+                    clave = (r["tematica"] or "").strip()
+                    if clave not in grupos:
+                        grupos[clave] = []
+                        orden_claves.append(clave)
+                    grupos[clave].append(r)
+                all_ids = [int(r["id"]) for r in rows_all]
+                emb_dino = cat.embedding_lote(all_ids, "dino")
+                emb_clip = cat.embedding_lote(all_ids, "clip")
+                filas_ordenadas = []
+                for clave in orden_claves:
+                    gr = grupos[clave]
+                    if len(gr) > 2:
+                        by_id = {int(r["id"]): r for r in gr}
+                        g_ids = [int(r["id"]) for r in gr]
+                        embs = {fid: emb_dino[fid] for fid in g_ids if fid in emb_dino}
+                        if len(embs) < 2:
+                            embs = {fid: emb_clip[fid] for fid in g_ids if fid in emb_clip}
+                        g_ord = order_by_similarity(g_ids, embs)
+                        filas_ordenadas.extend(by_id[fid] for fid in g_ord)
+                    else:
+                        filas_ordenadas.extend(gr)
+                pagina = filas_ordenadas[offset:offset + limite]
+                items = [self._item(cat, r) for r in pagina]
+                self._anotar_lote(cat, items)
+            return {"items": items, "total": total}
+
+        sql = (f"SELECT f.*, a.category, {_TEMATICA_EXPR} AS tematica, "
+               f"a.decision, a.reasons, a.top3, a.auto_tags, "
                f"a.quality, a.n_faces, a.analyzed_at FROM files f "
                f"LEFT JOIN analyses a ON a.file_id=f.id "
+               f"LEFT JOIN file_tematica_override o ON o.file_id=f.id "
                f"WHERE {' AND '.join(where)} ORDER BY {orden} LIMIT ? OFFSET ?")
-        count_sql = (f"SELECT COUNT(*) n FROM files f WHERE {' AND '.join(where)}")
         with self._cat() as cat:
             total = int(cat.con.execute(count_sql, args).fetchone()["n"])
             rows = cat.con.execute(sql, args + [limite, offset]).fetchall()
@@ -734,18 +818,21 @@ class Api:
         return {"items": items, "total": total}
 
     def _item(self, cat: Catalog, r) -> dict:
+        claves = r.keys()
+        cat_ef = r["tematica"] if "tematica" in claves else (r["category"] if "category" in claves else None)
         return {
             "id": int(r["id"]), "nombre": Path(r["path"]).name, "ruta": r["path"],
             "mtime": r["mtime"], "trash_at": r["trash_at"], "added_at": r["added_at"],
             "video": bool(r["is_video"]), "favorito": bool(r["favorite"]),
             "ancho": r["width"], "alto": r["height"],
-            "categoria": r["category"] if "category" in r.keys() else None,
-            "decision": r["decision"] if "decision" in r.keys() else None,
-            "reasons": _json_lista(r["reasons"]) if "reasons" in r.keys() else [],
-            "top3": _json_lista(r["top3"]) if "top3" in r.keys() else [],
-            "auto_tags": _json_lista(r["auto_tags"]) if "auto_tags" in r.keys() else [],
-            "n_caras": int(r["n_faces"] or 0) if "n_faces" in r.keys() else 0,
-            "etiquetas": [], "personas": [], "albums": [], "temas": [], "dup": None,
+            "categoria": cat_ef,
+            "tematica": cat_ef,
+            "decision": r["decision"] if "decision" in claves else None,
+            "reasons": _json_lista(r["reasons"]) if "reasons" in claves else [],
+            "top3": _json_lista(r["top3"]) if "top3" in claves else [],
+            "auto_tags": _json_lista(r["auto_tags"]) if "auto_tags" in claves else [],
+            "n_caras": int(r["n_faces"] or 0) if "n_faces" in claves else 0,
+            "etiquetas": [], "personas": [], "albums": [], "dup": None,
         }
 
     def _anotar_lote(self, cat: Catalog, items: list) -> None:
@@ -780,12 +867,6 @@ class Api:
             it = por_id.get(fila["file_id"])
             if it is not None:
                 it["albums"].append({"id": fila["album_id"], "nombre": fila["name"]})
-        for fila in cat.con.execute(
-                f"SELECT tf.file_id, tf.tema_id, t.name FROM tema_files tf "
-                f"JOIN temas t ON t.id=tf.tema_id WHERE tf.file_id IN ({ph})", ids):
-            it = por_id.get(fila["file_id"])
-            if it is not None:
-                it["temas"].append({"id": fila["tema_id"], "nombre": fila["name"]})
         dups = self._dups_estado()
         if dups:
             mapa = {m["file_id"]: g for g in dups["grupos"] for m in g["miembros"] if m.get("file_id")}
@@ -800,9 +881,13 @@ class Api:
         out = {"categorias": [], "etiquetas": [], "personas": []}
         with self._cat() as cat:
             for r in cat.con.execute(
-                    "SELECT a.category c, COUNT(*) n FROM analyses a JOIN files f ON f.id=a.file_id "
-                    "WHERE f.in_trash=0 AND a.category IS NOT NULL "
-                    "GROUP BY a.category ORDER BY n DESC, c COLLATE NOCASE LIMIT 12"):
+                    f"SELECT {_TEMATICA_EXPR} AS c, COUNT(*) n "
+                    "FROM files f "
+                    "LEFT JOIN analyses a ON a.file_id=f.id "
+                    "LEFT JOIN file_tematica_override o ON o.file_id=f.id "
+                    f"WHERE f.in_trash=0 AND ({_TEMATICA_EXPR}) IS NOT NULL "
+                    f"AND TRIM({_TEMATICA_EXPR}) != '' "
+                    "GROUP BY c ORDER BY n DESC, c COLLATE NOCASE LIMIT 12"):
                 out["categorias"].append({"nombre": r["c"], "n": int(r["n"])})
             for r in cat.con.execute(
                     "SELECT t.id, t.name, t.kind, COUNT(f.id) n FROM tags t "
@@ -820,9 +905,12 @@ class Api:
         with self._cat() as cat:
             def _q():
                 return cat.con.execute(
-                    "SELECT f.*, a.category, a.decision, a.reasons, a.top3, a.auto_tags, "
+                    f"SELECT f.*, a.category, {_TEMATICA_EXPR} AS tematica, "
+                    "a.decision, a.reasons, a.top3, a.auto_tags, "
                     "a.quality, a.n_faces, a.analyzed_at FROM files f "
-                    "LEFT JOIN analyses a ON a.file_id=f.id WHERE f.id=?", (fid,)).fetchone()
+                    "LEFT JOIN analyses a ON a.file_id=f.id "
+                    "LEFT JOIN file_tematica_override o ON o.file_id=f.id "
+                    "WHERE f.id=?", (fid,)).fetchone()
             r = _q()
             if r is None:
                 return {"ok": False, "mensaje": "Ese archivo ya no está en el catálogo."}
@@ -901,1110 +989,6 @@ class Api:
                 "similar": similar, "tamano_bytes": tamano, "quality": quality,
                 "video_src": video_src, "reproducible": reproducible,
                 "rostros_estado": rostros_estado}
-
-    # --- reproductor de vídeo y miniaturas (servidor loopback) -----------------
-    def _servidor_media(self):
-        """Servidor local (127.0.0.1) de medios/miniaturas; se arranca al usarse."""
-        with self._media_lock:
-            if self._media is None:
-                # se pasa la RUTA (no una conexión): el servidor abre la suya
-                # por petición (sqlite3 no comparte conexiones entre hilos)
-                self._media = MediaServer(self.ruta_catalogo,
-                                          cache_dir=self._vcache.dir,
-                                          thumbs_dir=self._dir_thumbs())
-                self._media.start()
-            return self._media
-
-    def _url_media(self, fid: int, cache: bool = False):
-        """URL loopback del archivo (o de su transcodificación); arranca el servidor."""
-        url_base = self._servidor_media().url_base
-        if not url_base:
-            return None
-        return url_base + (f"{int(fid)}/c" if cache else str(int(fid)))
-
-    def thumbs_base(self) -> str:
-        """Prefijo de miniaturas (Fase 3.2): la UI añade `<id>?tam=N`.
-
-        Devuelve "" si el servidor no puede arrancar: la galería cae al
-        flujo por lotes de api("miniaturas", ...).
-        """
-        try:
-            return self._servidor_media().url_thumbs or ""
-        except Exception:
-            return ""
-
-    def video_src(self, file_id: int, forzar_cache: bool = False) -> dict:
-        """URL del archivo para el <video> del visor (servidor loopback 127.0.0.1).
-
-        Orden de decisión (la extensión NO garantiza nada; manda el códec
-        real de ffprobe y, cuando hay duda, el propio navegador):
-        1. códec nativo seguro (h264/vp9/…) en contenedor web → original;
-        2. transcodificación vigente en el caché → /c (camino conocido);
-        3. intento nativo (modo «probar_nativo»): contenedor web + audio
-           apto + códec con decodificador posible según la máquina (p. ej.
-           HEVC) o sin veredicto de sonda → se sirve el ORIGINAL; el
-           navegador vota con sus eventos y, si falla decodificando (error
-           3/4), el visor llama a video_preparar y re-pide aquí con
-           forzar_cache (transcodificado). Funciona SIN ffmpeg: si el
-           navegador falla y no hay conversión posible, el error es honesto;
-        4. resto (códec seguro-imposible, contenedor no web) → señal de
-           transcodificar (video_preparar) o error visible sin ffmpeg.
-
-        `forzar_cache` se salta el veredicto de ffprobe Y el intento
-        nativo: lo usa el visor cuando el navegador YA falló decodificando
-        el original (p. ej. h264 de 10 bits que ffprobe cree nativo pero
-        WebView2 no decodifica) — entonces solo interesa la versión
-        transcodificada, no el original otra vez (ni bucles).
-        """
-        fid = int(file_id)
-        with self._cat() as cat:
-            row = cat.get_file(fid)
-        if row is None or not row["is_video"] or row["in_trash"]:
-            return {"ok": False, "mensaje": "Ese archivo ya no está en el catálogo."}
-        ruta = Path(row["path"])
-        if not ruta.is_file():
-            return {"ok": False, "mensaje": "El archivo ya no existe en disco."}
-        st = ruta.stat()
-        info = None if forzar_cache else self._vcache.sondar(ruta)
-        ext = ruta.suffix.lower()
-        if info and self._vcache.es_nativo_web(info) and ext in video_cache.CONTENEDOR_WEB:
-            src = self._url_media(fid)
-            if src:
-                return {"ok": True, "src": src, "modo": "nativo", "reproducible": True}
-            return {"ok": False, "mensaje": "No se pudo iniciar el servidor de medios."}
-        if self._vcache.existente(fid, st.st_mtime, st.st_size, ruta=ruta):
-            src = self._url_media(fid, cache=True)
-            if src:
-                return {"ok": True, "src": src, "modo": "transcodificado",
-                        "reproducible": True}
-            return {"ok": False, "mensaje": "No se pudo iniciar el servidor de medios."}
-        if not forzar_cache and self._vcache.intentable_nativo(info, ext):
-            # HEVC (u otro códec con decodificador posible según la máquina)
-            # en contenedor web: se intenta el ORIGINAL primero. En este
-            # equipo WebView2 lo decodifica nativamente y la conversión
-            # completa (~12 s hasta el primer fotograma) era innecesaria;
-            # en otra máquina puede fallar y el respaldo transcodifica.
-            src = self._url_media(fid)
-            if src:
-                return {"ok": True, "src": src, "modo": "probar_nativo",
-                        "reproducible": True}
-            return {"ok": False, "mensaje": "No se pudo iniciar el servidor de medios."}
-        if not self._vcache.ffmpeg:
-            return {"ok": False, "reproducible": False,
-                    "mensaje": ("El navegador no decodifica este vídeo y no se "
-                                "encontró ffmpeg para convertirlo. Ábrelo con "
-                                "«Abrir archivo» o instala ffmpeg.")}
-        return {"ok": False, "transcodificar": True, "reproducible": False,
-                "mensaje": ("Este vídeo usa un códec que el navegador no "
-                            "decodifica; se convertirá a MP4 automáticamente.")}
-
-    def video_preparar(self, file_id: int) -> dict:
-        """Arranca (o consulta) la transcodificación a H.264/AAC del vídeo.
-
-        Deduplicada: un solo proceso ffmpeg por (archivo, versión); las
-        llamadas repetidas solo leen el estado (video_estado_transcod).
-        """
-        fid = int(file_id)
-        with self._cat() as cat:
-            row = cat.get_file(fid)
-        if row is None or not row["is_video"] or row["in_trash"]:
-            return {"ok": False, "mensaje": "Ese archivo ya no está en el catálogo."}
-        ruta = Path(row["path"])
-        if not ruta.is_file():
-            return {"ok": False, "mensaje": "El archivo ya no existe en disco."}
-        st = ruta.stat()
-        return {"ok": True, **self._vcache.iniciar(fid, ruta, st.st_mtime, st.st_size)}
-
-    def video_estado_transcod(self, file_id: int) -> dict:
-        """Progreso de la transcodificación para el visor (polling del <video>)."""
-        return {"ok": True, **self._vcache.estado(int(file_id))}
-
-    def video_hls_preparar(self, file_id: int) -> dict:
-        """Arranca (o reutiliza) el flujo HLS progresivo del vídeo (Fase 4.3).
-
-        ffmpeg segmenta y publica index.m3u8 conforme codifica: el visor
-        puede empezar a reproducir con el primer segmento (~1-3 s) en vez
-        de esperar la transcodificación completa. Un proceso por
-        (archivo, versión); las llamadas repetidas solo leen el estado.
-        """
-        fid = int(file_id)
-        with self._cat() as cat:
-            row = cat.get_file(fid)
-        if row is None or not row["is_video"] or row["in_trash"]:
-            return {"ok": False, "mensaje": "Ese archivo ya no está en el catálogo."}
-        ruta = Path(row["path"])
-        if not ruta.is_file():
-            return {"ok": False, "mensaje": "El archivo ya no existe en disco."}
-        st = ruta.stat()
-        return {"ok": True, **self._vcache.iniciar_hls(fid, ruta, st.st_mtime, st.st_size)}
-
-    def video_hls_estado(self, file_id: int) -> dict:
-        """Estado del flujo HLS (trabajando/streaming/listo) para el visor."""
-        return {"ok": True, **self._vcache.estado_hls(int(file_id))}
-
-    def video_hls_url(self, file_id: int) -> dict:
-        """URL del playlist HLS para el visor (arranca el servidor si hace falta)."""
-        fid = int(file_id)
-        url_base = self._servidor_media().url_base
-        if not url_base:
-            return {"ok": False, "mensaje": "No se pudo iniciar el servidor de medios."}
-        return {"ok": True, "src": f"{url_base}{fid}/hls/index.m3u8"}
-
-    def video_cancelar(self, file_id: int) -> dict:
-        """Cancela el trabajo de vídeo en curso (MP4 o HLS) de `fid` (Fase 4.4).
-
-        Lo usa el visor al cerrar o navegar a otro vídeo: se marca el
-        trabajo y se mata el proceso ffmpeg; el directorio/parcial se limpia.
-        """
-        fid = int(file_id)
-        return {"ok": True, "cancelado": self._vcache.cancelar(fid)}
-
-    def video_tamano_cache(self) -> dict:
-        """Bytes del caché de vídeos (transcodificados + HLS) para Ajustes."""
-        return {"ok": True, "bytes": self._vcache.tamaño_total()}
-
-    def video_limpiar_cache(self) -> dict:
-        """Borra el caché de vídeos (MP4 transcodificados + HLS); los originales no se tocan."""
-        liberados, borrados = self._vcache.limpiar()
-        return {"ok": True, "liberado_bytes": liberados, "borrados": borrados}
-
-    def cerrar(self) -> dict:
-        """Solicita cancelar tareas y apaga servidor y pool de miniaturas.
-
-        La cancelación es cooperativa; no espera inferencia en el hilo de ventana.
-        """
-        with self._lock:
-            if self._tarea["activa"]:
-                self._tarea["cancelar"] = True
-        with self._media_lock:
-            if self._media is not None:
-                self._media.stop()
-                self._media = None
-        with self._thumbs_ex_lock:
-            ex, self._thumbs_ex = self._thumbs_ex, None
-        if ex is not None:
-            # cancel_futures: los lotes de miniaturas en cola no retienen el
-            # cierre; wait=False para no bloquear el evento de ventana.
-            ex.shutdown(wait=False, cancel_futures=True)
-        return {"ok": True}
-
-    # --- chrome de ventana (barra de título integrada, mockup 5) -----------------
-    def _hwnd(self) -> int:
-        """Handle nativo de la ventana (0 si aún no hay ventana inyectada)."""
-        win = getattr(self, "_window", None)
-        if win is None:
-            return 0
-        try:
-            handle = getattr(getattr(win, "native", None), "Handle", None)
-            if handle is None:
-                return 0
-            # Python.NET expone System.IntPtr, no convertible con int(ptr).
-            return handle.ToInt64() if hasattr(handle, "ToInt64") else int(handle)
-        except Exception:
-            _log.exception("No se pudo consultar el identificador de ventana")
-            return 0
-
-    def ventana_redimensionar(self, borde, ancho, alto) -> dict:
-        """Mantiene fijo el lado opuesto y respeta el mínimo de la ventana."""
-        from webview.window import FixPoint
-        win = self._window
-        hwnd = self._hwnd()
-        if win is None or not hwnd or borde not in ("n", "s", "e", "w", "nw", "ne", "sw", "se"):
-            return {"ok": False, "mensaje": "Ventana o borde no disponible."}
-        if chrome.maximizada(hwnd):
-            return {"ok": True}
-        fijo = FixPoint.EAST if "w" in borde else FixPoint.WEST
-        fijo |= FixPoint.SOUTH if "n" in borde else FixPoint.NORTH
-        mw, mh = win.min_size
-        win.resize(max(mw, int(ancho)), max(mh, int(alto)), fijo)
-        return {"ok": True}
-
-    def ventana_minimizar(self) -> dict:
-        win = getattr(self, "_window", None)
-        if win is None:
-            return {"ok": False, "mensaje": "Sin ventana."}
-        try:
-            win.minimize()
-            return {"ok": True}
-        except Exception as exc:
-            return {"ok": False, "mensaje": f"No se pudo minimizar: {exc}"}
-
-    def ventana_alternar_maximizar(self) -> dict:
-        """Maximiza/restaura: doble clic en la barra de título o botón □."""
-        win = getattr(self, "_window", None)
-        if win is None:
-            return {"ok": False, "mensaje": "Sin ventana."}
-        try:
-            # WinForms: Form.WindowState 2 = Maximized (win.state es un dict de
-            # estado JS, no el estado de la ventana).
-            form = getattr(win, "native", None)
-            maximizado = form is not None and int(getattr(form, "WindowState", 0)) == 2
-            if maximizado:
-                win.restore()
-            else:
-                win.maximize()
-            return {"ok": True}
-        except Exception as exc:
-            return {"ok": False, "mensaje": f"No se pudo maximizar: {exc}"}
-
-    def ventana_cerrar(self) -> dict:
-        """Cierra la ventana con su pipeline normal (eventos.closed -> cerrar()).
-        PostMessage desde el hilo de la UI evita llamar a la API COM fuera de hilo."""
-        hwnd = self._hwnd()
-        if not hwnd:
-            return {"ok": False, "mensaje": "Sin ventana nativa."}
-        # Dar tiempo al puente para responder antes de liberar WebView2.
-        def cerrar_despues():
-            if self._hwnd() == hwnd and not chrome.enviar_wm_close(hwnd):
-                _log.error("Windows rechazó WM_CLOSE")
-        threading.Timer(0.12, cerrar_despues).start()
-        return {"ok": True}
-
-    def _matriz_clip(self, cat: Catalog):
-        """Matriz CLIP (ids × dim, float16) del catálogo activo, cacheada.
-
-        La clave incluye conteos de la BD (archivos vivos + embeddings), así
-        que se invalida sola al indexar, papelar o restaurar; `indexar` además
-        limpia la caché explícitamente. Sin caché, abrir el detalle de un
-        archivo releía TODOS los embeddings del catálogo con numpy en Python
-        puro (lento a partir de miles de fotos).
-        """
-        n_act = cat.con.execute("SELECT COUNT(*) n FROM files WHERE in_trash=0").fetchone()["n"]
-        st = cat.con.execute(
-            "SELECT COUNT(*) n, COALESCE(MAX(file_id),0) mx FROM embeddings WHERE kind='clip'"
-        ).fetchone()
-        clave = (self._gen_emb, n_act, st["n"], st["mx"])
-        caché = self._sim_cache
-        if caché is not None and caché[0] == clave:
-            return caché[1], caché[2]
-        filas = cat.con.execute(
-            "SELECT e.file_id, e.blob FROM embeddings e JOIN files f ON f.id=e.file_id "
-            "WHERE e.kind='clip' AND f.in_trash=0").fetchall()
-        pares = [(int(f_["file_id"]), np.frombuffer(f_["blob"], dtype=np.float32))
-                 for f_ in filas]
-        if pares:
-            dim = pares[0][1].shape[0]
-            pares = [(i, m) for i, m in pares if m.shape == (dim,)]
-            ids = np.array([i for i, _ in pares], dtype=np.int64)
-            mat = np.vstack([m for _, m in pares]).astype(np.float16) if pares \
-                else np.zeros((0, dim), np.float16)
-        else:
-            ids = np.zeros(0, np.int64)
-            mat = np.zeros((0, 0), np.float16)
-        self._sim_cache = (clave, ids, mat)
-        return ids, mat
-
-    def _similares(self, cat: Catalog, fid: int, k: int = 6) -> list:
-        emb = cat.get_embedding(fid, "clip")
-        if emb is None:
-            return []
-        ids, mat = self._matriz_clip(cat)
-        if len(ids) == 0 or mat.shape[1] != emb.shape[0]:
-            return []
-        m = ids != fid
-        ids2, mat2 = ids[m], mat[m]
-        if len(ids2) == 0:
-            return []
-        puntuados = mat2 @ emb.astype(np.float16)
-        k = min(k, len(puntuados))
-        top = np.argpartition(puntuados, -k)[-k:]
-        top = top[np.argsort(puntuados[top])[::-1]]
-        out = []
-        for j in top:
-            row = cat.get_file(int(ids2[j]))
-            if row is not None:
-                out.append({"id": int(ids2[j]), "nombre": Path(row["path"]).name})
-        return out
-
-    def miniaturas(self, ids, tam=320) -> dict:
-        out: dict = {}
-        ids = [int(i) for i in (ids or [])][:200]
-        if not ids:
-            return out
-        ph = ",".join("?" * len(ids))
-        with self._cat() as cat:
-            filas = {int(r["id"]): r for r in cat.con.execute(
-                f"SELECT * FROM files WHERE id IN ({ph})", ids)}
-
-        def _una(i):
-            r = filas.get(i)
-            if r is None:
-                return str(i), None
-            return str(i), thumbs.data_uri(r["path"], i, r["mtime"], int(tam),
-                                           self._dir_thumbs(), es_video=bool(r["is_video"]))
-
-        # generación paralela: PIL/cv2 sueltan el GIL decodificando; con 200
-        # ids por lote y fotos de cámara (~100 ms cada una) se nota mucho.
-        # Executor acotado a nivel de instancia (se cierra en cerrar()): antes
-        # se creaba y destruía uno por lote, pagando el arranque de hilos en
-        # cada scroll.
-        if len(ids) > 2:
-            pares = list(self._executor_thumbs().map(_una, ids))
-        else:
-            pares = [_una(i) for i in ids]
-        return dict(pares)
-
-    def _executor_thumbs(self):
-        """Executor de miniaturas (creado perezosamente; cerrarlo en cerrar())."""
-        from concurrent.futures import ThreadPoolExecutor
-        with self._thumbs_ex_lock:
-            if self._thumbs_ex is None:
-                self._thumbs_ex = ThreadPoolExecutor(max_workers=8,
-                                                     thread_name_prefix="thumbs")
-            return self._thumbs_ex
-
-    # --- acciones sobre archivos ----------------------------------------------------
-    def favorito(self, ids, valor) -> dict:
-        n = 0
-        with self._cat() as cat:
-            for fid in ids:
-                cat.set_favorite(int(fid), bool(valor))
-                n += 1
-        return {"ok": True, "n": n}
-
-    def papelera(self, ids) -> dict:
-        n = 0
-        with self._cat() as cat:
-            for fid in ids:
-                cat.trash_file(int(fid))
-                n += 1
-        self._dups = None  # los grupos de duplicados pueden quedar obsoletos
-        return {"ok": True, "n": n, "mensaje": f"{n} archivo(s) en la papelera (recuperables 30 días)."}
-
-    def restaurar(self, ids) -> dict:
-        n = 0
-        with self._cat() as cat:
-            for fid in ids:
-                cat.restore_file(int(fid))
-                n += 1
-        self._dups = None
-        return {"ok": True, "n": n}
-
-    def vaciar_papelera(self) -> dict:
-        with self._cat() as cat:
-            ids = cat.purge_trashed()
-        self._bytes_cache = None
-        self._bytes_extra = {}  # rutas purgadas o re-indexadas después
-        self._dups = None
-        self._sim_cache = None
-        # purge_trashed retira también las excepciones dup_keeps de los ids
-        # purgados: las cachés en memoria quedarían obsoletas y sus hashes
-        # seguirían excluyendo archivos idénticos re-indexados después.
-        self._keeps = None
-        self._keeps_hashes = None
-        return {"ok": True, "n": len(ids),
-                "mensaje": f"{len(ids)} archivo(s) retirados del catálogo. Los originales en disco no se tocaron."}
-
-    def papelera_borrar(self, ids=None) -> dict:
-        """Borrado PERMANENTE del disco (autorización explícita del usuario,
-        dic 2026; DEC-5 queda sustituido solo para este flujo). Borra el
-        original y retira la fila del catálogo. Alcance: los ids dados o, si
-        ids es None, TODOS los que sigan en la papelera. Solo actúa sobre
-        archivos con in_trash = 1 (se revalida dentro de la transacción de
-        escritura): los que no lo estén se reportan sin tocarse. Si el
-        original no se puede borrar (bloqueo, permisos), la fila NO se retira:
-        el archivo permanece en la papelera y el fallo se reporta (parcial).
-        Un original ya desaparecido del disco cuenta como borrado.
-        Irreversible: la confirmación la exige la capa GUI."""
-        ids = None if ids is None else [int(i) for i in ids]
-        borrados: list[int] = []
-        fallidos: list[dict] = []
-        with self._cat() as cat:
-            if ids is None:
-                ids = [r["id"] for r in cat.list_trash()]
-            for fid in ids:
-                fila = cat.con.execute(
-                    "SELECT id, path, in_trash FROM files WHERE id = ?", (fid,)).fetchone()
-                if fila is None:
-                    fallidos.append({"id": fid, "ruta": "", "motivo": "no_existe"})
-                    continue
-                if not fila["in_trash"]:
-                    fallidos.append({"id": fid, "ruta": fila["path"],
-                                     "motivo": "no_en_papelera"})
-                    continue
-                try:
-                    os.remove(fila["path"])
-                except FileNotFoundError:
-                    pass  # ya desaparecido del disco: el borrado se cumple
-                except OSError as e:
-                    fallidos.append({"id": fid, "ruta": fila["path"], "motivo": str(e)})
-                    continue
-                cat.purge_file(fid)
-                borrados.append(fid)
-        if borrados:
-            self._bytes_cache = None
-            self._bytes_extra = {}   # rutas purgadas o re-indexadas después
-            self._dups = None
-            self._sim_cache = None
-            self._keeps = None
-            self._keeps_hashes = None
-        if fallidos:
-            msg = (f"{len(borrados)} archivo(s) borrado(s) permanentemente del disco; "
-                   f"{len(fallidos)} con fallo (se conservan en la papelera).")
-        else:
-            msg = f"{len(borrados)} archivo(s) borrado(s) permanentemente del disco."
-        return {"ok": True, "borrados": borrados, "fallidos": fallidos, "mensaje": msg}
-
-    def deshacer(self) -> dict:
-        with self._cat() as cat:
-            # Se valida el tipo ANTES de consumir: un tipo no reconocido no debe
-            # borrar la corrección (antes undo_last() la eliminaba primero).
-            row = cat.con.execute("SELECT kind FROM corrections ORDER BY id DESC LIMIT 1").fetchone()
-            if row is None:
-                return {"ok": False, "mensaje": "No hay correcciones que deshacer."}
-            kind = row["kind"]
-            if kind not in ("face_assign", "face_reject", "tag_batch", "person_merge"):
-                return {"ok": False, "mensaje": f"Corrección no reconocida ({kind})."}
-            corr = cat.undo_last(kind)  # consume exactamente la última validada
-            payload = corr.get("payload") or {}
-            cambios = payload.get("cambios", [])
-            if kind in ("face_assign", "face_reject"):
-                for c in cambios:
-                    cat.set_link_person(c["link_id"], c["prev_person_id"], c["prev_state"])
-                msg = "Corrección facial deshecha."
-            elif kind == "tag_batch":
-                for c in cambios:
-                    if c.get("prev"):
-                        cat.tag_file(c["file_id"], c["tag_id"])
-                    else:
-                        cat.untag_file(c["file_id"], c["tag_id"])
-                msg = f"Cambio de etiquetas «{payload.get('etiqueta', '')}» deshecho."
-            else:  # person_merge: recrear los orígenes (mismo id) antes de devolverles sus enlaces
-                origenes = payload.get("origenes")
-                if not origenes:  # corrección anterior al fusionado por lotes: un solo origen
-                    origenes = [{"id": payload.get("origen_id"), "nombre": payload.get("origen_nombre")}]
-                for o in origenes:
-                    if o.get("id") is None:
-                        continue
-                    cat.con.execute("INSERT OR IGNORE INTO persons(id, name, created_at) VALUES(?,?,?)",
-                                    (o["id"], o.get("nombre"), time.time()))
-                cat.con.execute("UPDATE persons SET name=? WHERE id=?",
-                                (payload.get("destino_nombre_anterior"), payload.get("destino_id")))
-                for c in cambios:
-                    cat.set_link_person(c["link_id"], c["prev_person_id"], c["prev_state"])
-                cat.con.commit()
-                msg = "Fusión de personas deshecha."
-        return {"ok": True, "mensaje": msg}
-
-    # --- etiquetas (ETQ) ---------------------------------------------------------------
-    def etiquetas_lista(self) -> list:
-        with self._cat() as cat:
-            return [{"id": int(r["id"]), "nombre": r["name"], "tipo": r["kind"], "n": int(r["n"])}
-                    for r in cat.con.execute(
-                        "SELECT t.id, t.name, t.kind, COUNT(f.id) n FROM tags t "
-                        "LEFT JOIN file_tags ft ON ft.tag_id=t.id "
-                        "LEFT JOIN files f ON f.id=ft.file_id AND f.in_trash=0 "
-                        "GROUP BY t.id ORDER BY n DESC, t.name COLLATE NOCASE")]
-
-    def etiqueta_crear(self, nombre) -> dict:
-        nombre = str(nombre or "").strip()
-        if not nombre:
-            return {"ok": False, "mensaje": "El nombre de la etiqueta está vacío."}
-        with self._cat() as cat:
-            tid = cat.get_or_create_tag(nombre, kind="manual")
-        return {"ok": True, "id": tid, "nombre": nombre}
-
-    def etiquetar(self, ids, etiqueta, quitar=False) -> dict:
-        nombre = str(etiqueta or "").strip()
-        ids = [int(i) for i in (ids or [])]
-        if not nombre:
-            return {"ok": False, "mensaje": "Indica una etiqueta."}
-        if not ids:
-            return {"ok": False, "mensaje": "No hay archivos seleccionados."}
-        with self._cat() as cat:
-            tag_id = cat.get_or_create_tag(nombre, kind="manual")
-            cambios = []
-            for fid in ids:
-                prev = cat.con.execute("SELECT 1 FROM file_tags WHERE file_id=? AND tag_id=?",
-                                       (fid, tag_id)).fetchone() is not None
-                if quitar and prev:
-                    cat.untag_file(fid, tag_id)
-                    cambios.append({"file_id": fid, "tag_id": tag_id, "prev": True})
-                elif not quitar and not prev:
-                    cat.tag_file(fid, tag_id)
-                    cambios.append({"file_id": fid, "tag_id": tag_id, "prev": False})
-            if cambios:
-                cat.record_correction("tag_batch",
-                                      payload={"cambios": cambios, "etiqueta": nombre,
-                                               "quitar": bool(quitar)})
-        return {"ok": True, "n": len(cambios), "tag": nombre,
-                "mensaje": (f"Etiqueta «{nombre}» quitada de {len(cambios)} archivo(s)."
-                            if quitar else f"Etiqueta «{nombre}» añadida a {len(cambios)} archivo(s).")}
-
-    # --- álbumes (ALB) -------------------------------------------------------------------
-    def albums_lista(self) -> list:
-        with self._cat() as cat:
-            filas = cat.con.execute(
-                "SELECT a.id, a.name, a.cover_file_id, COUNT(DISTINCT f.id) n, "
-                "(SELECT af2.file_id FROM album_files af2 JOIN files f2 ON f2.id=af2.file_id "
-                " WHERE af2.album_id=a.id AND f2.in_trash=0 ORDER BY af2.file_id LIMIT 1) AS primera "
-                "FROM albums a LEFT JOIN album_files af ON af.album_id=a.id "
-                "LEFT JOIN files f ON f.id=af.file_id AND f.in_trash=0 "
-                "GROUP BY a.id ORDER BY a.name COLLATE NOCASE").fetchall()
-        return [{"id": int(r["id"]), "nombre": r["name"], "n": int(r["n"]),
-                 "portada_id": r["cover_file_id"] or r["primera"]} for r in filas]
-
-    def album_crear(self, nombre) -> dict:
-        nombre = str(nombre or "").strip()
-        if not nombre:
-            return {"ok": False, "mensaje": "El nombre del álbum está vacío."}
-        try:
-            with self._cat() as cat:
-                aid = cat.create_album(nombre)
-        except sqlite3.IntegrityError:
-            return {"ok": False, "mensaje": f"Ya existe un álbum llamado «{nombre}»."}
-        return {"ok": True, "id": aid, "nombre": nombre}
-
-    def album_renombrar(self, album_id, nombre) -> dict:
-        nombre = str(nombre or "").strip()
-        if not nombre:
-            return {"ok": False, "mensaje": "El nombre del álbum está vacío."}
-        with self._cat() as cat:
-            try:
-                cat.rename_album(int(album_id), nombre)
-            except sqlite3.IntegrityError:
-                return {"ok": False, "mensaje": f"Ya existe un álbum llamado «{nombre}»."}
-        return {"ok": True}
-
-    def album_borrar(self, album_id) -> dict:
-        with self._cat() as cat:
-            cat.delete_album(int(album_id))
-        return {"ok": True, "mensaje": "Álbum disuelto; las fotos no se tocaron."}
-
-    def album_anadir(self, ids, album_id) -> dict:
-        n = 0
-        with self._cat() as cat:
-            for fid in ids:
-                cat.add_to_album(int(album_id), int(fid))
-                n += 1
-        return {"ok": True, "n": n}
-
-    def album_quitar(self, ids, album_id) -> dict:
-        with self._cat() as cat:
-            for fid in ids:
-                cat.remove_from_album(int(album_id), int(fid))
-        return {"ok": True}
-
-    def album_portada(self, album_id, file_id) -> dict:
-        with self._cat() as cat:
-            cat.set_album_cover(int(album_id), int(file_id))
-        return {"ok": True}
-
-    # --- temas (categoría manual independiente de álbumes y etiquetas) ----------------------
-    def temas_lista(self) -> list:
-        with self._cat() as cat:
-            filas = cat.con.execute(
-                "SELECT t.id, t.name, COUNT(DISTINCT f.id) n, "
-                "(SELECT tf2.file_id FROM tema_files tf2 JOIN files f2 ON f2.id=tf2.file_id "
-                " WHERE tf2.tema_id=t.id AND f2.in_trash=0 ORDER BY tf2.file_id LIMIT 1) AS primera "
-                "FROM temas t LEFT JOIN tema_files tf ON tf.tema_id=t.id "
-                "LEFT JOIN files f ON f.id=tf.file_id AND f.in_trash=0 "
-                "GROUP BY t.id ORDER BY t.name COLLATE NOCASE").fetchall()
-        return [{"id": int(r["id"]), "nombre": r["name"], "n": int(r["n"]),
-                 "portada_id": r["primera"]} for r in filas]
-
-    def tema_crear(self, nombre) -> dict:
-        nombre = str(nombre or "").strip()
-        if not nombre:
-            return {"ok": False, "mensaje": "El nombre del tema está vacío."}
-        try:
-            with self._cat() as cat:
-                tid = cat.create_tema(nombre)
-        except sqlite3.IntegrityError:
-            return {"ok": False, "mensaje": f"Ya existe un tema llamado «{nombre}»."}
-        return {"ok": True, "id": tid, "nombre": nombre}
-
-    def tema_renombrar(self, tema_id, nombre) -> dict:
-        nombre = str(nombre or "").strip()
-        if not nombre:
-            return {"ok": False, "mensaje": "El nombre del tema está vacío."}
-        with self._cat() as cat:
-            try:
-                cat.rename_tema(int(tema_id), nombre)
-            except sqlite3.IntegrityError:
-                return {"ok": False, "mensaje": f"Ya existe un tema llamado «{nombre}»."}
-        return {"ok": True}
-
-    def tema_borrar(self, tema_id) -> dict:
-        with self._cat() as cat:
-            cat.delete_tema(int(tema_id))
-        return {"ok": True, "mensaje": "Tema disuelto; los archivos no se tocaron."}
-
-    def tema_anadir(self, ids, tema_id) -> dict:
-        """Asignación masiva desde la galería: añade los ids al tema (sin
-        duplicar pertenencias) e informa de cuántos eran nuevos de verdad."""
-        ids = [int(i) for i in (ids or [])]
-        if not ids:
-            return {"ok": False, "mensaje": "No hay archivos seleccionados."}
-        try:
-            tid = int(tema_id)
-        except (TypeError, ValueError):
-            return {"ok": False, "mensaje": "Tema no válido."}
-        nuevos = 0
-        with self._cat() as cat:
-            for fid in ids:
-                if not cat.in_tema(tid, fid):
-                    nuevos += 1
-                cat.add_to_tema(tid, fid)
-        return {"ok": True, "n": len(ids), "nuevos": nuevos}
-
-    def tema_quitar(self, ids, tema_id) -> dict:
-        with self._cat() as cat:
-            tid = int(tema_id)
-            n = 0
-            for fid in ids:
-                if cat.in_tema(tid, int(fid)):
-                    n += 1
-                cat.remove_from_tema(tid, int(fid))
-        return {"ok": True, "n": n}
-
-    # --- personas / rostros (FAC) ----------------------------------------------------------
-    def personas_lista(self) -> list:
-        with self._cat() as cat:
-            filas = cat.con.execute(
-                "SELECT p.id, p.name, COUNT(fl.id) n, "
-                "(SELECT fl2.file_id FROM face_links fl2 WHERE fl2.person_id=p.id "
-                " AND fl2.state!='rejected' ORDER BY fl2.id LIMIT 1) AS portada "
-                "FROM persons p LEFT JOIN face_links fl ON fl.person_id=p.id "
-                "AND fl.state!='rejected' GROUP BY p.id ORDER BY p.id").fetchall()
-        return [{"id": int(r["id"]), "nombre": r["name"] or f"Persona {r['id']}",
-                 "anonyma": r["name"] is None, "n": int(r["n"]), "portada_id": r["portada"]}
-                for r in filas]
-
-    def persona_crear(self, nombre) -> dict:
-        nombre = str(nombre or "").strip() or None
-        with self._cat() as cat:
-            if nombre:
-                existente = cat.get_person_by_name(nombre)
-                if existente:
-                    return {"ok": True, "id": int(existente["id"]), "nombre": nombre}
-            pid = cat.create_person(nombre)
-        return {"ok": True, "id": pid, "nombre": nombre or f"Persona {pid}"}
-
-    def persona_renombrar(self, person_id, nombre) -> dict:
-        nombre = str(nombre or "").strip()
-        if not nombre:
-            return {"ok": False, "mensaje": "El nombre está vacío."}
-        with self._cat() as cat:
-            cat.rename_person(int(person_id), nombre)
-        return {"ok": True}
-
-    def persona_borrar(self, person_id) -> dict:
-        with self._cat() as cat:
-            cat.delete_person(int(person_id))
-        return {"ok": True, "mensaje": "Persona eliminada; sus rostros quedaron sin asignar."}
-
-    def persona_fusionar(self, origen_id, destino_id) -> dict:
-        """Fusiona la persona origen en la destino: sus rostros pasan a destino
-        y origen desaparece (deshacible con «Deshacer»). Para cuando el
-        reconocimiento fragmentó a la misma persona en varias tarjetas."""
-        try:
-            o, d = int(origen_id), int(destino_id)
-        except (TypeError, ValueError):
-            return {"ok": False, "mensaje": "Persona no válida."}
-        if o == d:
-            return {"ok": False, "mensaje": "Elige dos personas distintas."}
-        with self._cat() as cat:
-            try:
-                r = cat.person_fusionar(o, d)
-            except ValueError as exc:
-                return {"ok": False, "mensaje": str(exc)}
-            except Exception as exc:
-                return {"ok": False, "mensaje": f"No se pudo fusionar: {type(exc).__name__}: {exc}"}
-        if r["n_links"]:
-            return {"ok": True, "n": r["n_links"],
-                    "mensaje": (f"Fusión completada: {r['n_links']} rostro(s) pasaron a la persona "
-                                "destino. Deshacible desde «Deshacer».")}
-        return {"ok": True, "n": 0,
-                "mensaje": "Fusión completada (la persona origen no tenía rostros asignados). Deshacible."}
-
-    def personas_fusionar(self, ids, destino_id=None) -> dict:
-        """Fusiona varias personas seleccionadas en una sola identidad (FAC-8 en
-        lote): los rostros de todas las origen pasan a la destino y el resto de
-        tarjetas desaparece. Una sola transacción y una sola corrección
-        «person_merge» → un único «Deshacer» lo revierte todo. No toca archivos
-        originales."""
-        lista = []
-        for i in (ids or []):
-            try:
-                n = int(i)
-            except (TypeError, ValueError):
-                return {"ok": False, "mensaje": "Persona no válida."}
-            if n not in lista:
-                lista.append(n)
-        if len(lista) < 2:
-            return {"ok": False, "mensaje": "Selecciona al menos dos personas para fusionar."}
-        try:
-            destino = int(destino_id) if destino_id is not None else lista[0]
-        except (TypeError, ValueError):
-            return {"ok": False, "mensaje": "Persona no válida."}
-        if destino not in lista:
-            return {"ok": False, "mensaje": "La persona destino debe estar entre las seleccionadas."}
-        origenes = [i for i in lista if i != destino]
-        with self._cat() as cat:
-            try:
-                r = cat.person_fusionar_lote(destino, origenes)
-            except ValueError as exc:
-                return {"ok": False, "mensaje": str(exc)}
-            except Exception as exc:
-                return {"ok": False, "mensaje": f"No se pudo fusionar: {type(exc).__name__}: {exc}"}
-        if r["n_links"]:
-            return {"ok": True, "n": r["n_links"],
-                    "mensaje": (f"Fusión completada: {r['n_links']} rostro(s) de "
-                                f"{r['n_origenes']} personas pasaron a «{r['nombre_destino']}». "
-                                "Deshacible con un solo «Deshacer».")}
-        return {"ok": True, "n": 0,
-                "mensaje": ("Fusión completada (las personas origen no tenían rostros asignados). "
-                            "Deshacible con un solo «Deshacer».")}
-
-    def personas_rechazar(self, ids) -> dict:
-        """Marca «no son personas» los rostros de las personas seleccionadas: sus
-        enlaces quedan «rejected» (persisten anti-rescan; un único «Deshacer»
-        los revierte). Las tarjetas siguen existiendo y no se toca ningún
-        archivo original."""
-        try:
-            pid_ids = sorted({int(i) for i in (ids or [])})
-        except (TypeError, ValueError):
-            return {"ok": False, "mensaje": "Persona no válida."}
-        if not pid_ids:
-            return {"ok": False, "mensaje": "Selecciona primero personas."}
-        with self._cat() as cat:
-            try:
-                cambios = cat.face_reject_personas(pid_ids)
-            except Exception as exc:
-                return {"ok": False, "mensaje": f"No se pudieron marcar: {type(exc).__name__}: {exc}"}
-        if not cambios:
-            return {"ok": True, "n": 0,
-                    "mensaje": "Esas personas no tenían rostros asignados que marcar."}
-        return {"ok": True, "n": len(cambios),
-                "mensaje": (f"{len(cambios)} rostro(s) marcados como «no son personas». "
-                            "Deshacible con un solo «Deshacer».")}
-
-    def agrupar_rostros(self) -> dict:
-        def fn(reportar, cancelar):
-            from ..core.library_analysis import agrupar_pendientes
-            with self._cat() as cat:
-                return agrupar_pendientes(cat, reportar, cancelar)
-        return self._lanzar("agrupar", fn, "Agrupando rostros…")
-
-    def caras_asociar(self, ids, person_id) -> dict:
-        ids = [int(i) for i in (ids or [])]
-        pid = int(person_id)
-        if not ids:
-            return {"ok": False, "mensaje": "Selecciona primero fotos."}
-
-        def fn(reportar, cancelar):
-            with self._cat() as cat:
-                gal = FaceGallery(cat, engine=self._face_engine)
-                cambios = gal.assign_to_person(
-                    ids, pid, progress=lambda h, t: reportar(h, t, f"{h} de {t} fotos"),
-                    cancel=cancelar)
-            return {"cambios": len(cambios)}
-        return self._lanzar("caras", fn, "Asociando rostros…")
-
-    def caras_crear_y_asociar(self, ids, nombre) -> dict:
-        ids = [int(i) for i in (ids or [])]
-        nombre = str(nombre or "").strip()
-        if not ids or not nombre:
-            return {"ok": False, "mensaje": "Selecciona fotos e indica un nombre."}
-
-        def fn(reportar, cancelar):
-            with self._cat() as cat:
-                persona = cat.get_person_by_name(nombre)
-                pid = int(persona["id"]) if persona else cat.create_person(nombre)
-                gal = FaceGallery(cat, engine=self._face_engine)
-                cambios = gal.assign_to_person(
-                    ids, pid, progress=lambda h, t: reportar(h, t, f"{h} de {t} fotos"),
-                    cancel=cancelar)
-            return {"cambios": len(cambios), "person_id": pid}
-        return self._lanzar("caras", fn, f"Creando «{nombre}» y asociando rostros…")
-
-    def caras_rechazar(self, ids, person_id) -> dict:
-        ids = [int(i) for i in (ids or [])]
-        pid = int(person_id)
-        if not ids:
-            return {"ok": False, "mensaje": "Selecciona primero fotos."}
-
-        def fn(reportar, cancelar):
-            with self._cat() as cat:
-                gal = FaceGallery(cat, engine=self._face_engine)
-                cambios = gal.reject_from_person(
-                    ids, pid, progress=lambda h, t: reportar(h, t, f"{h} de {t} fotos"),
-                    cancel=cancelar)
-            return {"cambios": len(cambios)}
-        return self._lanzar("caras", fn, "Marcando rostros como «no pertenece»…")
-
-    # --- duplicados (GAL-5 / DEC-2) ---------------------------------------------------------
-    def _keeps_set(self) -> set:
-        """{file_id} marcados «conservar» (dup_keeps). Caché invalidada al
-        conservar/reevaluar o al cambiar de catálogo."""
-        if self._keeps is None:
-            try:
-                with self._cat() as cat:
-                    self._keeps = cat.dup_keep_ids()
-            except Exception:
-                self._keeps = set()  # catálogo inaccesible: no se excluye nada
-        return self._keeps
-
-    def _keeps_hashes_set(self) -> set:
-        """{hash} no vacíos de dup_keeps — respaldo de la exclusión por file_id.
-        Un re-indexado que reasigne ids (fila recreada) conserva el hash sha256
-        del contenido; sin este respaldo, la excepción «conservar» se perdería
-        en la práctica. Se invalida junto con _keeps."""
-        if self._keeps_hashes is None:
-            try:
-                with self._cat() as cat:
-                    self._keeps_hashes = cat.dup_keep_hashes()
-            except Exception:
-                self._keeps_hashes = set()  # catálogo inaccesible: no se excluye nada
-        return self._keeps_hashes
-
-    def _excluir_conservados(self, estado):
-        """Censura de los grupos los miembros marcados «conservar»: la decisión
-        persiste y un re-escaneo no debe reabrirlos. La exclusión es por
-        file_id y, como respaldo, por hash no vacío (sobrevive a re-indexados
-        que reasignan ids). Un grupo que se queda con menos de 2 miembros deja
-        de ser un duplicado."""
-        keeps = self._keeps_set()
-        keeps_h = self._keeps_hashes_set()
-        if not keeps and not keeps_h:
-            return estado
-        grupos = []
-        for g in estado["grupos"]:
-            miembros = [dict(m) for m in g["miembros"]
-                        if m.get("file_id") not in keeps
-                        and not (m.get("hash") and str(m["hash"]) in keeps_h)]
-            if len(miembros) >= 2:
-                mejor = max(miembros, key=self._clave_mejor)
-                for m in miembros:
-                    m["mejor"] = m is mejor
-                grupos.append({"grupo": g["grupo"], "miembros": miembros})
-        return {"fuente": estado["fuente"], "grupos": grupos}
-
-    @staticmethod
-    def _clave_mejor(m) -> tuple:
-        """«Mejor copia» (DEC-2/GAL-5): puntuación de calidad y, como desempate,
-        duración + resolución (los vídeos tienen score 0)."""
-        return (float(m.get("score") or 0.0), float(m.get("duracion") or 0.0),
-                int(m.get("ancho") or 0) * int(m.get("alto") or 0))
-
-    def _enriquecer_miembros(self, grupos) -> None:
-        """Añade a los miembros los metadatos de vídeo (video/duración/resolución).
-
-        `grupos`: lista de {"grupo", "miembros"} (la forma que devuelve el
-        manifest). El manifest no trae esos metadatos, pero el catálogo es la
-        fuente de verdad (el pipeline los guardó en `files`). Best-effort: si
-        un archivo desapareció del catálogo, los campos quedan en None/False."""
-        ids = sorted({m["file_id"] for g in grupos for m in g["miembros"]
-                      if m.get("file_id") is not None})
-        if not ids:
-            return
-        info: dict = {}
-        with self._cat() as cat:
-            for i in range(0, len(ids), 900):
-                trozo = ids[i:i + 900]
-                ph = ",".join("?" * len(trozo))
-                for r in cat.con.execute(
-                        f"SELECT id, is_video, width, height, duration "
-                        f"FROM files WHERE id IN ({ph})", trozo):
-                    info[int(r["id"])] = r
-        for g in grupos:
-            for m in g["miembros"]:
-                r = info.get(m.get("file_id"))
-                m["video"] = bool(r["is_video"]) if r else False
-                m["duracion"] = r["duration"] if r else None
-                m["ancho"] = r["width"] if r else None
-                m["alto"] = r["height"] if r else None
-
-    def _dups_estado(self):
-        """Grupos de duplicados: del último manifest si existe, si no del
-        análisis en vivo cacheado. El análisis solicitado por el usuario tiene
-        prelación, incluso si ya no quedan grupos. Las excepciones se mantienen.
-        """
-        if self._dups is not None:
-            return self._excluir_conservados(self._dups)
-        man = self._manifest()
-        if man is not None:
-            grupos: dict = {}
-            for f in man.get("files", []):
-                g = f.get("duplicate_group")
-                if g is None:
-                    continue
-                score = (f.get("quality") or {}).get("score", 0.0)
-                grupos.setdefault(g, []).append({
-                    "file_id": f.get("file_id"), "path": f.get("path"),
-                    "nombre": Path(f.get("path") or "").name,
-                    "score": round(float(score or 0.0), 3),
-                    # hash sha256 del contenido: respaldo de la exclusión
-                    # «conservar» cuando un re-indexado reasigna file_ids
-                    "hash": f.get("hash"),
-                    "mejor": bool(f.get("is_best_of_group"))})
-            if grupos:
-                salida = [{"grupo": g, "miembros": m} for g, m in sorted(grupos.items())]
-                self._enriquecer_miembros(salida)
-                for g in salida:
-                    mejor = max(g["miembros"], key=self._clave_mejor)
-                    for m in g["miembros"]:
-                        m["mejor"] = m is mejor
-                return self._excluir_conservados({"fuente": "manifest", "grupos": salida})
-        return None
-
-    def duplicados(self) -> dict:
-        estado = self._dups_estado()
-        if estado is None:
-            return {"fuente": None, "grupos": [],
-                    "mensaje": "Aún no hay duplicados detectados. Ejecuta un indexado o analiza ahora."}
-        return {"fuente": estado["fuente"], "grupos": estado["grupos"]}
-
-    def duplicados_analizar(self) -> dict:
-        def fn(reportar, cancelar):
-            from ..core.duplicates import catalog_groups
-            from ..engines.work_queue import Cancelada, comprobar
-
-            try:
-                with self._cat() as cat:
-                    keeps = cat.dup_keep_ids()
-                    keeps_h = cat.dup_keep_hashes()
-                    rows = {}
-                    for r in cat.con.execute("""SELECT id, path, hash, is_video, duration, width, height
-                                               FROM files WHERE in_trash=0 ORDER BY id"""):
-                        comprobar(cancelar)
-                        if r["id"] not in keeps and r["hash"] not in keeps_h:
-                            rows[r["path"]] = r
-                    grupos, stats, fingerprints = catalog_groups(cat, rows.values(),
-                                                                cancelar=cancelar, reportar=reportar)
-                    ids = [rows[str(p)]["id"] for g in grupos for p in g]
-                    scores = {}
-                    for i in range(0, len(ids), 900):
-                        comprobar(cancelar)
-                        batch = ids[i:i+900]
-                        for r in cat.con.execute(
-                                f"SELECT file_id, quality FROM analyses WHERE file_id IN ({','.join('?'*len(batch))})", batch):
-                            try:
-                                scores[r["file_id"]] = round(float(json.loads(r["quality"] or "{}").get("score", 0)), 3)
-                            except (ValueError, TypeError, AttributeError):
-                                pass
-                    salida = []
-                    for gi, group in enumerate(grupos):
-                        comprobar(cancelar)
-                        miembros = []
-                        for p in group:
-                            r = rows[str(p)]
-                            huella = fingerprints[str(p)]
-                            miembros.append({"file_id": r["id"], "path": str(p), "nombre": p.name,
-                                             "score": scores.get(r["id"], 0.0),
-                                             "hash": huella.full or r["hash"], "video": bool(r["is_video"]),
-                                             "duracion": r["duration"], "ancho": r["width"], "alto": r["height"]})
-                        mejor = max(miembros, key=self._clave_mejor)
-                        for m in miembros:
-                            m["mejor"] = m is mejor
-                        salida.append({"grupo": gi, "miembros": miembros})
-                    comprobar(cancelar)
-            except Cancelada:
-                return {"cancelado": True, "grupos": 0}
-            self._dups = {"fuente": "catalogo", "grupos": salida}
-            _log.info("duplicados: %s", stats)
-            return {"cancelado": False, "grupos": len(salida), "medicion": stats}
-        return self._lanzar("duplicados", fn, "Analizando duplicados…")
-
-    # --- duplicados: conservar / excepciones persistentes -------------------------
-    @staticmethod
-    def _ids_validos(ids) -> list:
-        out = []
-        for i in ids or []:
-            try:
-                out.append(int(i))
-            except (TypeError, ValueError):
-                continue
-        return out
-
-    def dups_conservar(self, ids) -> dict:
-        """Marca archivos como «conservar» (no duplicado). La decisión persiste
-        en el catálogo (tabla dup_keeps) y se excluye de futuros análisis y
-        re-escaneos hasta reevaluarla desde «Excepciones conservadas»."""
-        ids = self._ids_validos(ids)
-        if not ids:
-            return {"ok": False, "mensaje": "No hay archivos que conservar."}
-        conservados = 0
-        with self._cat() as cat:
-            for fid in ids:
-                fila = cat.get_file(fid)
-                if fila is None:
-                    continue
-                cat.dup_conservar(fid, str(fila["path"]), fila["hash"])
-                conservados += 1
-        self._keeps = None  # la caché de excepciones es obsoleta
-        self._keeps_hashes = None  # ídem: el respaldo por hash
-        self._dups = None  # el análisis en vivo cacheado puede quedar obsoleto:
-                           # se reconstruye del manifest/catálogo al pedirlo.
-                           # Si no hay manifest, duplicados() pedirá reanalizar
-                           # (mejor que servir grupos con la excepción vigente).
-        if not conservados:
-            return {"ok": False, "mensaje": "Esos archivos ya no están en el catálogo."}
-        return {"ok": True, "n": conservados,
-                "mensaje": ("Conservado: no reaparecerá como duplicado en futuros "
-                            "análisis. Puedes reevaluarlo en «Excepciones conservadas»."
-                            if conservados == 1 else
-                            f"{conservados} archivos conservados: no reaparecerán como "
-                            "duplicados. Puedes reevaluarlos en «Excepciones conservadas».")}
-
-    def dups_reevaluar(self, ids) -> dict:
-        """Retira excepciones «conservar»: los archivos vuelven a poder entrar en
-        futuros análisis de duplicados."""
-        ids = self._ids_validos(ids)
-        if not ids:
-            return {"ok": False, "mensaje": "No hay excepciones que reevaluar."}
-        with self._cat() as cat:
-            n = cat.dup_reevaluar(ids)
-        # invalidación coherente: ambas cachés de excepciones y el análisis en
-        # vivo cacheado (los grupos que se filtraron vuelven a ser válidos)
-        self._keeps = None
-        self._keeps_hashes = None
-        self._dups = None
-        return {"ok": True, "n": n,
-                "mensaje": (f"{n} excepción reevaluada: volverá a analizarse." if n == 1
-                            else f"{n} excepciones reevaluadas: volverán a analizarse.")}
-
-    def dups_excepciones(self) -> dict:
-        """Listado de archivos marcados «conservar» (con datos actuales del
-        catálogo; los que ya no existen siguen listados con su ruta guardada)."""
-        with self._cat() as cat:
-            filas = cat.dup_keeps_lista()
-        return {"ok": True, "excepciones": [
-            {"file_id": int(r["file_id"]),
-             "nombre": Path(r["path"]).name or r["path"],
-             "ruta": r["path"],
-             "cuando": time.strftime("%d/%m/%Y %H:%M", time.localtime(r["decided_at"])),
-             "papelera": bool(r["in_trash"])} for r in filas]}
-
-    # --- informe (ORG-4) --------------------------------------------------------------------
-    def informe(self):
-        man = self._manifest()
-        if man is None:
-            return None
-        return build_informe(man).to_dict()
-
-    # --- abrir en el sistema ----------------------------------------------------------------
-    def abrir_archivo(self, ruta) -> dict:
-        try:
-            os.startfile(str(ruta))  # noqa: S606 — Windows
-            return {"ok": True}
-        except Exception as exc:
-            return {"ok": False, "mensaje": f"No se pudo abrir: {exc}"}
-
-    def mostrar_en_carpeta(self, ruta) -> dict:
-        try:
-            subprocess.Popen(["explorer", "/select,", str(ruta)])
-            return {"ok": True}
-        except Exception as exc:
-            return {"ok": False, "mensaje": f"No se pudo abrir: {exc}"}
-
-    def abrir_carpeta(self, ruta) -> dict:
-        try:
-            os.startfile(str(ruta))  # noqa: S606
-            return {"ok": True}
-        except Exception as exc:
-            return {"ok": False, "mensaje": f"No se pudo abrir: {exc}"}
 
 
 def _folder_dialog_type():

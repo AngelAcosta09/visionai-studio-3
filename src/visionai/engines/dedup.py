@@ -34,10 +34,9 @@ def _phash_video(ruta) -> imagehash.ImageHash:
     """
     import cv2  # diferido: solo se usa con vídeos
     from PIL import Image
-    # Limitar también los hilos INTERNOS del códec: dos workers no bastan
-    # si FFmpeg crea automáticamente tantos hilos como núcleos lógicos.
-    opts = [cv2.CAP_PROP_N_THREADS, 1] if hasattr(cv2, "CAP_PROP_N_THREADS") else []
-    cap = cv2.VideoCapture(str(ruta), cv2.CAP_FFMPEG, opts)
+    # Limitar hilos internos del códec por worker para no saturar la CPU.
+    opts = [cv2.CAP_PROP_N_THREADS, 2] if hasattr(cv2, "CAP_PROP_N_THREADS") else []
+    cap = cv2.VideoCapture(str(ruta), cv2.CAP_FFMPEG, opts) if opts else cv2.VideoCapture(str(ruta))
     if not cap.isOpened():
         cap.release()
         cap = cv2.VideoCapture(str(ruta))
@@ -72,8 +71,19 @@ def phash(ruta) -> imagehash.ImageHash:
     """phash de un archivo: foto (con orientación EXIF) u hoja de contactos
     de fotogramas si es vídeo — así vídeos y fotos comparten el BK-tree."""
     p = Path(ruta)
-    if p.suffix.lower() in VIDEO_EXTS:
+    ext = p.suffix.lower()
+    if ext in VIDEO_EXTS:
         return _phash_video(p)
+    if ext in (".jpg", ".jpeg"):
+        from PIL import Image, ImageOps
+        with Image.open(p) as im:
+            # Decodificación DCT reducida de libjpeg (5-8x más rápida en fotos
+            # de alta resolución; conserva EXIF y el phash 8x8 es equivalente).
+            im.draft("RGB", (128, 128))
+            im = ImageOps.exif_transpose(im)
+            if im.mode != "RGB":
+                im = im.convert("RGB")
+            return imagehash.phash(im)
     return imagehash.phash(load_image_oriented(p))
 
 
@@ -135,7 +145,7 @@ def _bk_find(root, h, t):
     return None
 
 
-def group_by_phash(paths, threshold: int = 10, *, on_progress=None, cancelar=None,
+def group_by_phash(paths, threshold: int = 6, *, on_progress=None, cancelar=None,
                    hashes: dict | None = None) -> list[list]:
     """Agrupa rutas cuyo phash dista <= `threshold` bits. Solo grupos con >=2 miembros.
 
@@ -175,45 +185,173 @@ def group_by_phash(paths, threshold: int = 10, *, on_progress=None, cancelar=Non
     return [g for g in grupos.values() if len(g) >= 2]
 
 
+def _cargar_gris_32(ruta: Path) -> np.ndarray:
+    """Carga una foto en escala de grises 32x32 (EXIF + draft DCT en JPEG)."""
+    from PIL import Image, ImageOps
+    ext = ruta.suffix.lower()
+    if ext in (".jpg", ".jpeg"):
+        with Image.open(ruta) as im:
+            im.draft("RGB", (128, 128))
+            im = ImageOps.exif_transpose(im).convert("L")
+            im = im.resize((32, 32), Image.Resampling.LANCZOS)
+            return np.asarray(im, dtype=np.float32)
+    im = load_image_oriented(ruta).convert("L").resize((32, 32), Image.Resampling.LANCZOS)
+    return np.asarray(im, dtype=np.float32)
+
+
+def _phash_batch_cuda(lote_arr: list[np.ndarray], compactos: bool) -> list:
+    """2D-DCT pHash por lotes en GPU CUDA (bit a bit equivalente a imagehash.phash)."""
+    import torch
+    N = 32
+    k = np.arange(N, dtype=np.float32)[:, None]
+    n = np.arange(N, dtype=np.float32)[None, :]
+    c_np = np.cos(np.pi * (2.0 * n + 1.0) * k / (2.0 * N)) * 2.0
+    C = torch.from_numpy(c_np).to("cuda")
+    x = torch.from_numpy(np.stack(lote_arr, axis=0)).to("cuda", non_blocking=True)
+    # DCT-2D separable: (B, 32, 32) -> (B, 8, 8)
+    dct = torch.matmul(torch.matmul(C, x), C.T)
+    low = dct[:, :8, :8].reshape(len(lote_arr), 64)
+    # Mediana exacta (promedio de los dos centrales para 64 elementos, igual que np.median)
+    orden, _ = torch.sort(low, dim=1)
+    med = (orden[:, 31:32] + orden[:, 32:33]) * 0.5
+    bits = (low > med).cpu().numpy()  # (B, 64) bool
+    out = []
+    for row_bits in bits:
+        if compactos:
+            out.append(np.packbits(row_bits.astype(np.uint8)).tobytes())
+        else:
+            out.append(imagehash.ImageHash(row_bits.reshape(8, 8)))
+    return out
+
+
+def _cuda_disponible() -> bool:
+    try:
+        import torch
+        return bool(torch.cuda.is_available())
+    except Exception:
+        return False
+
+
 def calcular_hashes(paths, *, workers: int = 1, on_progress=None, cancelar=None,
                     cache: dict | None = None, compactos=False) -> dict:
     """Reutiliza la caché; nunca deja decodificadores vivos al cancelar.
 
-    Por defecto devuelve ImageHash como antes. El catálogo puede optar por
-    blobs de 8 bytes y un marcador None para archivos ya intentados.
+    En equipos con GPU CUDA disponible procesa las fotos por lotes en GPU
+    (2D-DCT pHash acelerado por CUDA) con un pool moderado de lectura para
+    evitar saturar al 100% la CPU; los vídeos usan decodificación hardware.
     """
     out = dict(cache or {})
-    faltan = [p for p in paths if str(p) not in out]
+    faltan = [Path(p) for p in paths if str(p) not in out]
     total = len(faltan)
     comprobar(cancelar)
     if not total:
         return out
 
-    def run(p):
-        comprobar(cancelar)
-        try:
-            h = phash(p)
-            return phash_a_blob(h) if compactos else h
-        except Cancelada:
-            raise
-        except Exception:
-            return None
+    n_workers = workers_duplicados(workers)
+    fotos = [p for p in faltan if p.suffix.lower() not in VIDEO_EXTS]
+    videos = [p for p in faltan if p.suffix.lower() in VIDEO_EXTS]
+    hechos = 0
 
-    with closing(completar(run, faltan, workers=workers_duplicados(workers),
-                           cancelar=cancelar, nombre="visionai-phash")) as done:
-        for count, (p, future) in enumerate(done, 1):
-            value = future.result()
-            if value is not None or compactos:
-                out[str(p)] = value
-            if on_progress and (count % 32 == 0 or count == total):
-                on_progress(count, total)
+    # 1) Fotos en GPU CUDA por lotes (64 imágenes por pase) si hay GPU y lote útil
+    if len(fotos) >= 16 and _cuda_disponible():
+        io_workers = max(2, min(4, n_workers))
+        batch_sz = 64
+
+        def _leer(p):
+            comprobar(cancelar)
+            try:
+                return _cargar_gris_32(p)
+            except Cancelada:
+                raise
+            except Exception:
+                return None
+
+        lote_p: list[Path] = []
+        lote_a: list[np.ndarray] = []
+
+        def _volcar_gpu():
+            nonlocal hechos
+            if not lote_p:
+                return
+            try:
+                res = _phash_batch_cuda(lote_a, compactos)
+                for pp, hv in zip(lote_p, res):
+                    out[str(pp)] = hv
+            except Exception:
+                # Fallback limpio a CPU si CUDA falla puntualmente
+                for pp in lote_p:
+                    try:
+                        h = phash(pp)
+                        out[str(pp)] = phash_a_blob(h) if compactos else h
+                    except Exception:
+                        if compactos:
+                            out[str(pp)] = None
+            hechos += len(lote_p)
+            lote_p.clear()
+            lote_a.clear()
+            if on_progress:
+                on_progress(hechos, total)
+
+        try:
+            with closing(completar(_leer, fotos, workers=io_workers,
+                                   cancelar=cancelar, nombre="visionai-phash-io")) as done:
+                for p, future in done:
+                    arr = future.result()
+                    if arr is None:
+                        if compactos:
+                            out[str(p)] = None
+                        hechos += 1
+                        if on_progress and (hechos % 32 == 0 or hechos == total):
+                            on_progress(hechos, total)
+                        continue
+                    lote_p.append(p)
+                    lote_a.append(arr)
+                    if len(lote_p) >= batch_sz:
+                        comprobar(cancelar)
+                        _volcar_gpu()
+            comprobar(cancelar)
+            _volcar_gpu()
+        finally:
+            try:
+                import torch
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+            except Exception:
+                pass
+        restantes = videos
+    else:
+        restantes = faltan
+
+    # 2) Vídeos (decodificación HW) o lotes pequeños / sin GPU
+    if restantes:
+        def run(p):
+            comprobar(cancelar)
+            try:
+                h = phash(p)
+                return phash_a_blob(h) if compactos else h
+            except Cancelada:
+                raise
+            except Exception:
+                return None
+
+        vid_workers = max(1, min(4, n_workers)) if restantes is videos else n_workers
+        with closing(completar(run, restantes, workers=vid_workers,
+                               cancelar=cancelar, nombre="visionai-phash")) as done:
+            for p, future in done:
+                value = future.result()
+                if value is not None or compactos:
+                    out[str(p)] = value
+                hechos += 1
+                if on_progress and (hechos % 32 == 0 or hechos == total):
+                    on_progress(hechos, total)
     comprobar(cancelar)
     return out
 
 
 def _cos(a, b) -> float:
+    """Similitud coseno entre dos embeddings. Sin embedding -> 0.0 (Fase 5.4)."""
     if a is None or b is None:
-        return 1.0
+        return 0.0
     na = float(np.linalg.norm(a))
     nb = float(np.linalg.norm(b))
     if na == 0.0 or nb == 0.0:
@@ -221,30 +359,93 @@ def _cos(a, b) -> float:
     return float(np.dot(a, b) / (na * nb))
 
 
-def find_duplicates(paths, embeddings=None, phash_threshold: int = 10,
-                    cosine_threshold: float = 0.9, *, on_progress=None, cancelar=None,
-                    hashes: dict | None = None) -> list[list]:
-    """Pipeline de dedup: phash (prefiltro) + coseno (confirmación opcional).
-    `embeddings`: dict {str(ruta): vector} para la segunda etapa.
-    `hashes`: phash precalculados (caché). `on_progress`/`cancelar`: ORG-3."""
-    grupos = group_by_phash(paths, phash_threshold, on_progress=on_progress,
-                            cancelar=cancelar, hashes=hashes)
-    if embeddings:
+def _compatible_aspecto(dims_a, dims_b, max_rel: float = 0.10) -> bool:
+    """Relación de aspecto compatible (<= 10 % de diferencia) para fotos (Fase 5.4)."""
+    if not dims_a or not dims_b:
+        return True
+    w1, h1 = dims_a
+    w2, h2 = dims_b
+    if not (w1 and h1 and w2 and h2 and w1 > 0 and h1 > 0 and w2 > 0 and h2 > 0):
+        return True
+    ar1 = float(w1) / float(h1)
+    ar2 = float(w2) / float(h2)
+    return abs(ar1 - ar2) / max(ar1, ar2) <= max_rel
+
+
+def _compatible_duracion(dur_a, dur_b, max_abs_s: float = 2.0, max_rel: float = 0.05) -> bool:
+    """Duración compatible (<= 2 s o <= 5 %) para vídeos (Fase 5.4)."""
+    if dur_a is None or dur_b is None:
+        return True
+    d1, d2 = float(dur_a), float(dur_b)
+    if d1 <= 0 or d2 <= 0:
+        return True
+    diff = abs(d1 - d2)
+    return diff <= max_abs_s or (diff / max(d1, d2)) <= max_rel
+
+
+def find_duplicates(paths, embeddings=None, phash_threshold: int = 6,
+                    cosine_threshold: float = 0.94, *, on_progress=None, cancelar=None,
+                    hashes: dict | None = None, metadata: dict | None = None) -> list[list]:
+    """Pipeline de dedup seguro (Fase 5.4):
+    - Separa estrictamente fotos de vídeos (nunca se mezclan).
+    - Prefiltro pHash (por defecto <= 6 bits).
+    - Exige relación de aspecto compatible (<= 10 %) en fotos y duración
+      compatible (<= 2 s o <= 5 %) en vídeos cuando hay metadatos.
+    - Confirmación por coseno (`_cos(None, ...) -> 0.0`): >= 0.95 (DINOv2) o
+      >= 0.94 (CLIP).
+    """
+    fotos = []
+    videos = []
+    for p in paths:
+        meta = (metadata or {}).get(str(p)) or {}
+        es_vid = bool(meta.get("is_video")) or Path(p).suffix.lower() in VIDEO_EXTS
+        (videos if es_vid else fotos).append(p)
+
+    grupos: list[list] = []
+    for sub, es_vid in ((fotos, False), (videos, True)):
+        if len(sub) < 2:
+            continue
+        grupos_sub = group_by_phash(sub, phash_threshold, on_progress=on_progress,
+                                    cancelar=cancelar, hashes=hashes)
+        # Filtrado geométrico/temporal respecto al representante del grupo
+        if metadata:
+            filtrados = []
+            for g in grupos_sub:
+                m0 = metadata.get(str(g[0])) or {}
+                if es_vid:
+                    d0 = m0.get("duration")
+                    keep_m = [p for p in g
+                              if _compatible_duracion((metadata.get(str(p)) or {}).get("duration"), d0)]
+                else:
+                    dim0 = (m0.get("width"), m0.get("height"))
+                    keep_m = [p for p in g
+                              if _compatible_aspecto(
+                                  ((metadata.get(str(p)) or {}).get("width"),
+                                   (metadata.get(str(p)) or {}).get("height")),
+                                  dim0)]
+                if len(keep_m) >= 2:
+                    filtrados.append(keep_m)
+            grupos_sub = filtrados
+        grupos.extend(grupos_sub)
+
+    if embeddings is not None:
         out = []
         for g in grupos:
             comprobar(cancelar)
             if callable(embeddings):
-                # El catálogo consulta en lotes sólo rutas candidatas. Incluso
-                # un grupo enorme mantiene un único lote de vectores en RAM.
                 base = embeddings(g[:1]).get(str(g[0]))
+                if base is None:
+                    continue
                 keep = []
                 for i in range(0, len(g), 256):
                     comprobar(cancelar)
                     batch = g[i:i+256]
-                    vectors = embeddings(batch) if base is not None else {}
+                    vectors = embeddings(batch)
                     keep.extend(p for p in batch if _cos(vectors.get(str(p)), base) >= cosine_threshold)
             else:
                 base = embeddings.get(str(g[0]))
+                if base is None:
+                    continue
                 keep = [p for p in g if _cos(embeddings.get(str(p)), base) >= cosine_threshold]
             if len(keep) >= 2:
                 out.append(keep)

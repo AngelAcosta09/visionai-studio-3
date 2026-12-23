@@ -166,7 +166,24 @@ class _Handler(BaseHTTPRequestHandler):
             cache.guardar(int(file_id), fila)
         return fila
 
-    # --- GET/HEAD /media/<id> y /media/<id>/c (caché transcrito) -------------
+    # --- GET/HEAD/OPTIONS /media/<id>, /hls/, /thumb/ -------------------------
+    def _enviar_cors(self) -> None:
+        """Cabeceras CORS para loopback 127.0.0.1: WebView2 sirve la UI en un
+        puerto efímero distinto al de MediaServer, así que XMLHttpRequest/fetch
+        de hls.js necesita Access-Control-Allow-Origin para leer index.m3u8 y
+        los segmentos .ts sin fallar y caer a la transcodificación MP4 lenta."""
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Range, If-None-Match")
+        self.send_header("Access-Control-Expose-Headers",
+                         "Content-Length, Content-Range, Accept-Ranges")
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self._enviar_cors()
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def do_GET(self):
         self._responder(cuerpo=True)
 
@@ -180,9 +197,10 @@ class _Handler(BaseHTTPRequestHandler):
         if m and secrets.compare_digest(m.group(1), self.server.token):
             self._servir_media(int(m.group(2)), bool(m.group(3)), cuerpo)
             return
-        m = re.fullmatch(r"/media/([A-Za-z0-9_-]+)/(\d+)/hls/([A-Za-z0-9_.-]+)", path)
+        m = re.fullmatch(r"/media/([A-Za-z0-9_-]+)/(\d+)/hls/(?:s(\d+)/)?([A-Za-z0-9_.-]+)", path)
         if m and secrets.compare_digest(m.group(1), self.server.token):
-            self._servir_hls(int(m.group(2)), m.group(3), cuerpo)
+            self._servir_hls(int(m.group(2)), m.group(4), cuerpo,
+                             inicio_ms=int(m.group(3) or 0))
             return
         m = re.fullmatch(r"/thumb/([A-Za-z0-9_-]+)/(\d+)", path)
         if m and secrets.compare_digest(m.group(1), self.server.token):
@@ -249,6 +267,7 @@ class _Handler(BaseHTTPRequestHandler):
         etag = f'"{fid}-{row["mtime"]}-{tam}"'
         if self.headers.get("If-None-Match") == etag:
             self.send_response(304)  # el cliente ya tiene esta versión
+            self._enviar_cors()
             self.end_headers()
             return
         raw = thumbs.obtener_bytes(row["path"], fid, row["mtime"], tam, d,
@@ -261,6 +280,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Cache-Control", "public, max-age=86400")
         self.send_header("ETag", etag)
+        self._enviar_cors()
         self.end_headers()
         # HEAD nunca escribe cuerpo: los bytes extra corromperían una
         # conexión keep-alive posterior en el mismo socket.
@@ -298,7 +318,7 @@ class _Handler(BaseHTTPRequestHandler):
     #: excluye «..»: no hay recorrido de paths posible.
     _HLS_RE = re.compile(r"(?:index\.m3u8|seg_\d{4,6}\.ts)")
 
-    def _servir_hls(self, fid: int, nombre: str, cuerpo: bool):
+    def _servir_hls(self, fid: int, nombre: str, cuerpo: bool, inicio_ms: int = 0):
         """Sirve index.m3u8 / seg_NNNN.ts del flujo HLS vigente (Fase 4).
 
         El directorio se resuelve con la clave canónica del original (la
@@ -321,7 +341,7 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             st = os.stat(row["path"])
             dir_hls = Path(d) / video_cache.nombre_hls(
-                fid, video_cache.clave_original(row["path"], st))
+                fid, video_cache.clave_original(row["path"], st), inicio_ms)
         except OSError:
             self.send_error(404, "el archivo ya no existe en disco")
             return
@@ -330,7 +350,33 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_error(404, "flujo HLS no disponible")
             return
         if nombre == "index.m3u8":
-            self._servir(ruta, "application/vnd.apple.mpegurl", cuerpo=cuerpo)
+            # En Windows ffmpeg reemplaza index.m3u8 atómicamente (.tmp -> rename);
+            # leer el playlist pequeño a RAM con reintentos breves evita
+            # PermissionError [Errno 13] si coincide con el rename.
+            raw = None
+            for _ in range(8):
+                try:
+                    raw = ruta.read_bytes()
+                    break
+                except PermissionError:
+                    time.sleep(0.025)
+                except OSError:
+                    break
+            if raw is None:
+                self.send_error(503, "playlist HLS actualizándose; reintenta")
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/vnd.apple.mpegurl")
+            self.send_header("Content-Length", str(len(raw)))
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Cache-Control", "no-store")
+            self._enviar_cors()
+            self.end_headers()
+            if cuerpo and self.command != "HEAD":
+                try:
+                    self.wfile.write(raw)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
         else:
             self._servir(ruta, "video/mp2t", cuerpo=cuerpo,
                          cache="public, max-age=300")
@@ -345,6 +391,10 @@ class _Handler(BaseHTTPRequestHandler):
             "Content-Type": ctype,
             "Accept-Ranges": "bytes",
             "Cache-Control": cache,
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+            "Access-Control-Allow-Headers": "Range, If-None-Match",
+            "Access-Control-Expose-Headers": "Content-Length, Content-Range, Accept-Ranges",
         }
         rng = self.headers.get("Range")
         if rng:

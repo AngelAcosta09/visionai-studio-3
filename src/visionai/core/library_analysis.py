@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -230,11 +232,81 @@ def analizar(cat, *, labels, prompts, classifier, face_engine, reportar, cancela
     historial = _HistorialFacial(cat)
     reportar(0, stats['total'], 'Preparando análisis de biblioteca…')
     # Keyset pagination evita cargar el catálogo entero y permite escrituras.
+    puede_lote_gpu = (
+        classifier is not None
+        and callable(getattr(classifier, '_encode_images', None))
+        and callable(getattr(classifier, 'preprocess', None))
+    )
+    img_workers = max(4, min(12, (os.cpu_count() or 8) // 2))
+    batch_gpu = 32
     last = 0
     while True:
         rows = cat.con.execute('SELECT * FROM files WHERE in_trash=0 AND id>? ORDER BY id LIMIT 128', (last,)).fetchall()
         if not rows:
             break
+        # Precarga por lote de estado + stat() e inferencia SigLIP 2 por lotes
+        # en GPU (batch=32) cuando el clasificador real lo soporta.
+        row_ids = [int(r['id']) for r in rows]
+        ph_ids = ','.join('?' * len(row_ids))
+        states_chunk: dict[int, dict] = {}
+        for sr in cat.con.execute(
+                f'SELECT * FROM library_analysis_state WHERE file_id IN ({ph_ids})', row_ids):
+            states_chunk.setdefault(int(sr['file_id']), {})[sr['kind']] = sr
+
+        precomputed_emb: dict[int, np.ndarray] = {}
+        precomputed_err: dict[int, Exception] = {}
+        if puede_lote_gpu:
+            from ..engines.classify import load_image as _load_img
+            pendientes_tags = []
+            for r in rows:
+                if r['is_video']:
+                    continue
+                rfid = int(r['id'])
+                rpath = Path(r['path'])
+                try:
+                    rst = rpath.stat()
+                except OSError:
+                    continue
+                s = states_chunk.get(rfid, {}).get('tags')
+                if s and s['signature'] == signature and s['mtime_ns'] == rst.st_mtime_ns and s['size'] == rst.st_size:
+                    continue
+                pendientes_tags.append((rfid, rpath))
+            if len(pendientes_tags) >= 2:
+                def _prep(par):
+                    pfid, ppath = par
+                    try:
+                        return (pfid, classifier.preprocess(_load_img(ppath)), None)
+                    except Exception as exc:
+                        return (pfid, None, exc)
+                with ThreadPoolExecutor(max_workers=img_workers, thread_name_prefix='la-img') as pool:
+                    for b0 in range(0, len(pendientes_tags), batch_gpu):
+                        if cancelar():
+                            stats['cancelado'] = True
+                            break
+                        sub = pendientes_tags[b0:b0 + batch_gpu]
+                        cargados = list(pool.map(_prep, sub))
+                        if cancelar():
+                            stats['cancelado'] = True
+                            break
+                        ok_fids, ok_tensors = [], []
+                        for pfid, tensor, err in cargados:
+                            if err is not None:
+                                precomputed_err[pfid] = err
+                            else:
+                                ok_fids.append(pfid)
+                                ok_tensors.append(tensor)
+                        if ok_tensors:
+                            try:
+                                embs = classifier._encode_images(ok_tensors)
+                                arr = _array(embs)
+                                for idx_e, pfid in enumerate(ok_fids):
+                                    precomputed_emb[pfid] = _unit(arr[idx_e])
+                            except Exception as exc:
+                                for pfid in ok_fids:
+                                    precomputed_err[pfid] = exc
+            if stats['cancelado']:
+                break
+
         for row in rows:
             if cancelar():
                 stats['cancelado'] = True
@@ -250,7 +322,7 @@ def analizar(cat, *, labels, prompts, classifier, face_engine, reportar, cancela
                 stats['procesados'] += 1
                 reportar(stats['procesados'], stats['total'], f"{stats['procesados']} de {stats['total']} archivos")
                 continue
-            states = {r['kind']: r for r in cat.con.execute('SELECT * FROM library_analysis_state WHERE file_id=?', (fid,))}
+            states = states_chunk.get(fid, {})
             def vigente(kind, sig):
                 s = states.get(kind)
                 return bool(s and s['signature'] == sig and s['mtime_ns'] == st.st_mtime_ns and s['size'] == st.st_size)
@@ -281,7 +353,12 @@ def analizar(cat, *, labels, prompts, classifier, face_engine, reportar, cancela
                     sig = 'buffalo_l-v2'
                 try:
                     if kind == 'tags':
-                        emb = _unit(classifier.embed_media(path))
+                        if fid in precomputed_err:
+                            raise precomputed_err[fid]
+                        if fid in precomputed_emb:
+                            emb = precomputed_emb[fid]
+                        else:
+                            emb = _unit(classifier.embed_media(path))
                         if txt.shape[1] != len(emb):
                             raise ValueError('dimensión de imagen y texto incompatible')
                         scores = txt @ emb

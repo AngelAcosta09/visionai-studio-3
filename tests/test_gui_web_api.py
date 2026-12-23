@@ -125,21 +125,20 @@ def test_exclusion_conservados_respaldo_hash(tmp_path):
     assert ids == [f3, f4]
     assert sum(1 for m in d["grupos"][0]["miembros"] if m["mejor"]) == 1
 
-    # reevaluar la excepción invalida las cachés de forma coherente
+    # reevaluar la excepción invalida las cachés de excepciones SIN perder el
+    # análisis de duplicados vigente (evita tener que reanalizar toda la biblioteca)
     r = a.dups_reevaluar([f1])
     assert r["ok"] and r["n"] == 1
-    assert a._keeps is None and a._keeps_hashes is None and a._dups is None
+    assert a._keeps is None and a._keeps_hashes is None and a._dups is not None
 
-    a._dups = _grupo(f1, f2, f3, f4)  # simula el análisis siguiente
     d2 = a.duplicados()
     assert {m["file_id"] for m in d2["grupos"][0]["miembros"]} == {f1, f2, f3, f4}
 
-    # conservar vuelve a filtrar y también invalida el análisis cacheado
+    # conservar vuelve a filtrar en vivo SIN borrar _dups ni pedir reanalizar
     r = a.dups_conservar([f1])
     assert r["ok"]
-    assert a._keeps is None and a._keeps_hashes is None and a._dups is None
+    assert a._keeps is None and a._keeps_hashes is None and a._dups is not None
     # el hash guardado ahora es el real de la fila de f1 (H1): f2 (H2) vuelve
-    a._dups = _grupo(f1, f2, f3, f4)
     d3 = a.duplicados()
     assert {m["file_id"] for m in d3["grupos"][0]["miembros"]} == {f2, f3, f4}
     a.cerrar()

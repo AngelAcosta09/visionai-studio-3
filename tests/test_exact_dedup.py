@@ -70,7 +70,7 @@ def test_cancel_stops_hash_in_middle_without_leaking_workers(tmp_path, monkeypat
 
 def test_catalog_scan_preserves_perceptual_groups_and_skips_exact_decodes(tmp_path):
     from PIL import Image, PngImagePlugin
-    from visionai.core.duplicates import catalog_groups
+    from visionai.core.duplicates import catalog_groups, catalog_groups_typed
 
     sources = tmp_path / "media"
     sources.mkdir()
@@ -87,8 +87,12 @@ def test_catalog_scan_preserves_perceptual_groups_and_skips_exact_decodes(tmp_pa
         for path in sorted(sources.iterdir()):
             cat.add_file(path)
         rows = list(cat.con.execute("SELECT id, path FROM files"))
-        groups, stats, _ = catalog_groups(cat, rows, workers=2)
-        assert len(groups) == 1 and {p.name for p in groups[0]} == set(before)
+        typed, stats, _ = catalog_groups_typed(cat, rows, workers=2)
+        # Fase 5.4: copias exactas (SHA-256) y similares visuales van separadas
+        exactos = [g["paths"] for g in typed if g["tipo"] == "exacto"]
+        similares = [g["paths"] for g in typed if g["tipo"] == "similar"]
+        assert len(exactos) == 1 and {p.name for p in exactos[0]} == {"a.png", "b.png"}
+        assert len(similares) == 1 and {p.name for p in similares[0]} == {"a.png", "c.png"}
         assert stats["exact_groups"] == 1 and stats["visual_files"] == 2
         assert catalog_groups(cat, rows, workers=1)[1]["visual_files"] == 0
     assert snap(sources) == before
@@ -171,6 +175,7 @@ def test_api_uses_new_scan_instead_of_old_manifest(tmp_path):
         assert not status["activa"] and not status["error"], status
         result = api.duplicados()
         assert result["fuente"] == "catalogo"
+        assert result["grupos"][0]["tipo"] == "exacto"
         assert {m["nombre"] for m in result["grupos"][0]["miembros"]} == set(before)
         assert status["resultado"]["medicion"]["exact_groups"] == 1
     finally:
