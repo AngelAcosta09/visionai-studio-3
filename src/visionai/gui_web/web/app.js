@@ -11,6 +11,7 @@ const API = () => (window.pywebview && window.pywebview.api) || null;
 
 const S = {
   estado: null,
+  thumbsBase: "",             // Fase 3.2: URL base de miniaturas ("" = flujo por lotes)
   vista: "galeria",
   tema: "aurora",
   modo: "claro",
@@ -209,6 +210,30 @@ function tamPedidoThumbs() {
   const nec = Math.ceil((S.tamThumb || 220) * 1.25);
   return TAMS_THUMB.find(s => s >= nec) || 480;
 }
+
+/* Fase 3.2: con thumbs_base (servidor local 127.0.0.1) la miniatura se pide
+   directa con <img src=...> y lazy-load nativo del navegador; sin ella se
+   conserva el flujo por lotes de api("miniaturas", ...) (data-thumb). */
+function attrsThumb(id) {
+  if (S.thumbsBase) {
+    return `data-th="${id}" src="${S.thumbsBase}${id}?tam=${tamPedidoThumbs()}" loading="lazy"`;
+  }
+  return `data-thumb="${id}" loading="lazy"`;
+}
+
+/* Las miniaturas HTTP que fallan (archivo ilegible o desaparecido) se
+   sustituyen por el mismo placeholder del flujo por lotes. Los errores de
+   carga no burbujean: se capturan en fase de captura desde document. */
+document.addEventListener("error", ev => {
+  const im = ev.target;
+  if (!im || im.tagName !== "IMG" || !im.dataset.th) return;
+  const na = document.createElement("span");
+  na.className = "ph-na";
+  const ar = im.style && im.style.aspectRatio;
+  if (ar) na.style.aspectRatio = ar;  // conserva el hueco reservado
+  na.innerHTML = ic("image");
+  im.replaceWith(na);
+}, true);
 function aplicarTamThumb(v, guardar = false) {
   /* Valor continuo (sin alinear a múltiplos de 20): ese redondeo creaba los
      «puntos muertos» al arrastrar. Las miniaturas se siguen pidiendo en
@@ -515,7 +540,7 @@ function figFoto(it) {
   const ar = (it.ancho > 0 && it.alto > 0) ? `${it.ancho}/${it.alto}`
     : (it.video ? "16/9" : "4/3");
   return `<figure class="ph${sel}${ms}" data-id="${it.id}" tabindex="0" role="button" aria-label="${esc(it.nombre)}">` +
-    `<img data-thumb="${it.id}" alt="" loading="lazy" style="aspect-ratio:${ar}">` +
+    `<img ${attrsThumb(it.id)} alt="" style="aspect-ratio:${ar}">` +
     `<span class="cbx" title="Seleccionar">${ic("check")}</span>` +
     `<div class="ov"></div>${badges}` +
     (tags ? `<div class="tags">${tags}</div>` : "") +
@@ -780,7 +805,7 @@ async function renderAlbumes() {
   const tarjetas = albums.map(a =>
     `<div class="card-t glass" data-id="${a.id}">` +
     `<div class="cover" data-thumb-wrap="${a.portada_id || ""}">` +
-    (a.portada_id ? `<img data-thumb="${a.portada_id}" alt="">` : `<span class="ph-na">${ic("folder")}</span>`) +
+    (a.portada_id ? `<img ${attrsThumb(a.portada_id)} alt="">` : `<span class="ph-na">${ic("folder")}</span>`) +
     `</div><div class="card-t-info"><b>${esc(a.nombre)}</b><span>${a.n} foto${a.n === 1 ? "" : "s"}</span></div>` +
     `<div class="card-t-acc">` +
     `<button class="mini" data-accion="album-abrir" data-id="${a.id}" title="Abrir">${ic("eye")}</button>` +
@@ -805,7 +830,7 @@ async function renderTemas() {
   const tarjetas = temas.map(t =>
     `<div class="card-t glass" data-id="${t.id}">` +
     `<div class="cover" data-thumb-wrap="${t.portada_id || ""}">` +
-    (t.portada_id ? `<img data-thumb="${t.portada_id}" alt="">` : `<span class="ph-na">${ic("sparkles")}</span>`) +
+    (t.portada_id ? `<img ${attrsThumb(t.portada_id)} alt="">` : `<span class="ph-na">${ic("sparkles")}</span>`) +
     `</div><div class="card-t-info"><b>${esc(t.nombre)}</b><span>${t.n} archivo${t.n === 1 ? "" : "s"}</span></div>` +
     `<div class="card-t-acc">` +
     `<button class="mini" data-accion="tema-abrir" data-id="${t.id}" title="Abrir">${ic("eye")}</button>` +
@@ -880,7 +905,7 @@ async function renderPersonas() {
   const tarjetas = personas.map(p => {
     const sel = S.persSel.has(p.id) ? " sel" : "";
     return `<div class="card-t glass${sel}" data-accion="pers-sel" data-id="${p.id}" title="Pulsa para seleccionarla: fusiona varias tarjetas en una identidad o márcalas «no son personas»">` +
-    `<div class="cover"><span class="cbx">${ic("check")}</span>${p.portada_id ? `<img data-thumb="${p.portada_id}" alt="">` : `<span class="ph-na">${ic("user")}</span>`}</div>` +
+    `<div class="cover"><span class="cbx">${ic("check")}</span>${p.portada_id ? `<img ${attrsThumb(p.portada_id)} alt="">` : `<span class="ph-na">${ic("user")}</span>`}</div>` +
     `<div class="card-t-info"><b>${esc(p.nombre)}</b><span>${p.n} rostro${p.n === 1 ? "" : "s"}${p.anonyma ? " · sin nombre" : ""}</span></div>` +
     `<div class="card-t-acc">` +
     `<button class="mini" data-accion="persona-fotos" data-id="${p.id}" title="Ver sus fotos">${ic("eye")}</button>` +
@@ -965,7 +990,7 @@ function pintaGrupoDup(g) {
     `<figure class="dup-m ${m.mejor ? "mejor" : ""}">` +
     `<div class="cover" data-accion="dup-ver" data-id="${m.file_id}" data-ids="${idsGrupo.join(",")}" title="Ver en grande — las flechas recorren solo este grupo">${ic("eye")}` +
     `${m.video ? `<span class="dup-vid">${ic("film")}${fmtDur(m.duracion)}</span>` : ""}` +
-    `<img data-thumb="${m.file_id}" alt=""></div>` +
+    `<img ${attrsThumb(m.file_id)} alt=""></div>` +
     `<figcaption><b>${esc(m.nombre)}</b><span>${infoDup(m)}</span></figcaption>` +
     `<div class="dup-btns">` +
     (m.mejor ? `<span class="mini on" title="La mejor copia según su puntuación de calidad">${ic("check")} Mejor</span>` : "") +
@@ -1040,7 +1065,7 @@ async function renderPapelera() {
       ? `<div class="panel glass">${items.map(it => {
           const dias = Math.max(0, Math.ceil((30 * 86400 - (Date.now() / 1000 - (it.trash_at || 0))) / 86400));
           return `<div class="dup-row">` +
-            `<span class="thumbs"><img data-thumb="${it.id}" alt=""></span>` +
+            `<span class="thumbs"><img ${attrsThumb(it.id)} alt=""></span>` +
             `<span class="meta"><b>${esc(it.nombre)}</b><span>en la papelera desde ${fecha(it.trash_at)} · ${dias} día${dias === 1 ? "" : "s"} de retención</span></span>` +
             `<span class="dup-btns"><button class="mini" data-accion="papelera-restaurar" data-id="${it.id}" data-n="${esc(it.nombre)}" title="Devolver la foto al catálogo (reversible)">${ic("undo")} Restaurar</button>` +
             `<button class="mini danger" data-accion="papelera-borrar" data-id="${it.id}" data-n="${esc(it.nombre)}" title="Borrar este archivo permanentemente del disco (irreversible)">${ic("trash")} Borrar</button></span>` +
@@ -1278,7 +1303,7 @@ async function abrirVisor(id, navIds = null) {
     return nav || `<span class="chip-t">${inner}</span>`;
   }).join(" ");
   const similar = (d.similar || []).map(s =>
-    `<button class="sim-t" data-accion="visor-similar" data-id="${s.id}" title="${esc(s.nombre)}"><img data-thumb="${s.id}" alt=""></button>`).join("");
+    `<button class="sim-t" data-accion="visor-similar" data-id="${s.id}" title="${esc(s.nombre)}"><img ${attrsThumb(s.id)} alt=""></button>`).join("");
   /* Etiquetado manual en el visor (fotos Y vídeos): reutiliza api.etiquetar,
      la misma cola deshacible («tag_batch») que la barra de selección. Las
      etiquetas automáticas (kind «auto») se muestran pero no se quitan aquí:
@@ -1816,6 +1841,7 @@ async function pollar() {
 
 async function refrescar() {
   S.estado = await safe("estado");
+  S.thumbsBase = (S.estado && S.estado.thumbs_base) || "";
   pintaNav();
   S.facetas = await safe("facetas");
 }
@@ -2568,6 +2594,7 @@ async function boot() {
   const est = await safe("estado");
   if (!est) return;
   S.estado = est;
+  S.thumbsBase = est.thumbs_base || "";
   aplicarTema(est.ajustes.tema);
   aplicarModo(est.ajustes.modo);
   aplicarTamThumb(est.ajustes.tam_thumb);

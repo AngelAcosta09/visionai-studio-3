@@ -284,9 +284,13 @@ def generar_bytes(ruta, tam: int = 320, *, es_video: bool = False) -> bytes | No
         return None
 
 
-def data_uri(ruta, file_id: int, mtime: float | None, tam: int, cache_dir,
-             es_video: bool = False) -> str | None:
-    """Data-URI JPEG con caché en disco; None si no se puede generar."""
+def obtener_bytes(ruta, file_id: int, mtime: float | None, tam: int, cache_dir,
+                  es_video: bool = False) -> bytes | None:
+    """JPEG con caché en disco (bytes crudos); None si no se puede generar.
+
+    Fase 3.1: el servidor de medios sirve esto por HTTP (`/thumb/…`) sin
+    Base64; la GUI web sigue usando data_uri (envoltorio de esta función).
+    """
     # Espacio propio y versión nuevos; el caché anterior no tenía firma y no
     # se puede distinguir de un JPEG original, así que nunca se purga.
     directory = Path(os.path.abspath(cache_dir)) / _CACHE_VERSION
@@ -316,4 +320,13 @@ def data_uri(ruta, file_id: int, mtime: float | None, tam: int, cache_dir,
                 _write_cache(p, raw)
         except OSError:
             pass
+    return raw
+
+
+def data_uri(ruta, file_id: int, mtime: float | None, tam: int, cache_dir,
+             es_video: bool = False) -> str | None:
+    """Data-URI JPEG con caché en disco; None si no se puede generar."""
+    raw = obtener_bytes(ruta, file_id, mtime, tam, cache_dir, es_video=es_video)
+    if raw is None:
+        return None
     return "data:image/jpeg;base64," + base64.b64encode(raw).decode("ascii")

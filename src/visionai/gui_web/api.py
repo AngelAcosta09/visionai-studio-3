@@ -306,6 +306,9 @@ class Api:
         dups = self._dups_estado()
         datos["duplicados"] = len(dups["grupos"]) if dups else 0
         datos["bytes_total"] = self._bytes_total()
+        # Fase 3.2: URL base de miniaturas para la galería (servidor local;
+        # "" si no está disponible y la UI usa el flujo por lotes)
+        datos["thumbs_base"] = self.thumbs_base()
         return datos
 
     def _liberar_memoria(self):
@@ -893,20 +896,36 @@ class Api:
                 "video_src": video_src, "reproducible": reproducible,
                 "rostros_estado": rostros_estado}
 
-    # --- reproductor de vídeo ---------------------------------------------------
-    def _url_media(self, fid: int, cache: bool = False):
-        """URL loopback del archivo (o de su transcodificación); arranca el servidor."""
+    # --- reproductor de vídeo y miniaturas (servidor loopback) -----------------
+    def _servidor_media(self):
+        """Servidor local (127.0.0.1) de medios/miniaturas; se arranca al usarse."""
         with self._media_lock:
             if self._media is None:
                 # se pasa la RUTA (no una conexión): el servidor abre la suya
                 # por petición (sqlite3 no comparte conexiones entre hilos)
                 self._media = MediaServer(self.ruta_catalogo,
-                                          cache_dir=self._vcache.dir)
+                                          cache_dir=self._vcache.dir,
+                                          thumbs_dir=self._dir_thumbs())
                 self._media.start()
-            url_base = self._media.url_base
+            return self._media
+
+    def _url_media(self, fid: int, cache: bool = False):
+        """URL loopback del archivo (o de su transcodificación); arranca el servidor."""
+        url_base = self._servidor_media().url_base
         if not url_base:
             return None
         return url_base + (f"{int(fid)}/c" if cache else str(int(fid)))
+
+    def thumbs_base(self) -> str:
+        """Prefijo de miniaturas (Fase 3.2): la UI añade `<id>?tam=N`.
+
+        Devuelve "" si el servidor no puede arrancar: la galería cae al
+        flujo por lotes de api("miniaturas", ...).
+        """
+        try:
+            return self._servidor_media().url_thumbs or ""
+        except Exception:
+            return ""
 
     def video_src(self, file_id: int, forzar_cache: bool = False) -> dict:
         """URL del archivo para el <video> del visor (servidor loopback 127.0.0.1).

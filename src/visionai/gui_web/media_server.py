@@ -11,8 +11,14 @@ por qué existe
 
 seguridad
     - Atendido SIEMPRE por file_id del catálogo: no se expone ninguna ruta.
-    - Bind estricto a 127.0.0.1; un solo proceso; se apaga con la ventana.
+    - Bind estricta a 127.0.0.1; un solo proceso; se apaga con la ventana.
     - Token aleatorio por servidor; solo filas de vídeo fuera de papelera.
+
+Fase 3
+    `/thumb/<token>/<fid>?tam=N` sirve miniaturas JPEG en bytes crudos
+    (thumbs.obtener_bytes, con su caché en disco) para que la galería pinte
+    `<img src=... loading="lazy">` en vez de pedir lotes Base64 por el
+    puente. El servidor también responde HEAD (sondear sin cuerpo).
 """
 from __future__ import annotations
 
@@ -21,10 +27,11 @@ import re
 import secrets
 import sqlite3
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import video_cache
+from . import thumbs, video_cache
 
 
 _RANGO = re.compile(r"bytes=(\d*)-(\d*)")
@@ -54,6 +61,41 @@ def mime_de(ext: str) -> str:
 TIMEOUT_SQLITE = 15.0
 _BUSY_TIMEOUT_MS = 15000
 
+#: TTL de la caché de filas del catálogo (segundos): las peticiones
+#: consecutivas del mismo archivo (seek de vídeo, miniaturas) no re-abren
+#: SQLite. La caché vive en la instancia del servidor, así que se invalida
+#: sola al parar o recrear el servidor (cambio de catálogo).
+_TTL_FILAS = 15.0
+
+
+class _CacheFilas:
+    """Filas del catálogo por file_id con caducidad TTL (thread-safe).
+
+    Las filas ausentes NO se cachean: un archivo que aparece después de un
+    primer 404 debe servirse al reintentar.
+    """
+
+    def __init__(self, ttl: float = _TTL_FILAS):
+        self._ttl = ttl
+        self._lock = threading.Lock()
+        self._datos: dict = {}
+
+    def obtener(self, fid: int):
+        ahora = time.monotonic()
+        with self._lock:
+            entrada = self._datos.get(fid)
+            if entrada is not None and ahora - entrada[0] < self._ttl:
+                return entrada[1]
+            return None
+
+    def guardar(self, fid: int, fila) -> None:
+        with self._lock:
+            self._datos[fid] = (time.monotonic(), fila)
+
+    def limpiar(self) -> None:
+        with self._lock:
+            self._datos.clear()
+
 
 def _conectar(ruta) -> sqlite3.Connection:
     """Conexión al catálogo con espera de lock real: timeout en connect() Y
@@ -75,43 +117,66 @@ class _Handler(BaseHTTPRequestHandler):
         pass  # silencio: la consola es del lanzador, no del servidor
 
     def _row(self, file_id: int):
-        """Fila del catálogo para file_id.
+        """Fila del catálogo para file_id (caché TTL; None si no existe).
 
         Conexión SQLite POR PETICIÓN: las conexiones de sqlite3 no son
         compartibles entre hilos (check_same_thread) y el handler atiende en
         los hilos del servidor; abrir y cerrar por petición es barato y
-        seguro (una consulta por arranque de reproducción + seeks). La
-        conexión espera hasta 15 s ante locks del indexado (TIMEOUT_SQLITE +
-        PRAGMA busy_timeout) en vez de reventar con «database is locked».
+        seguro. La caché TTL (15 s) evita re-consultar el mismo archivo en
+        peticiones consecutivas (seek de vídeo, miniaturas de la galería).
+        La conexión espera hasta 15 s ante locks del indexado (TIMEOUT_SQLITE
+        + PRAGMA busy_timeout) en vez de reventar con «database is locked».
         """
+        cache = getattr(self.server, "cache_filas", None)
+        if cache is not None:
+            fila = cache.obtener(int(file_id))
+            if fila is not None:
+                return fila
         try:
             con = _conectar(self.server.ruta_catalogo)
             try:
-                return con.execute("SELECT * FROM files WHERE id = ?",
+                fila = con.execute("SELECT * FROM files WHERE id = ?",
                                    (int(file_id),)).fetchone()
             finally:
                 con.close()
         except sqlite3.Error:
             return None
+        if cache is not None and fila is not None:
+            cache.guardar(int(file_id), fila)
+        return fila
 
-    # --- GET /media/<id> y /media/<id>/c (caché transcrito) ---------------------
+    # --- GET/HEAD /media/<id> y /media/<id>/c (caché transcrito) -------------
     def do_GET(self):
+        self._responder(cuerpo=True)
+
+    def do_HEAD(self):
+        """Mismas cabeceras que GET pero sin cuerpo (sondear sin transferir)."""
+        self._responder(cuerpo=False)
+
+    def _responder(self, cuerpo: bool):
         path = self.path.split("?", 1)[0]
         m = re.fullmatch(r"/media/([A-Za-z0-9_-]+)/(\d+)(/c)?", path)
-        if not m or not secrets.compare_digest(m.group(1), self.server.token):
-            self.send_error(404, "no encontrado")
+        if m and secrets.compare_digest(m.group(1), self.server.token):
+            self._servir_media(int(m.group(2)), bool(m.group(3)), cuerpo)
             return
-        row = self._row(int(m.group(2)))
+        m = re.fullmatch(r"/thumb/([A-Za-z0-9_-]+)/(\d+)", path)
+        if m and secrets.compare_digest(m.group(1), self.server.token):
+            self._servir_thumb(int(m.group(2)), cuerpo)
+            return
+        self.send_error(404, "no encontrado")
+
+    def _servir_media(self, fid: int, es_cache: bool, cuerpo: bool):
+        row = self._row(fid)
         if row is None or not row["is_video"] or row["in_trash"]:
             self.send_error(404, "archivo no encontrado en el catálogo")
             return
-        if m.group(3):
+        if es_cache:
             # ruta del caché: solo se sirve si la transcodificación terminó
-            # Y la entrada corresponde a la versión vigente del original.
+            # y la entrada corresponde a la versión vigente del original.
             if not os.path.isfile(row["path"]):
                 self.send_error(404, "el archivo ya no existe en disco")
                 return
-            ruta = self._ruta_cache(int(m.group(2)), row)
+            ruta = self._ruta_cache(fid, row)
             if ruta is None:
                 self.send_error(404, "el vídeo aún no está transcrito")
                 return
@@ -122,7 +187,57 @@ class _Handler(BaseHTTPRequestHandler):
                 self.send_error(404, "el archivo ya no existe en disco")
                 return
             ctype = mime_de(os.path.splitext(ruta)[1])
-        self._servir(ruta, ctype)
+        self._servir(ruta, ctype, cuerpo=cuerpo)
+
+    # --- GET/HEAD /thumb/<id>?tam=N (Fase 3: miniaturas de la galería) --------
+    #: límites del parámetro ?tam=: no permitir pedir miniaturas descomunales.
+    _TAM_MIN, _TAM_DEF, _TAM_MAX = 32, 320, 1280
+
+    def _tam_pedido(self) -> int:
+        """El ?tam= de la query (defecto 320, acotado a 32..1280)."""
+        _, _, qs = self.path.partition("?")
+        for parte in qs.split("&"):
+            clave, _, valor = parte.partition("=")
+            if clave == "tam":
+                try:
+                    return max(self._TAM_MIN, min(self._TAM_MAX, int(valor)))
+                except ValueError:
+                    pass
+        return self._TAM_DEF
+
+    def _servir_thumb(self, fid: int, cuerpo: bool):
+        row = self._row(fid)
+        if row is None or row["in_trash"]:
+            self.send_error(404, "archivo no encontrado en el catálogo")
+            return
+        d = getattr(self.server, "thumbs_dir", None)
+        if not d:
+            self.send_error(404, "servicio de miniaturas no configurado")
+            return
+        tam = self._tam_pedido()
+        raw = thumbs.obtener_bytes(row["path"], fid, row["mtime"], tam, d,
+                                   es_video=bool(row["is_video"]))
+        if raw is None:
+            self.send_error(404, "miniatura no disponible")
+            return
+        etag = f'"{fid}-{row["mtime"]}-{tam}"'
+        if self.headers.get("If-None-Match") == etag:
+            self.send_response(304)  # el cliente ya tiene esta versión
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "image/jpeg")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "public, max-age=86400")
+        self.send_header("ETag", etag)
+        self.end_headers()
+        # HEAD nunca escribe cuerpo: los bytes extra corromperían una
+        # conexión keep-alive posterior en el mismo socket.
+        if cuerpo and self.command != "HEAD":
+            try:
+                self.wfile.write(raw)
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # el cliente se fue: la miniatura ya se sirvió
 
     def _ruta_cache(self, fid, row):
         """MP4 transcodificado de la versión VIGENTE del archivo (o None).
@@ -146,7 +261,7 @@ class _Handler(BaseHTTPRequestHandler):
             fid, video_cache.clave_original(row["path"], st))
         return p if p.is_file() else None
 
-    def _servir(self, ruta, ctype):
+    def _servir(self, ruta, ctype, cuerpo=True):
         try:
             tam = os.path.getsize(ruta)
         except OSError:
@@ -186,33 +301,35 @@ class _Handler(BaseHTTPRequestHandler):
             for k, v in cabeceras.items():
                 self.send_header(k, v)
             self.end_headers()
-            with open(ruta, "rb") as fh:
-                fh.seek(ini)
-                restante = fin - ini + 1
-                while restante > 0:
-                    trozo = fh.read(min(1 << 20, restante))
-                    if not trozo:
-                        break
-                    try:
-                        self.wfile.write(trozo)
-                    except (BrokenPipeError, ConnectionResetError):
-                        return  # el usuario cerró el reproductor: normal
-                    restante -= len(trozo)
+            if cuerpo and self.command != "HEAD":
+                with open(ruta, "rb") as fh:
+                    fh.seek(ini)
+                    restante = fin - ini + 1
+                    while restante > 0:
+                        trozo = fh.read(min(1 << 20, restante))
+                        if not trozo:
+                            break
+                        try:
+                            self.wfile.write(trozo)
+                        except (BrokenPipeError, ConnectionResetError):
+                            return  # el usuario cerró el reproductor: normal
+                        restante -= len(trozo)
             return
         self.send_response(200)
         self.send_header("Content-Length", str(tam))
         for k, v in cabeceras.items():
             self.send_header(k, v)
         self.end_headers()
-        with open(ruta, "rb") as fh:
-            while True:
-                trozo = fh.read(1 << 20)
-                if not trozo:
-                    break
-                try:
-                    self.wfile.write(trozo)
-                except (BrokenPipeError, ConnectionResetError):
-                    return
+        if cuerpo and self.command != "HEAD":
+            with open(ruta, "rb") as fh:
+                while True:
+                    trozo = fh.read(1 << 20)
+                    if not trozo:
+                        break
+                    try:
+                        self.wfile.write(trozo)
+                    except (BrokenPipeError, ConnectionResetError):
+                        return
 
 
 class MediaServer:
@@ -221,11 +338,14 @@ class MediaServer:
     `catalog` puede ser un objeto `Catalog` (se usa su `.ruta`) o un `Path`.
     """
 
-    def __init__(self, catalog, cache_dir=None):
+    def __init__(self, catalog, cache_dir=None, thumbs_dir=None):
         self.ruta_catalogo = Path(getattr(catalog, "ruta", catalog))
         #: directorio del caché de transcodificación (Fase 11): si se pasa,
         #: /media/<token>/<fid>/c sirve el MP4 transcrito de ese archivo.
         self.cache_dir = Path(cache_dir) if cache_dir else None
+        #: directorio de la caché de miniaturas (Fase 3): si se pasa,
+        #: /thumb/<token>/<fid>?tam=N sirve JPEG en bytes crudos.
+        self.thumbs_dir = Path(thumbs_dir) if thumbs_dir else None
         self._srv = None
         self._thread = None
 
@@ -235,12 +355,21 @@ class MediaServer:
             return None
         return f"http://127.0.0.1:{self._srv.server_address[1]}/media/{self._srv.token}/"
 
+    @property
+    def url_thumbs(self) -> str | None:
+        """Prefijo de miniaturas (sin ?tam=): la UI añade el parámetro."""
+        if self._srv is None:
+            return None
+        return f"http://127.0.0.1:{self._srv.server_address[1]}/thumb/{self._srv.token}/"
+
     def start(self):
         if self._srv is not None:
             return self.url_base
         srv = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
         srv.ruta_catalogo = self.ruta_catalogo
         srv.cache_dir = self.cache_dir
+        srv.thumbs_dir = self.thumbs_dir
+        srv.cache_filas = _CacheFilas()  # TTL 15 s; muere con el servidor
         srv.token = secrets.token_urlsafe(32)
         srv.daemon_threads = True
         self._srv = srv
@@ -252,6 +381,9 @@ class MediaServer:
         srv, th = self._srv, self._thread
         self._srv = self._thread = None
         if srv is not None:
+            cache = getattr(srv, "cache_filas", None)
+            if cache is not None:
+                cache.limpiar()  # filas de un catálogo que ya no se sirve
             try:
                 srv.shutdown()
                 srv.server_close()
