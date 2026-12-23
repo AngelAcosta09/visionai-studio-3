@@ -24,6 +24,7 @@ falsy detienen la corrida; el manifest solo se escribe si terminó entera.
 """
 from __future__ import annotations
 
+import gc
 import json
 import logging
 import shutil
@@ -349,6 +350,11 @@ class Pipeline:
             except Exception:
                 emb = None
         if emb is not None:
+            # Con GPU el embedding llega como torch.Tensor (posiblemente en
+            # CUDA) y np.asarray falla sobre dispositivos CUDA: primero a CPU
+            # con detach().cpu().numpy(); los arrays/python lists pasan directos.
+            if hasattr(emb, "detach"):
+                emb = emb.detach().cpu().numpy()
             emb = np.asarray(emb, dtype=np.float32).reshape(-1)
         if cancelar is not None and cancelar():
             raise Cancelada()
@@ -507,6 +513,11 @@ class Pipeline:
                         cat_main.close()
                 except Exception as exc:
                     _log.warning("No se pudo volcar el lote pendiente: %s", exc)
+            # Fix Windows: liberar explícitamente el hilo local (los workers
+            # ya murieron con el shutdown del pool) para no arrastrar handles
+            # SQLite pendientes hasta el siguiente ciclo del recolector.
+            del local
+            gc.collect()
         return results, cancelado
 
     @staticmethod

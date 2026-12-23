@@ -257,3 +257,67 @@ def test_t19_originales_inmutables_por_hash(tmp_path):
     despues = hashlib.sha256(img.read_bytes()).hexdigest()
     assert antes == despues  # el original nunca se mueve/renueva/borra (const. #3)
     cat.close()
+
+
+
+# --- Fix 2.3: tensor GPU -> numpy en _persist ---------------------------------
+class TensorFalsoCUDA:
+    """Tensor estilo torch posiblemente en CUDA: `np.asarray` directo falla.
+
+    Si `_persist` no llamase a `detach().cpu().numpy()` antes de `asarray`,
+    estos tests fallan con el TypeError que simula el dispositivo CUDA.
+    """
+
+    def __init__(self, valores):
+        self._valores = np.asarray(valores, dtype=np.float32)
+
+    def detach(self):
+        return self
+
+    def cpu(self):
+        return self
+
+    def numpy(self):
+        return self._valores
+
+    def reshape(self, *forma):
+        return TensorFalsoCUDA(self._valores.reshape(*forma))
+
+    def __array__(self, dtype=None, copy=None):
+        raise TypeError("tensor en CUDA: no convertible directamente")
+
+
+class ClassifierTensorGpu(FakeClassifier):
+    """embed_media devuelve un tensor (como con GPU), no una lista numpy."""
+
+    def embed_media(self, path, on_progress=None):
+        return TensorFalsoCUDA([0.5, -0.25, 0.125])
+
+
+def test_persist_convierte_emb_tensor_gpu_a_numpy(tmp_path):
+    pipe, cat = _pipeline(tmp_path)
+    img = _solido(tmp_path / "foto.png", size=8)
+    try:
+        _, datos = pipe._persist(str(img), "hash", False, decision="organize",
+                                 reasons=[], cat=cat, stat=img.stat(),
+                                 preparar=True, emb=TensorFalsoCUDA([0.1, 0.2, 0.3]))
+    finally:
+        cat.close()
+    emb = datos["embedding"]
+    assert isinstance(emb, np.ndarray)
+    assert emb.dtype == np.float32
+    np.testing.assert_allclose(emb, [0.1, 0.2, 0.3])
+
+
+def test_persist_convierte_embed_media_tensor_gpu_a_numpy(tmp_path):
+    pipe, cat = _pipeline(tmp_path, classifier=ClassifierTensorGpu())
+    img = _solido(tmp_path / "foto.png", size=8)
+    try:
+        _, datos = pipe._persist(str(img), "hash", False, decision="organize",
+                                 reasons=[], cat=cat, stat=img.stat(),
+                                 preparar=True)
+    finally:
+        cat.close()
+    emb = datos["embedding"]
+    assert isinstance(emb, np.ndarray)
+    np.testing.assert_allclose(emb, [0.5, -0.25, 0.125])
