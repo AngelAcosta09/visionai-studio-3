@@ -185,6 +185,21 @@ class Classifier:
             emb = self.model.encode_image(tensor)
         return emb / emb.norm(dim=-1, keepdim=True).clamp_min(1e-8)
 
+    def embed_img(self, img: Image.Image) -> torch.Tensor:
+        """Embedding L2-normalizado (fp32) de una imagen PIL ya decodificada.
+
+        Fase 2.3: el pipeline reutiliza una sola decodificación para calidad,
+        clasificación (img_emb) y rostros; evita re-leer el fichero desde
+        disco. Misma inferencia que el lote de `embed_images` (autocast en
+        GPU y normalización fp32 fuera del autocast).
+        """
+        tensor = self.preprocess(img).unsqueeze(0).to(self.device)
+        with torch.no_grad(), self._autocast():
+            emb = self.model.encode_image(tensor)
+        emb = emb.float()
+        vec = emb[0]
+        return vec / vec.norm().clamp_min(1e-8)
+
     def _autocast(self):
         """Precisión mixta en GPU (Fase 2): fp16 en el forward, fp32 fuera.
 

@@ -17,6 +17,7 @@ ventana y solo sirve archivos ya presentes en el catálogo local.
 """
 from __future__ import annotations
 
+import gc
 import json
 import logging
 import os
@@ -307,6 +308,21 @@ class Api:
         datos["bytes_total"] = self._bytes_total()
         return datos
 
+    def _liberar_memoria(self):
+        """Fase 2.5: libera RAM y vacía la caché de CUDA tras una tarea pesada.
+
+        Quien llama debe haber soltado antes las referencias a los motores
+        (las locales de la tarea o vía `Pipeline.liberar_motores()`); aquí se
+        forcea el gc y, si hay GPU, se devuelve la memoria al pool de torch.
+        """
+        gc.collect()
+        try:
+            import torch
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        except Exception:
+            pass
+
     def _estado_modelos(self) -> dict:
         def _hay(nombre):
             try:
@@ -458,32 +474,41 @@ class Api:
                 classifier = _SinPesos()
             if face_engine is None and not self._estado_modelos()["buffalo"]:
                 face_engine = _SinPesos()
-            with self._cat() as cat:
-                pipe = Pipeline(cat, classifier=classifier, face_engine=face_engine,
-                                labels=labels, prompts=prompts)
-                def prog(hecho, total):
-                    reportar(hecho, total, f"{hecho} de {total} archivos")
-                    return not cancelar()
-                man = pipe.run(carp, on_progress=prog, export=exportar,
-                               output_dir=str(outdir) if exportar else None,
-                               manifest_path=str(manifiesto),
-                               workers=workers, cancelar=cancelar)
-                cancelado = bool(man.get("cancelado"))
-            self._manifest_cache = None
-            self._bytes_cache = None
-            self._bytes_extra = {}  # el reindex puede haber cambiado tamaños
-            self._sim_cache = None
-            with self._lock:
-                self._gen_emb += 1
-            self._escribir_ajustes(ultima_carpeta=str(carp), etiquetas=str(etiquetas or ""))
-            if cancelado:
-                return {"cancelado": True, "total": man.get("total"),
-                        "procesados": man.get("total"), "mensaje": "Indexado cancelado."}
-            return {"cancelado": False, "total": man.get("total"), "organizadas": man.get("organized"),
-                    "revision": man.get("revision"), "grupos": man.get("duplicate_groups"),
-                    "errores": man.get("errors"), "duracion_s": man.get("duration_s"),
-                    "copias": str(outdir) if exportar else None}
+            pipe = None
+            try:
+                with self._cat() as cat:
+                    pipe = Pipeline(cat, classifier=classifier, face_engine=face_engine,
+                                    labels=labels, prompts=prompts)
+                    def prog(hecho, total):
+                        reportar(hecho, total, f"{hecho} de {total} archivos")
+                        return not cancelar()
+                    man = pipe.run(carp, on_progress=prog, export=exportar,
+                                   output_dir=str(outdir) if exportar else None,
+                                   manifest_path=str(manifiesto),
+                                   workers=workers, cancelar=cancelar)
+                    cancelado = bool(man.get("cancelado"))
+                self._manifest_cache = None
+                self._bytes_cache = None
+                self._bytes_extra = {}  # el reindex puede haber cambiado tamaños
+                self._sim_cache = None
+                with self._lock:
+                    self._gen_emb += 1
+                self._escribir_ajustes(ultima_carpeta=str(carp), etiquetas=str(etiquetas or ""))
+                if cancelado:
+                    return {"cancelado": True, "total": man.get("total"),
+                            "procesados": man.get("total"), "mensaje": "Indexado cancelado."}
+                return {"cancelado": False, "total": man.get("total"), "organizadas": man.get("organized"),
+                        "revision": man.get("revision"), "grupos": man.get("duplicate_groups"),
+                        "errores": man.get("errors"), "duracion_s": man.get("duration_s"),
+                        "copias": str(outdir) if exportar else None}
 
+            finally:
+                # Fase 2.5: soltar los motores de la corrida y liberar RAM/VRAM.
+                if pipe is not None:
+                    pipe.liberar_motores()
+                classifier = None
+                face_engine = None
+                self._liberar_memoria()
         return self._lanzar("indexar", fn, "Preparando indexado…")
 
     def anadir_carpeta(self, carpeta) -> dict:
@@ -553,11 +578,18 @@ class Api:
             if rostros and face_engine is None:
                 from ..engines.faces import FaceEngine
                 face_engine = FaceEngine()
-            with self._cat() as cat:
-                return analizar(cat, labels=labels, prompts=prompts,
-                                classifier=classifier if labels else None,
-                                face_engine=face_engine if rostros else None,
-                                reportar=reportar, cancelar=cancelar)
+            try:
+                with self._cat() as cat:
+                    return analizar(cat, labels=labels, prompts=prompts,
+                                    classifier=classifier if labels else None,
+                                    face_engine=face_engine if rostros else None,
+                                    reportar=reportar, cancelar=cancelar)
+            finally:
+                # Fase 2.5: soltar los motores creados para la tarea y liberar
+                # RAM/VRAM (los de Api se conservan calizados entre tareas).
+                classifier = None
+                face_engine = None
+                self._liberar_memoria()
         return self._lanzar("analizar_biblioteca", fn, "Preparando análisis de biblioteca…")
 
     def sugerencias_biblioteca(self, file_id) -> dict:

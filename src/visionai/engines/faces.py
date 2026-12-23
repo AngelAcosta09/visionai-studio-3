@@ -106,15 +106,17 @@ def _auto_providers() -> tuple[str, ...]:
 
     Solo se usa cuando el llamador NO inyecta `providers` explícitamente (los
     tests inyectan CPU). Con el onnxruntime actual (sin CUDA/DML) cae a CPU.
+    Fase 2.4: si hay GPU, CPUExecutionProvider queda como segundo elemento
+    (fallback) y el ctx correspondiente se eligió en __init__.
     """
     try:
         import onnxruntime as ort
         disponibles = set(ort.get_available_providers())
     except Exception:
         return ("CPUExecutionProvider",)
-    for p in ("CUDAExecutionProvider", "DmlExecutionProvider", "CPUExecutionProvider"):
+    for p in ("CUDAExecutionProvider", "DmlExecutionProvider"):
         if p in disponibles:
-            return (p,)
+            return (p, "CPUExecutionProvider")
     return ("CPUExecutionProvider",)
 
 
@@ -151,7 +153,9 @@ class FaceEngine:
         self._app = FaceAnalysis(name=config.BUFFALO_L, root=str(root),
                                  providers=list(providers),
                                  allowed_modules=["detection", "recognition"])
-        self._app.prepare(ctx_id=-1, det_size=det_size)
+        # Fase 2.4: ctx_id=0 si hay GPU (CUDA/DML); -1 solo en CPU.
+        _gpu = any(p in ("CUDAExecutionProvider", "DmlExecutionProvider") for p in providers)
+        self._app.prepare(ctx_id=0 if _gpu else -1, det_size=det_size)
         self.det_size = det_size
         self.ruta_pesos = pesos
 

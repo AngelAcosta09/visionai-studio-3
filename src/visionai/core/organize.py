@@ -25,6 +25,7 @@ falsy detienen la corrida; el manifest solo se escribe si terminó entera.
 from __future__ import annotations
 
 import json
+import logging
 import shutil
 import threading
 import time
@@ -37,6 +38,8 @@ import numpy as np
 from .. import config
 from ..engines import classify, dedup, faces as faces_mod, quality
 from ..engines.work_queue import Cancelada, completar
+
+_log = logging.getLogger(__name__)
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
 VIDEO_EXTS = getattr(classify, "VIDEO_EXTS", {".mp4", ".mov", ".avi", ".mkv", ".webm"})
@@ -151,6 +154,16 @@ class Pipeline:
             self._face_engine = faces_mod.FaceEngine()
         return self._face_engine
 
+    def liberar_motores(self):
+        """Suelta las referencias a los motores de inferencia (Fase 2.5).
+
+        Quien orquesta la tarea puede hacer gc.collect() y
+        torch.cuda.empty_cache() con las referencias ya retiradas; los
+        motores se vuelven a cargar perezosamente si se piden después.
+        """
+        self._classifier = None
+        self._face_engine = None
+
     def _textos(self):
         """Embeddings de texto de los prompts, calculados UNA vez por corrida.
 
@@ -244,8 +257,11 @@ class Pipeline:
                 return self._result_from_analysis(path, h, fid, cat=cat)
 
         # calidad (T12); los vídeos NO pasan por PIL (bug del falso «ilegible»).
-        # corrupto -> revision sin abortar (T15/ORG-6)
+        # corrupto -> revision sin abortar (T15/ORG-6).
+        # Fase 2.3: decodificación ÚNICA — la imagen se abre una sola vez y se
+        # reutiliza para calidad, clasificación SigLIP 2 y rostros.
         q, ancho, alto, dur = None, None, None, None
+        img = None
         try:
             if is_video:
                 ancho, alto, dur = _video_dims(path)
@@ -254,64 +270,86 @@ class Pipeline:
                                          decision="revision",
                                          reasons=["vídeo ilegible (sin fotogramas legibles)"])
             else:
-                q = quality.analyze(path)
+                img = faces_mod.load_image_oriented(path)
+                q = quality.analyze(path, img=img, cfg=self.cfg)
         except Exception as exc:
             return self._persist(path, h, is_video, cat=cat, stat=stat, cancelar=cancelar, preparar=preparar,
                                  decision="revision",
                                  reasons=[f"archivo ilegible/corrupto ({type(exc).__name__})"],
                                  error=str(exc))
 
+        # Fase 2.3: inferencia SigLIP 2 ÚNICA — el embedding calculado aquí
+        # alimenta a la clasificación (img_emb) y al catálogo (kind='clip').
+        emb = None
+        try:
+            fn_img = getattr(self.classifier, "embed_img", None)
+            if img is not None and callable(fn_img):
+                emb = fn_img(img)
+        except Exception as exc:
+            _log.warning("Falló el embedding SigLIP 2 de %s: %s", path, exc)
+
         # clasificación SigLIP 2 (CLS-1) + etiquetas automáticas (ETQ-1)
         category, top3, auto_tags = None, [], []
         if self.labels:
             try:
                 txt = self._textos()
+                kwargs = {}
                 if txt is not None:
-                    res = self.classifier.zero_shot([path], self.labels, top_k=3,
-                                                    prompts=self.prompts, txt_emb=txt)[0]
-                else:
-                    res = self.classifier.zero_shot([path], self.labels, top_k=3)[0]
+                    kwargs["txt_emb"] = txt
+                    kwargs["prompts"] = self.prompts
+                if emb is not None:
+                    kwargs["img_emb"] = emb.reshape(1, -1)
+                res = self.classifier.zero_shot([path], self.labels, top_k=3, **kwargs)[0]
                 top3 = [(l, s, m) for (l, s, m) in res.top]
                 category = top3[0][0] if top3 else None
                 auto_tags = classify.auto_tags(res, k=3)
-            except Exception:
-                pass
+            except Exception as exc:
+                _log.warning("Falló la clasificación SigLIP 2 de %s: %s", path, exc)
         # rostros buffalo_l (FAC-1/2) — solo imágenes; las detecciones débiles
-        # (falsos positivos, FAC-7) no se cuentan ni etiquetan
+        # (falsos positivos, FAC-7) no se cuentan ni etiquetan.
+        # Fase 2.3: reutiliza la imagen ya decodificada (rostros_img).
         n_faces, face_labels = 0, []
         if not is_video:
             try:
-                rs = faces_mod.filtro_detecciones(self.face_engine.rostros(path),
+                fn_rostros = getattr(self.face_engine, "rostros_img", None)
+                detectados = fn_rostros(img) if callable(fn_rostros) else self.face_engine.rostros(path)
+                rs = faces_mod.filtro_detecciones(detectados,
                                                   self.cfg.rostro_confianza, self.cfg.rostro_min_px)
                 n_faces = len(rs)
                 if rs:
                     face_labels = faces_mod.cluster_faces(
                         [f.embedding for f in rs], self.cfg.similitud_facal)
-            except Exception:
-                pass
+            except Exception as exc:
+                _log.warning("Falló el análisis facial de %s: %s", path, exc)
         if cancelar is not None and cancelar():
             raise dedup.Cancelada()
         decision, reasons = self._route(top3, q)
         return self._persist(path, h, is_video, cat=cat, stat=stat, cancelar=cancelar, preparar=preparar, decision=decision,
                              reasons=reasons, category=category, top3=top3,
                              auto_tags=auto_tags, n_faces=n_faces, face_labels=face_labels,
-                             quality=q, width=ancho, height=alto, duration=dur)
+                             quality=q, width=ancho, height=alto, duration=dur, emb=emb)
 
     def _persist(self, path, h, is_video, *, decision, reasons, category=None, top3=None,
                  auto_tags=None, n_faces=0, face_labels=None, quality=None,
                  error=None, cat=None, stat=None, width=None, height=None,
-                 duration=None, cancelar=None, preparar=False):
+                 duration=None, cancelar=None, preparar=False, emb=None):
         path = Path(path)
         cat = cat if cat is not None else self.catalog
         stat = stat if stat is not None else path.stat()
         qd = self._quality_dict(quality) if quality is not None else {}
         ancho = quality.ancho if quality is not None else width
         alto = quality.alto if quality is not None else height
-        # La inferencia no debe mantener el bloqueo de escritura de SQLite.
-        try:
-            emb = np.asarray(self.classifier.embed_media(path), dtype=np.float32).reshape(-1)
-        except Exception:
-            emb = None
+        # Fase 2.3: si el embedding ya se calculó (inferencia única sobre la
+        # imagen decodificada), se reutiliza; si no (vídeo o motor sin
+        # embed_img), se calcula aquí. La inferencia no debe mantener el
+        # bloqueo de escritura de SQLite.
+        if emb is None:
+            try:
+                emb = self.classifier.embed_media(path)
+            except Exception:
+                emb = None
+        if emb is not None:
+            emb = np.asarray(emb, dtype=np.float32).reshape(-1)
         if cancelar is not None and cancelar():
             raise Cancelada()
         resultado = FileResult(path=str(path), hash=h, is_video=is_video, decision=decision,
@@ -381,7 +419,12 @@ class Pipeline:
         return results, False
 
     def _run_paralelo(self, paths, on_progress, cancelar, workers):
-        """Indexado concurrente con backpressure y cierre cooperativo."""
+        """Indexado concurrente con backpressure y cierre cooperativo.
+
+        Fase 2.3: una conexión SQLite por hilo (no una por archivo),
+        persistencia en lotes de hasta 32 y cierre garantizado de todas
+        las conexiones creadas para la corrida.
+        """
         stop = threading.Event()
 
         def detenido():
@@ -389,21 +432,45 @@ class Pipeline:
 
         if detenido():
             return [], True
-        # precarga única de modelos: evita carreras de carga perezosa por worker
+        # precarga única de modelos: evita carreras de carga perezosa por worker.
+        # Un fallo se registra (no en silencio): la corrida lo reintenta por archivo.
         for getter in (lambda: self.classifier, lambda: self.face_engine):
             try:
                 getter()
-            except Exception:
-                pass  # sin pesos: el stub lanzará por archivo y se registra
+            except Exception as exc:
+                _log.warning("No se pudieron precargar los motores: %s", exc)
+
+        local = threading.local()
+        pend: list = []
+        _lock_pend = threading.Lock()
+
+        def conexion_hilo():
+            cat = getattr(local, "cat", None)
+            if cat is None:
+                cat = type(self.catalog)(self.catalog.ruta)
+                local.cat = cat
+            return cat
 
         def worker(p):
-            cat = type(self.catalog)(self.catalog.ruta)
+            cat = conexion_hilo()
             try:
-                return self.process_file(p, cat=cat, cancelar=detenido)
-            finally:
-                cat.close()
+                preparado = self._process_file(p, cat=cat, cancelar=detenido, preparar=True)
+            except dedup.Cancelada:
+                raise  # la cancelación propaga y cierra la corrida
+            except Exception as exc:  # un archivo nunca aborta la corrida
+                return self._error_result(p, exc)
+            if not isinstance(preparado, tuple):
+                return preparado  # resume: ya está guardado
+            resultado, datos = preparado
+            with _lock_pend:
+                pend.append((resultado, datos))
+                if len(pend) >= 32:
+                    self._guardar_preparados(cat, pend)
+                    pend.clear()
+            return resultado
 
         results: list[FileResult] = []
+        cancelado = detenido()
         try:
             with closing(completar(worker, paths, workers=int(workers),
                                    cancelar=detenido, nombre="indexado")) as completados:
@@ -421,8 +488,26 @@ class Pipeline:
                     stop.set()  # antes de cerrar y esperar a los workers en vuelo
                     raise
         except Cancelada:
-            return results, True
-        return results, detenido()
+            cancelado = True
+        finally:
+            # Fase 2.3: volcar el lote residual (aunque la corrida se cancele,
+            # se conserva lo procesado). Los workers ya están detenidos
+            # (shutdown completado): se usa una conexión nueva de este hilo,
+            # pues las conexiones de los workers pertenecen a sus hilos y
+            # solo pueden usarse allí; quedan cerradas por el GC al morir.
+            with _lock_pend:
+                residual = pend[:]
+                pend.clear()
+            if residual:
+                try:
+                    cat_main = type(self.catalog)(self.catalog.ruta)
+                    try:
+                        self._guardar_preparados(cat_main, residual)
+                    finally:
+                        cat_main.close()
+                except Exception as exc:
+                    _log.warning("No se pudo volcar el lote pendiente: %s", exc)
+        return results, cancelado
 
     @staticmethod
     def _error_result(p, exc) -> FileResult:
