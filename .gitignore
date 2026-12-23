@@ -20,3 +20,35 @@ gallery/
 datasets/
 # Set de benchmark (imágenes pesadas derivadas del zip, local)
 benchmark_a2/
+
+# Configuración privada, catálogos y artefactos de análisis
+.env
+.env.*
+!.env.example
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite*-wal
+*.sqlite*-shm
+*.pem
+*.key
+*.safetensors
+*.onnx
+*.pth
+*.pt
+*.pyd
+*.whl
+*.egg-info/
+.ruff_cache/
+.coverage
+htmlcov/
+node_modules/
+target/
+graphify-out/
+
+# Herramientas exclusivas de la estación de trabajo
+/push_gh.py
+/scripts_capturas*.py
+/scripts_capture_*.py
+/nul

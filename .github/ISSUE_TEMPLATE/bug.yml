@@ -1,0 +1,28 @@
+name: Informar de un error
+description: Describe un fallo reproducible usando datos de demostración.
+title: '[Error] '
+body:
+  - type: markdown
+    attributes:
+      value: 'No compartas fotos, catálogos, rutas personales, claves ni registros completos. Para incidentes de seguridad consulta SECURITY.md.'
+  - type: input
+    id: version
+    attributes:
+      label: Entorno
+      description: Rama o commit, Windows, versión de Python y, si aplica, GPU, WebView2 y FFmpeg.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Pasos para reproducirlo
+      description: Indica la vista, el tamaño aproximado del catálogo y una secuencia mínima con archivos descartables.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: ¿Qué ocurrió y qué esperabas?
+      description: Si hay un error, copia solo la línea relevante sin datos identificables.
+    validations:
+      required: true

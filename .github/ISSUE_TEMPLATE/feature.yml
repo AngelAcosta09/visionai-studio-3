@@ -1,0 +1,18 @@
+name: Proponer una mejora
+description: Explica el problema y cómo sabremos que está resuelto.
+title: '[Mejora] '
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: ¿Qué intentas hacer?
+      description: Describe un flujo concreto y su limitación actual. No adjuntes archivos personales.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Resultado deseado
+      description: Incluye un criterio comprobable y posibles efectos sobre privacidad, rendimiento o accesibilidad.
+    validations:
+      required: true
