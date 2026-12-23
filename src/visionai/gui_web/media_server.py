@@ -18,7 +18,9 @@ Fase 3
     `/thumb/<token>/<fid>?tam=N` sirve miniaturas JPEG en bytes crudos
     (thumbs.obtener_bytes, con su caché en disco) para que la galería pinte
     `<img src=... loading="lazy">` en vez de pedir lotes Base64 por el
-    puente. El servidor también responde HEAD (sondear sin cuerpo).
+    puente. El servidor también responde HEAD (sondear sin cuerpo). Las
+    miniaturas de filas en papelera TAMBIÉN se sirven (la vista de papelera
+    las pide por HTTP); el filtrado de in_trash es solo para /media.
 """
 from __future__ import annotations
 
@@ -66,6 +68,9 @@ _BUSY_TIMEOUT_MS = 15000
 #: SQLite. La caché vive en la instancia del servidor, así que se invalida
 #: sola al parar o recrear el servidor (cambio de catálogo).
 _TTL_FILAS = 15.0
+#: Umbral de filas vivas en la caché: al superarlo, guardar() poda las
+#: caducadas (cota de RAM para catálogos grandes).
+_CACHE_FILAS_MAX = 4096
 
 
 class _CacheFilas:
@@ -91,6 +96,12 @@ class _CacheFilas:
     def guardar(self, fid: int, fila) -> None:
         with self._lock:
             self._datos[fid] = (time.monotonic(), fila)
+            if len(self._datos) > _CACHE_FILAS_MAX:
+                # Poda acotada: expurga solo las caducadas; las vigentes
+                # siguen sirviendo seek/miniaturas sin re-abrir SQLite.
+                ahora = time.monotonic()
+                self._datos = {k: v for k, v in self._datos.items()
+                               if ahora - v[0] < self._ttl}
 
     def limpiar(self) -> None:
         with self._lock:
@@ -207,7 +218,10 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _servir_thumb(self, fid: int, cuerpo: bool):
         row = self._row(fid)
-        if row is None or row["in_trash"]:
+        # in_trash NO filtra aquí: la vista de papelera pide sus miniaturas
+        # por HTTP (renderPapelera -> attrsThumb) y un 404 las dejaría en
+        # placeholder. El filtrado de in_trash es solo para /media.
+        if row is None:
             self.send_error(404, "archivo no encontrado en el catálogo")
             return
         d = getattr(self.server, "thumbs_dir", None)
@@ -215,15 +229,18 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_error(404, "servicio de miniaturas no configurado")
             return
         tam = self._tam_pedido()
-        raw = thumbs.obtener_bytes(row["path"], fid, row["mtime"], tam, d,
-                                   es_video=bool(row["is_video"]))
-        if raw is None:
-            self.send_error(404, "miniatura no disponible")
-            return
+        # El 304 se resuelve ANTES de tocar disco: el ETag deriva de
+        # (fid, mtime, tam); si el cliente ya tiene esa versión, no hace
+        # falta generar ni leer la miniatura.
         etag = f'"{fid}-{row["mtime"]}-{tam}"'
         if self.headers.get("If-None-Match") == etag:
             self.send_response(304)  # el cliente ya tiene esta versión
             self.end_headers()
+            return
+        raw = thumbs.obtener_bytes(row["path"], fid, row["mtime"], tam, d,
+                                   es_video=bool(row["is_video"]))
+        if raw is None:
+            self.send_error(404, "miniatura no disponible")
             return
         self.send_response(200)
         self.send_header("Content-Type", "image/jpeg")

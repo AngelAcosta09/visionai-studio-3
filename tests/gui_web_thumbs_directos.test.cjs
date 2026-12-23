@@ -63,19 +63,21 @@ test('el listener de error sustituye una miniatura HTTP fallida', () => {
 
 test('el listener de error ignora imágenes que no son miniaturas HTTP', () => {
   const h = harness();
-  let tocado = 0;
-  const casos = [
-    { tagName: 'IMG', dataset: {} },                       // sin data-th
-    { tagName: 'IMG', dataset: { th: '1' }, dataset2: 1 }, // ok pero…
-  ];
-  // el segundo caso SÍ debe sustituirse; verificamos que el primero no toca nada
-  h.listeners.error({ target: casos[0] });
-  assert.equal(tocado, 0);
+  // Sin data-th el listener retorna antes de tocar el DOM: un spy verifica
+  // que replaceWith NO llega a llamarse (no basta con «no revienta»).
+  let vecesReplaceWith = 0;
+  const sinDataTh = {
+    tagName: 'IMG', dataset: {},
+    replaceWith: () => { vecesReplaceWith++; },
+  };
+  h.listeners.error({ target: sinDataTh });
+  assert.equal(vecesReplaceWith, 0,
+    'una imagen sin data-th no debe ser reemplazada');
   let reemplazado = null;
   const im2 = { tagName: 'IMG', dataset: { th: '1' }, style: {},
     replaceWith: el => { reemplazado = el; } };
   h.listeners.error({ target: im2 });
   assert.ok(reemplazado, 'una miniatura HTTP sí se sustituye');
-  //目标 que no es IMG: no revienta
+  // objetivo que no es IMG: no revienta
   h.listeners.error({ target: { tagName: 'DIV', dataset: { th: '2' } } });
 });

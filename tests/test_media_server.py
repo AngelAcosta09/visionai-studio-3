@@ -140,6 +140,59 @@ def test_head_media_cabeceras_sin_cuerpo(servidor):
     assert int(r.getheader("Content-Length")) == srv.foto.stat().st_size
 
 
+def test_thumb_sirve_en_papelera(servidor):
+    """La papelera pide sus miniaturas por HTTP (renderPapelera -> attrsThumb):
+    un 404 por in_trash las dejaría en placeholder."""
+    srv = servidor
+    con = sqlite3.connect(srv.ruta_catalogo)
+    con.execute("INSERT INTO files (id, path, is_video, in_trash, mtime)"
+                " VALUES (3, ?, 0, 1, 123.5)", (str(srv.foto),))
+    con.execute("INSERT INTO files (id, path, is_video, in_trash, mtime)"
+                " VALUES (4, ?, 1, 1, 123.5)", (str(srv.foto),))
+    con.commit()
+    con.close()
+    estado, cab, cuerpo = _get(_thumb_url(srv, "/3?tam=320"))
+    assert estado == 200
+    assert cab["Content-Type"] == "image/jpeg"
+    assert cuerpo[:2] == b"\xff\xd8"
+    # in_trash sigue filtrando /media: un vídeo en papelera no se reproduce
+    u = urlparse(srv.url_base)
+    estado, _, _ = _get(f"http://{u.hostname}:{u.port}{u.path}4")
+    assert estado == 404
+
+
+def test_304_no_toca_disco(servidor, monkeypatch):
+    """El 304 se decide antes de leer disco: con el ETag vigente,
+    thumbs.obtener_bytes no debe llegar a llamarse."""
+    srv = servidor
+    _, cab, _ = _get(_thumb_url(srv, "/1?tam=320"))  # primera vez: 200
+    llamadas = []
+    real = thumbs.obtener_bytes
+
+    def spy(*a, **k):
+        llamadas.append(a)
+        return real(*a, **k)
+
+    monkeypatch.setattr(thumbs, "obtener_bytes", spy)
+    estado, _, cuerpo = _get(_thumb_url(srv, "/1?tam=320"),
+                             {"If-None-Match": cab["ETag"]})
+    assert estado == 304
+    assert cuerpo == b""
+    assert llamadas == [], "el 304 no debe invocar thumbs.obtener_bytes"
+
+
+def test_cache_filas_poda_al_superar_umbral():
+    """Con TTL 0 todo caduca al instante: al superar el umbral de filas
+    vivas, guardar() poda las caducadas (cota de RAM para catálogos
+    grandes)."""
+    cache = ms._CacheFilas(ttl=0.0)
+    for i in range(1, ms._CACHE_FILAS_MAX + 1):
+        cache.guardar(i, f"fila{i}")
+    assert len(cache._datos) == ms._CACHE_FILAS_MAX  # aún sin podar
+    cache.guardar(ms._CACHE_FILAS_MAX + 1, "fila-extra")  # supera el umbral
+    assert cache._datos == {}  # todas estaban caducadas -> poda total
+
+
 def test_get_media_cuerpo_completo(servidor):
     srv = servidor
     r, cuerpo = _media_req(srv, "GET")
