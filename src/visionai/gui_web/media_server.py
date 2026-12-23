@@ -21,6 +21,12 @@ Fase 3
     puente. El servidor también responde HEAD (sondear sin cuerpo). Las
     miniaturas de filas en papelera TAMBIÉN se sirven (la vista de papelera
     las pide por HTTP); el filtrado de in_trash es solo para /media.
+
+Fase 4 (HLS progresivo)
+    `/media/<token>/<fid>/hls/<nombre>` sirve el playlist `index.m3u8` y los
+    segmentos `seg_NNNN.ts` del flujo que genera video_cache (_trabajador_hls).
+    El nombre se valida contra un patrón estricto (solo esos dos): ningún
+    otro path del caché es accesible por HTTP.
 """
 from __future__ import annotations
 
@@ -49,6 +55,10 @@ def mime_de(ext: str) -> str:
         return "video/webm"
     if ext in {".ogv", ".ogg"}:
         return "video/ogg"
+    if ext == ".m3u8":
+        return "application/vnd.apple.mpegurl"
+    if ext == ".ts":
+        return "video/mp2t"
     if ext in {".jpg", ".jpeg"}:
         return "image/jpeg"
     if ext == ".png":
@@ -170,6 +180,10 @@ class _Handler(BaseHTTPRequestHandler):
         if m and secrets.compare_digest(m.group(1), self.server.token):
             self._servir_media(int(m.group(2)), bool(m.group(3)), cuerpo)
             return
+        m = re.fullmatch(r"/media/([A-Za-z0-9_-]+)/(\d+)/hls/([A-Za-z0-9_.-]+)", path)
+        if m and secrets.compare_digest(m.group(1), self.server.token):
+            self._servir_hls(int(m.group(2)), m.group(3), cuerpo)
+            return
         m = re.fullmatch(r"/thumb/([A-Za-z0-9_-]+)/(\d+)", path)
         if m and secrets.compare_digest(m.group(1), self.server.token):
             self._servir_thumb(int(m.group(2)), cuerpo)
@@ -278,7 +292,50 @@ class _Handler(BaseHTTPRequestHandler):
             fid, video_cache.clave_original(row["path"], st))
         return p if p.is_file() else None
 
-    def _servir(self, ruta, ctype, cuerpo=True):
+    #: nombres estrictos del flujo HLS (Fase 4): solo el playlist y los
+    #: segmentos generados por video_cache; cualquier otro nombre → 404.
+    #: La clase de caracteres de la ruta ya excluye «/», y este patrón
+    #: excluye «..»: no hay recorrido de paths posible.
+    _HLS_RE = re.compile(r"(?:index\.m3u8|seg_\d{4,6}\.ts)")
+
+    def _servir_hls(self, fid: int, nombre: str, cuerpo: bool):
+        """Sirve index.m3u8 / seg_NNNN.ts del flujo HLS vigente (Fase 4).
+
+        El directorio se resuelve con la clave canónica del original (la
+        misma fórmula de video_cache.nombre_hls): una versión anterior o un
+        fid de otro catálogo nunca resuelve. El playlist crece durante la
+        transcodificación → no-store; los segmentos son inmutables una vez
+        escritos (temp_file+rename de ffmpeg) → cacheables.
+        """
+        row = self._row(fid)
+        if row is None or not row["is_video"] or row["in_trash"]:
+            self.send_error(404, "archivo no encontrado en el catálogo")
+            return
+        if not self._HLS_RE.fullmatch(nombre or ""):
+            self.send_error(404, "recurso HLS no disponible")
+            return
+        d = getattr(self.server, "cache_dir", None)
+        if not d:
+            self.send_error(404, "servicio de vídeo progresivo no configurado")
+            return
+        try:
+            st = os.stat(row["path"])
+            dir_hls = Path(d) / video_cache.nombre_hls(
+                fid, video_cache.clave_original(row["path"], st))
+        except OSError:
+            self.send_error(404, "el archivo ya no existe en disco")
+            return
+        ruta = dir_hls / nombre
+        if not ruta.is_file():
+            self.send_error(404, "flujo HLS no disponible")
+            return
+        if nombre == "index.m3u8":
+            self._servir(ruta, "application/vnd.apple.mpegurl", cuerpo=cuerpo)
+        else:
+            self._servir(ruta, "video/mp2t", cuerpo=cuerpo,
+                         cache="public, max-age=300")
+
+    def _servir(self, ruta, ctype, cuerpo=True, cache="no-store"):
         try:
             tam = os.path.getsize(ruta)
         except OSError:
@@ -287,7 +344,7 @@ class _Handler(BaseHTTPRequestHandler):
         cabeceras = {
             "Content-Type": ctype,
             "Accept-Ranges": "bytes",
-            "Cache-Control": "no-store",
+            "Cache-Control": cache,
         }
         rng = self.headers.get("Range")
         if rng:

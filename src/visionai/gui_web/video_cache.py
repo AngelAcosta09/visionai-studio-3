@@ -131,6 +131,41 @@ def nombre_cache(fid, clave) -> str:
     return f"v{int(fid)}_{clave}.mp4"
 
 
+def nombre_hls(fid, clave) -> str:
+    """Nombre del directorio del flujo HLS: misma identidad que `nombre_cache`.
+
+    Fase 4.3: el directorio hls_<fid>_<clave> vive junto a los MP4 del
+    caché; la clave deriva de la fuente resuelta + stat, así que una
+    versión anterior o un fid de otro catálogo nunca sirve un flujo
+    equivocado.
+    """
+    return f"hls_{int(fid)}_{clave}"
+
+
+def _es_10bit(pix) -> bool:
+    """¿Pix_fmt de 10 o más bits? (Fase 4.2)
+
+    WebView2 no decodifica HEVC/H.264 en 10 bits aunque el códec figure
+    entre los «nativos»: detectar «10le»/«p010»/… en la sonda evita el
+    fallo lento del navegador y decide la conversión desde el principio.
+    """
+    p = (pix or "").lower()
+    return any(t in p for t in ("10le", "10be", "12le", "12be", "p010", "p012"))
+
+
+#: Encoders H.264 de hardware candidatos, en orden de preferencia (Fase 4.2).
+#: El sondeo de `ffmpeg -encoders` ocurre UNA vez por instancia; el primero
+#: que figure en el listado gana. Si un encoder sondeado resulta
+#: inoperante (sin GPU/driver activo), la transcodificación se reintenta
+#: automáticamente con libx264: el fallback es automático.
+_ENCODERS_HW = [
+    ("h264_nvenc", ["-preset", "p4", "-cq", "23"]),
+    ("h264_qsv", ["-preset", "veryfast", "-global_quality", "23"]),
+    ("h264_amf", ["-quality", "balanced"]),
+    ("h264_videotoolbox", ["-allow_sw", "1"]),
+]
+
+
 def encontrar_ffmpeg() -> str | None:
     """Ruta del ffmpeg ya instalado (PATH o enlaces de WinGet); nada que instalar."""
     ruta = shutil.which("ffmpeg")
@@ -192,6 +227,9 @@ class CacheVideos:
         self._lock = threading.Lock()
         self._hijos = {}      # fid -> {"estado","progreso","mensaje","thread"}
         self._sondas = {}     # (ruta, mtime_ns, tamaño) -> dict | None
+        self._hls = {}        # fid -> estado del flujo HLS progresivo (Fase 4.3)
+        self._hw_probed = False   # el sondeo de encoders ocurre una vez (Fase 4.2)
+        self._hw_encoder = None   # (nombre, args) del encoder HW sondeado, o None
         # Parciales de sesiones muertas: se limpian al arrancar (nunca hay
         # transcodificaciones vivas en el constructor). Los parciales
         # registrados en _PARTS_VIVOS pertenecen a trabajadores vivos (p.
@@ -205,6 +243,19 @@ class CacheVideos:
                     p.unlink()
                 except OSError:
                     pass
+        except OSError:
+            pass
+        # Directorios HLS de sesiones muertas (Fase 4.3): los que no
+        # pertenecen a trabajadores vivos se borran al arrancar (mismo
+        # criterio que los parciales de arriba).
+        try:
+            for d in self.dir.glob("hls_*"):
+                if not d.is_dir():
+                    continue
+                with _PARTS_LOCK:
+                    if d in _PARTS_VIVOS:
+                        continue
+                shutil.rmtree(d, ignore_errors=True)
         except OSError:
             pass
         # Instancia separada del catálogo activo (D-1): ver desconectar().
@@ -251,9 +302,18 @@ class CacheVideos:
         return info
 
     def es_nativo_web(self, info) -> bool:
-        """¿El navegador lo decodifica tal cual? (códec real, no extensión)."""
-        return bool(info) and info.get("video") in VIDEO_NATIVO \
-            and info.get("audio") in AUDIO_NATIVO
+        """¿El navegador lo decodifica tal cual? (códec real, no extensión).
+
+        Fase 4.2: los pix_fmt de 10+ bits quedan excluidos — WebView2 no
+        los decodifica aunque el códec figure entre los nativos —; la
+        decisión se toma desde la sonda, sin esperar al fallo lento del
+        navegador.
+        """
+        if not info:
+            return False
+        return info.get("video") in VIDEO_NATIVO \
+            and info.get("audio") in AUDIO_NATIVO \
+            and not _es_10bit(info.get("pix"))
 
     def intentable_nativo(self, info, ext) -> bool:
         """¿Merece la pena INTENTAR el original en el <video> del navegador?
@@ -269,6 +329,10 @@ class CacheVideos:
             return False
         if info is None:
             return True
+        if _es_10bit(info.get("pix")):
+            # 10+ bits (Fase 4.2): ni siquiera merece el intento en el
+            # navegador; se transcodifica directamente.
+            return False
         return info.get("video") in INTENTABLES_NATIVO \
             and info.get("audio") in AUDIO_NATIVO
 
@@ -283,6 +347,67 @@ class CacheVideos:
             # transcodificación con ffmpeg o error honesto
             return True
         return bool(self.ffmpeg)  # con ffmpeg siempre hay transcodificación posible
+
+    # --- codificación elegida (Fase 4.2) -----------------------------------------
+
+    def encoder_video(self):
+        """(nombre, args) del encoder H.264: hardware sondeado o libx264.
+
+        El sondeo de `ffmpeg -encoders` ocurre UNA vez por instancia (el
+        listado no cambia en runtime). Sin ffmpeg, sin sondeo exitoso o sin
+        encoder hardware en el listado → libx264 -preset veryfast -crf 20
+        (el comportamiento de siempre). Un encoder sondeado pero
+        inoperante (sin GPU/driver activo) hace fallar la transcodificación
+        y el worker la reintenta automáticamente con libx264.
+        """
+        if not self.ffmpeg:
+            return "libx264", ["-preset", "veryfast", "-crf", "20"]
+        if not self._hw_probed:
+            self._hw_probed = True
+            try:
+                p = subprocess.run([self.ffmpeg, "-hide_banner", "-encoders"],
+                                   capture_output=True, text=True, timeout=20,
+                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                if p.returncode == 0:
+                    listado = p.stdout or ""
+                    for nombre, args in _ENCODERS_HW:
+                        if nombre in listado:
+                            self._hw_encoder = (nombre, list(args))
+                            break
+            except Exception:
+                self._hw_encoder = None  # sondeo fallido: libx264, honesto
+        if self._hw_encoder:
+            return self._hw_encoder
+        return "libx264", ["-preset", "veryfast", "-crf", "20"]
+
+    def _remux_ok(self, info) -> bool:
+        """¿Basta remuxar: copiar vídeo + recodificar solo el audio?
+
+        El códec de vídeo ya lo decodifica el navegador (h264/vp9/…) y lo
+        que rompe la reproducción es el contenedor o el audio (p. ej. pcm
+        dentro de .mov). Copiar el vídeo y recodificar el audio son
+        segundos; transcodificar el vídeo completo, minutos.
+        """
+        if not info or info.get("video") not in VIDEO_NATIVO:
+            return False
+        return not _es_10bit(info.get("pix"))
+
+    def _cmd_codificacion(self, ruta, part, enc, enc_args, info):
+        """Comando de transcodificación a MP4 (H.264 + AAC), tope 1080p.
+
+        Fase 4.2: `-vf scale=-2:1080` solo si la fuente pasa de 1080p (el
+        ancho se ajusta a par para la croma submuestreada; nunca se escala
+        hacia arriba). Un 4K transcodificado a 1080p ahorra minutos de CPU
+        y gigas de caché.
+        """
+        alto = (info or {}).get("h") or 0
+        vf = ["-vf", "scale=-2:1080"] if alto > 1080 else []
+        return [self.ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error",
+                "-progress", "pipe:1", "-y", "-i", str(ruta),
+                "-map", "0:v:0", "-map", "0:a:0?",
+                "-c:v", enc, *enc_args, "-pix_fmt", "yuv420p", *vf,
+                "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
+                "-f", "mp4", str(part)]
 
     # --- caché ------------------------------------------------------------------
     def _nombre(self, fid, clave) -> str:
@@ -328,7 +453,12 @@ class CacheVideos:
             pass
 
     def _evict_lru(self):
-        """Borra los más antiguos (atime) hasta caber en el presupuesto."""
+        """Borra los más antiguos hasta caber en el presupuesto.
+
+        Fase 4.3: los directorios HLS también cuentan. Los MP4 se ordenan
+        por atime (cuándo se sirvieron) y los directorios por mtime (cuándo
+        se terminaron de generar).
+        """
         try:
             infos = []
             total = 0
@@ -337,39 +467,74 @@ class CacheVideos:
                     st = p.stat()
                 except OSError:
                     continue
-                infos.append((st.st_atime, p))
+                infos.append((st.st_atime, p, st.st_size))
                 total += st.st_size
+            for d in self.dir.glob("hls_*"):
+                try:
+                    if not d.is_dir():
+                        continue
+                    tam = sum(f.stat().st_size for f in d.glob("*") if f.is_file())
+                    infos.append((d.stat().st_mtime, d, tam))
+                    total += tam
+                except OSError:
+                    continue
         except OSError:
             return
         if total <= self.presupuesto:
             return
-        for _, p in sorted(infos):
+        for _, p, tam in sorted(infos):
             if total <= self.presupuesto:
                 break
             try:
-                total -= p.stat().st_size
-                p.unlink()
+                total -= tam
+                if p.is_dir():
+                    shutil.rmtree(p, ignore_errors=True)
+                else:
+                    p.unlink()
             except OSError:
                 pass
 
     def tamaño_total(self) -> int:
+        """Bytes del caché: MP4 transcodificados + directorios HLS (Fase 4.3)."""
         try:
-            return sum(p.stat().st_size for p in self.dir.glob("v*_*.mp4")
-                       if p.is_file())
+            total = sum(p.stat().st_size for p in self.dir.glob("v*_*.mp4")
+                        if p.is_file())
+            for d in self.dir.glob("hls_*"):
+                if d.is_dir():
+                    total += sum(f.stat().st_size for f in d.glob("*")
+                                 if f.is_file())
+            return total
         except OSError:
             return 0
 
     def limpiar(self) -> tuple:
-        """Borra todo el caché; devuelve (bytes_liberados, borrados)."""
+        """Borra todo el caché (MP4, parciales y directorios HLS).
+
+        Los originales nunca se tocan: el caché es regenerable. Fase 4.3:
+        los directorios hls_* también se borran.
+        """
         liberados = borrados = 0
         try:
             archivos = list(self.dir.glob("v*_*.mp4")) + list(self.dir.glob("v*.part"))
         except OSError:
-            return 0, 0
+            archivos = []
         for p in archivos:
             try:
                 liberados += p.stat().st_size
                 p.unlink()
+                borrados += 1
+            except OSError:
+                pass
+        try:
+            dirs = list(self.dir.glob("hls_*"))
+        except OSError:
+            dirs = []
+        for d in dirs:
+            try:
+                if not d.is_dir():
+                    continue
+                liberados += sum(f.stat().st_size for f in d.glob("*") if f.is_file())
+                shutil.rmtree(d, ignore_errors=True)
                 borrados += 1
             except OSError:
                 pass
@@ -514,89 +679,44 @@ class CacheVideos:
         part = self.dir / (nombre + ".part")
         info = self.sondar(ruta)
         dur = (info or {}).get("duracion_ms")
-        cmd = [self.ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error",
-               "-progress", "pipe:1", "-y", "-i", ruta,
-               "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264",
-               "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
-               "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
-               "-f", "mp4",  # el .part del parcial no delata el muxer: forzarlo
-               str(part)]
-        try:
-            self.dir.mkdir(parents=True, exist_ok=True)
-            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
-                                    stderr=subprocess.STDOUT, text=True,
-                                    encoding="utf-8", errors="replace",
-                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        except Exception as exc:
-            with self._lock:
-                h = self._hijos.get(fid)
-                if h:
-                    h["estado"], h["mensaje"] = "error", f"No se pudo iniciar ffmpeg: {exc}"
-            return
-        # Hilo lector: la stdout de ffmpeg va a una cola y este hilo solo la
-        # consume CON TIMEOUT. Un ffmpeg colgado (sin salida) se detecta y se
-        # mata aquí: ninguna conversión queda trabajando en segundo plano
-        # indefinidamente. El sentinel None marca el fin real de la salida.
-        salida = proc.stdout
-        if salida is None:
-            with self._lock:
-                h = self._hijos.get(fid)
-                if h:
-                    h["estado"] = "error"
-                    h["mensaje"] = "ffmpeg no abrió la salida de progreso."
-            return
-        cola: "queue.Queue" = queue.Queue()
-
-        def _leer():
+        # Codificación elegida (Fase 4.2): si el códec de vídeo ya es
+        # nativo y lo que rompe la reproducción es el contenedor o el
+        # audio, remux (copiar vídeo + recodificar audio); si no,
+        # transcodificar con el encoder hardware sondeado (o libx264),
+        # con tope de 1080p.
+        hw = False
+        if self._remux_ok(info):
+            cmd = [self.ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error",
+                   "-progress", "pipe:1", "-y", "-i", str(ruta),
+                   "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy",
+                   "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
+                   "-f", "mp4", str(part)]
+        else:
+            enc, enc_args = self.encoder_video()
+            hw = enc != "libx264"
+            cmd = self._cmd_codificacion(ruta, part, enc, enc_args, info)
+        code, lineas_err, stall = self._ejecutar_ffmpeg(cmd, fid, dur, self._hijos)
+        if code != 0 and not stall and hw and not self._cancelado(self._hijos, fid):
+            # Encoder hardware sondeado pero inoperante (sin GPU/driver
+            # activo): el fallback automático es libx264 (Fase 4.2).
+            cmd = self._cmd_codificacion(ruta, part, "libx264",
+                                         ["-preset", "veryfast", "-crf", "20"], info)
+            code, lineas_err, stall = self._ejecutar_ffmpeg(cmd, fid, dur, self._hijos)
+        if self._cancelado(self._hijos, fid):
+            # cancelar(): el visor se cerró o se navegó; el trabajo se
+            # descarta y el estado queda «cancelado», no «error».
             try:
-                for linea in salida:
-                    cola.put(linea)
-            except Exception:
+                part.unlink()
+            except OSError:
                 pass
-            finally:
-                cola.put(None)
-
-        threading.Thread(target=_leer, daemon=True,
-                         name=f"video-cache-lec-{fid}").start()
-        lineas_err = []
-        stall = False
-        try:
-            while True:
-                try:
-                    linea = cola.get(timeout=_STALL_S)
-                except queue.Empty:
-                    if proc.poll() is not None:
-                        break  # salió sin enviar sentinel (carrera): fin normal
-                    stall = True
-                    try:
-                        proc.kill()
-                    except Exception:
-                        pass
-                    break
-                if linea is None:
-                    break
-                s = linea.strip()
-                if not s:
-                    continue
-                if s.startswith("out_time="):
-                    if dur:
-                        ms = _parse_out_time(s.split("=", 1)[1])
-                        if ms is not None:
-                            pct = max(0, min(99, int(ms * 100 / dur)))
-                            with self._lock:
-                                h = self._hijos.get(fid)
-                                if h:
-                                    h["progreso"] = pct
-                    continue
-                if s.startswith(("progress=", "total_size=", "bitrate=",
-                                 "speed=", "eta=", "dup_frames=", "drop_frames=",
-                                 "frame=", "video:", "stream_")):
-                    continue  # resto del protocolo -progress: no es un error
-                lineas_err.append(s)  # -loglevel error: lo demás es un error real
-            code = proc.wait()
-        except Exception:
-            code = -1
-            _log.exception("ffmpeg falló para el fid %s", fid)
+            with self._lock:
+                h = self._hijos.get(fid)
+                if h:
+                    h["estado"], h["progreso"], h["mensaje"] = "cancelado", 0, ""
+            return
+        # (el consumo de la salida de ffmpeg —cola con timeout, detección
+        # de colgado y parseo de progreso— vive en _ejecutar_ffmpeg,
+        # compartido con el worker HLS)
         if stall:
             try:
                 part.unlink()
@@ -716,4 +836,292 @@ class CacheVideos:
                     texto = " ".join(lineas_err)[-400:].strip()
                     h["estado"] = "error"
                     h["mensaje"] = (f"No se pudo transcodificar. {texto}" if texto
-                                    else f"No se pudo transcodificar (código {code}).")
+                                    else f"No se pudo transcodificar (código {code})")
+
+    # --- ejecución de ffmpeg (compartida MP4/HLS, Fase 4.2) ----------------------
+    def _ejecutar_ffmpeg(self, cmd, fid, dur, registro, hls_dir=None):
+        """Lanza `cmd` y devuelve (code, lineas_err, stall); anota en `registro`.
+
+        La stdout se consume con un hilo y timeout: un ffmpeg colgado (sin
+        salida durante _STALL_S segundos) se detecta y se mata aquí, así
+        ningún trabajo queda bloqueado para siempre. `registro` es el dict
+        de estados (self._hijos o self._hls) donde se anota el progreso y
+        se deja el proceso registrado para que cancelar() pueda matarlo.
+
+        `hls_dir` (Fase 4.3): directorio de salida del muxer HLS; en cuanto
+        aparece su index.m3u8 (primer segmento codificado) el estado pasa a
+        «streaming» — el visor puede conectar hls.js sin esperar al final.
+        """
+        try:
+            self.dir.mkdir(parents=True, exist_ok=True)
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, text=True,
+                                    encoding="utf-8", errors="replace",
+                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except Exception as exc:
+            with self._lock:
+                h = registro.get(fid)
+                if h:
+                    h["estado"], h["mensaje"] = "error", f"No se pudo iniciar ffmpeg: {exc}"
+            return -1, [f"No se pudo iniciar ffmpeg: {exc}"], False
+        with self._lock:
+            h = registro.get(fid)
+            if h:
+                h["proc"] = proc  # cancelar() lo mata desde fuera
+        # Hilo lector: la stdout va a una cola y este hilo solo la consume
+        # CON TIMEOUT. El sentinel None marca el fin real de la salida.
+        salida = proc.stdout
+        if salida is None:
+            with self._lock:
+                h = registro.get(fid)
+                if h:
+                    h["estado"] = "error"
+                    h["mensaje"] = "ffmpeg no abrió la salida de progreso."
+            return -1, ["ffmpeg no abrió la salida de progreso."], False
+        cola = queue.Queue()
+
+        def _leer():
+            try:
+                for linea in salida:
+                    cola.put(linea)
+            except Exception:
+                pass
+            finally:
+                cola.put(None)
+
+        threading.Thread(target=_leer, daemon=True,
+                         name=f"video-ffmpeg-lec-{fid}").start()
+        lineas_err = []
+        stall = False
+        try:
+            while True:
+                try:
+                    linea = cola.get(timeout=_STALL_S)
+                except queue.Empty:
+                    if proc.poll() is not None:
+                        break  # salió sin enviar sentinel (carrera): fin normal
+                    stall = True
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+                    break
+                if linea is None:
+                    break
+                s = linea.strip()
+                if not s:
+                    continue
+                if s.startswith("out_time="):
+                    if dur:
+                        ms = _parse_out_time(s.split("=", 1)[1])
+                        if ms is not None:
+                            pct = max(0, min(99, int(ms * 100 / dur)))
+                            with self._lock:
+                                h = registro.get(fid)
+                                if h:
+                                    h["progreso"] = pct
+                    if hls_dir is not None:
+                        with self._lock:
+                            h = registro.get(fid)
+                            if (h and h.get("estado") == "trabajando"
+                                    and not h.get("cancelar")
+                                    and (hls_dir / "index.m3u8").is_file()):
+                                h["estado"] = "streaming"  # primer segmento listo
+                    continue
+                if s.startswith(("progress=", "total_size=", "bitrate=",
+                                 "speed=", "eta=", "dup_frames=", "drop_frames=",
+                                 "frame=", "video:", "stream_")):
+                    continue  # resto del protocolo -progress: no es un error
+                lineas_err.append(s)  # -loglevel error: lo demás es un error real
+            code = proc.wait()
+        except Exception:
+            code = -1
+            _log.exception("ffmpeg falló para el fid %s", fid)
+        finally:
+            with self._lock:
+                h = registro.get(fid)
+                if h:
+                    h.pop("proc", None)
+        return code, lineas_err, stall
+
+    def _cancelado(self, registro, fid) -> bool:
+        """¿cancelar() marcó el trabajo de `fid` en `registro`?"""
+        with self._lock:
+            h = registro.get(fid)
+            return bool(h and h.get("cancelar"))
+
+    # --- flujo HLS progresivo (Fase 4.3) -----------------------------------------
+    def iniciar_hls(self, fid, ruta, mtime, tam):
+        """Arranca (o consulta) el flujo HLS progresivo de `ruta`.
+
+        ffmpeg transcodifica por segmentos y va publicando index.m3u8 +
+        seg_%04d.ts: el visor puede empezar a reproducir con el primer
+        segmento («streaming») sin esperar al archivo completo. Un proceso
+        por (archivo, versión): llamadas repetidas solo leen el estado
+        (estado_hls). Un flujo cancelado o fallido se regenera de cero.
+        """
+        fid = int(fid)
+        ruta = Path(ruta)
+        with self._lock:
+            h = self._hls.get(fid)
+            if h and h.get("estado") in ("trabajando", "streaming"):
+                return self._estado_locked(h)
+            if h and h.get("estado") == "listo":
+                # ¿sigue vigente la versión pedida? (la identidad vive en
+                # el nombre del directorio; si cambió, se regenera)
+                try:
+                    nombre = nombre_hls(fid, clave_original(ruta, os.stat(ruta)))
+                except OSError:
+                    nombre = None
+                if nombre and (self.dir / nombre / "index.m3u8").is_file():
+                    return self._estado_locked(h)
+            if not self.ffmpeg:
+                return {"estado": "error", "progreso": 0,
+                        "mensaje": ("No se encontró ffmpeg en este equipo: no se "
+                                    "puede generar el flujo progresivo.")}
+            if not ruta.is_file():
+                return {"estado": "error", "progreso": 0,
+                        "mensaje": "El archivo ya no existe en disco."}
+            try:
+                clave = clave_original(ruta, os.stat(ruta))
+            except OSError:
+                clave = None
+            # la clave de deduplicación entre instancias lleva «hls»: un
+            # trabajo HLS nunca colisiona con el MP4 del mismo archivo
+            reg = (str(self.dir), fid, clave, "hls") if clave is not None else None
+            h = {"estado": "trabajando", "progreso": 0, "mensaje": "", "thread": None}
+            if reg is not None:
+                with _TRABAJOS_LOCK:
+                    vivo = _TRABAJOS_VIVOS.get(reg)
+                    if vivo is not None and vivo.get("estado") in ("trabajando", "streaming"):
+                        self._hls[fid] = vivo  # misma fuente: se reutiliza
+                        return self._estado_locked(vivo)
+                    _TRABAJOS_VIVOS[reg] = h
+            self._hls[fid] = h
+            h["thread"] = threading.Thread(
+                target=self._trabajador_hls, args=(fid, str(ruta), reg, h),
+                daemon=True, name=f"video-hls-{fid}")
+            h["thread"].start()
+            return self._estado_locked(h)
+
+    def estado_hls(self, fid) -> dict:
+        """Estado del flujo HLS de `fid`: trabajando/streaming/listo/error."""
+        with self._lock:
+            h = self._hls.get(int(fid))
+            if not h:
+                return {"estado": "desconocido", "progreso": 0, "mensaje": ""}
+            return self._estado_locked(h)
+
+    def cancelar(self, fid) -> bool:
+        """Cancela el trabajo en curso de `fid` (MP4 o HLS), si lo hay.
+
+        El visor lo llama al cerrarse o navegar: se marca el trabajo y se
+        mata el proceso ffmpeg; el worker limpia sus parciales/directorios
+        al verse cancelado y el estado queda «cancelado» (reintentable).
+        """
+        fid = int(fid)
+        with self._lock:
+            for registro in (self._hijos, self._hls):
+                h = registro.get(fid)
+                if h and h.get("estado") in ("trabajando", "streaming"):
+                    h["cancelar"] = True
+                    proc = h.get("proc")
+                    if proc is not None:
+                        try:
+                            proc.kill()
+                        except Exception:
+                            pass
+                    return True
+        return False
+
+    def _trabajador_hls(self, fid, ruta, reg=None, reg_h=None):
+        """Genera el flujo HLS de `ruta` en hls_<fid>_<clave> (Fase 4.3).
+
+        Mismo encoder que la transcodificación MP4 (hardware o libx264) y
+        el mismo tope de 1080p; los segmentos se publican conforme se
+        codifican (-hls_time 2), así el visor reproduce en ~1-3 s. Al
+        cancelar o fallar, el directorio se borra: la siguiente llamada lo
+        regenera de cero.
+        """
+        directorio = None
+        try:
+            try:
+                st0 = os.stat(ruta)
+                nombre = nombre_hls(fid, clave_original(ruta, st0))
+            except OSError:
+                with self._lock:
+                    h = self._hls.get(fid)
+                    if h:
+                        h["estado"], h["mensaje"] = "error", "El archivo ya no existe en disco."
+                return
+            directorio = self.dir / nombre
+            with _PARTS_LOCK:
+                _PARTS_VIVOS.add(directorio)
+            if directorio.is_dir():
+                shutil.rmtree(directorio, ignore_errors=True)
+            directorio.mkdir(parents=True, exist_ok=True)
+            info = self.sondar(ruta)
+            dur = (info or {}).get("duracion_ms")
+            alto = (info or {}).get("h") or 0
+            vf = ["-vf", "scale=-2:1080"] if alto > 1080 else []
+
+            def _cmd_hls(enc, enc_args):
+                return [self.ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error",
+                        "-progress", "pipe:1", "-y", "-i", ruta,
+                        "-map", "0:v:0", "-map", "0:a:0?",
+                        "-c:v", enc, *enc_args, "-pix_fmt", "yuv420p", *vf,
+                        "-c:a", "aac", "-b:a", "192k",
+                        "-f", "hls", "-hls_time", "2", "-hls_list_size", "0",
+                        "-hls_flags", "append_list+temp_file",
+                        "-hls_segment_filename", str(directorio / "seg_%04d.ts"),
+                        str(directorio / "index.m3u8")]
+
+            enc, enc_args = self.encoder_video()
+            hw = enc != "libx264"
+            code, lineas_err, stall = self._ejecutar_ffmpeg(
+                _cmd_hls(enc, enc_args), fid, dur, self._hls, hls_dir=directorio)
+            if code != 0 and not stall and hw and not self._cancelado(self._hls, fid):
+                # El encoder hardware sondeado no resulta operante (sin GPU o
+                # driver activo): el fallback automático es libx264 (Fase 4.2,
+                # igual que el worker MP4). El directorio se limpia antes:
+                # los segmentos parciales de un intento fallido no deben
+                # contaminar la playlist del reintento (append_list acumula).
+                shutil.rmtree(directorio, ignore_errors=True)
+                directorio.mkdir(parents=True, exist_ok=True)
+                code, lineas_err, stall = self._ejecutar_ffmpeg(
+                    _cmd_hls("libx264", ["-preset", "veryfast", "-crf", "20"]),
+                    fid, dur, self._hls, hls_dir=directorio)
+            with self._lock:
+                h = self._hls.get(fid)
+                if h:
+                    if h.get("cancelar"):
+                        h["estado"], h["progreso"], h["mensaje"] = "cancelado", 0, ""
+                    elif code == 0 and (directorio / "index.m3u8").is_file():
+                        h["estado"], h["progreso"], h["mensaje"] = "listo", 100, ""
+                    elif stall:
+                        h["estado"], h["mensaje"] = "error", ("El flujo HLS está tardando "
+                                                              "demasiado; se ha detenido.")
+                    else:
+                        texto = " ".join(lineas_err)[-400:].strip()
+                        h["estado"] = "error"
+                        h["mensaje"] = (f"No se pudo generar el flujo HLS. {texto}" if texto
+                                        else f"No se pudo generar el flujo HLS (código {code})")
+        except Exception:
+            _log.exception("el worker HLS falló para el fid %s", fid)
+            with self._lock:
+                h = self._hls.get(fid)
+                if h:
+                    h["estado"] = "error"
+                    h["mensaje"] = "No se pudo generar el flujo HLS."
+        finally:
+            if directorio is not None:
+                with self._lock:
+                    h = self._hls.get(fid)
+                    if h and h.get("estado") in ("cancelado", "error"):
+                        shutil.rmtree(directorio, ignore_errors=True)
+                with _PARTS_LOCK:
+                    _PARTS_VIVOS.discard(directorio)
+            if reg is not None:
+                with _TRABAJOS_LOCK:
+                    if _TRABAJOS_VIVOS.get(reg) is reg_h:
+                        del _TRABAJOS_VIVOS[reg]

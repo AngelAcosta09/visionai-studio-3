@@ -948,3 +948,204 @@ test('visor-persona cierra el visor y navega a la galería filtrada por la perso
   assert.equal(h.run('S.filtros.persona_id'), 3);
   assert.equal(h.run('S.ctxNombre'), 'Persona: Ana');
 });
+
+/* --- Fase 4.3/4.4: reproductor HLS local (hls.js empaquetado en vendor/) --------
+   El visor intenta HLS primero cuando falla el códec nativo (arranque ~1-3 s);
+   sin hls.js operativo hay respaldo honesto a la transcodificación MP4. */
+function mkHls(opts = {}) {
+  const supported = opts.supported !== false;
+  class HlsStub {
+    constructor(cfg) {
+      this.config = cfg;
+      this.loaded = null;
+      this.attached = null;
+      this.destroyed = false;
+      this._ev = {};
+      HlsStub.instances.push(this);
+    }
+    static isSupported() { return supported; }
+    loadSource(s) { this.loaded = s; }
+    attachMedia(v) { this.attached = v; }
+    on(t, f) { (this._ev[t] = this._ev[t] || []).push(f); }
+    destroy() { this.destroyed = true; }
+    fire(t, arg) { (this._ev[t] || []).forEach(f => f({}, arg)); }
+  }
+  HlsStub.Events = {ERROR: 'hlsError', MANIFEST_PARSED: 'hlsManifestParsed'};
+  HlsStub.instances = [];
+  return HlsStub;
+}
+
+test('HLS: un fallo de decodificador reproduce vía hls.js cuando está disponible', async () => {
+  const h = harness();
+  const video = mkVideo();
+  const vp = mkVp(video);
+  h.context.viewer = {querySelector: () => vp};
+  const calls = [];
+  h.api.video_src = () => { calls.push(['src']); return {ok: true, src: 'http://127.0.0.1/v/1'}; };
+  h.api.video_hls_preparar = () => { calls.push(['hls-preparar']); return {ok: true, estado: 'trabajando'}; };
+  let polls = 0;
+  h.api.video_hls_estado = () => { polls++; return polls < 2 ? {ok: true, estado: 'trabajando'} : {ok: true, estado: 'streaming'}; };
+  h.api.video_hls_url = () => { calls.push(['hls-url']); return {ok: true, src: 'http://127.0.0.1:8765/media/x/1/hls/index.m3u8'}; };
+  const HlsStub = mkHls();
+  h.context.window.Hls = HlsStub;
+  h.run('S.volumen = 0.8; S.muteado = false;');
+  h.run('cablegarVideo(viewer, 1)');
+  await new Promise(r => setImmediate(r));
+  assert.equal(video.src, 'http://127.0.0.1/v/1', 'el original nativo se intenta primero');
+  video.error = {code: 3};
+  video.fire('error');
+  await new Promise(r => setImmediate(r));
+  assert.ok(calls.some(c => c[0] === 'hls-preparar'), 'el fallo nativo arranca el HLS');
+  for (let i = 0; i < 5; i++) { await h.flushTimers(); await new Promise(r => setImmediate(r)); }
+  const inst = HlsStub.instances[HlsStub.instances.length - 1];
+  assert.ok(inst, 'se instancia hls.js');
+  assert.equal(inst.loaded, 'http://127.0.0.1:8765/media/x/1/hls/index.m3u8', 'la playlist local se sirve por HLS');
+  assert.equal(inst.attached, video, 'el <video> del visor se adjunta al flujo');
+  assert.equal(video.src, 'http://127.0.0.1/v/1', 'no se pisa la fuente nativa con la caché');
+  assert.ok(!calls.some(c => c[0] === 'preparar'), 'HLS operativo: sin transcodificación MP4');
+  h.run('detenerVideo()');
+});
+
+test('HLS: sin hls.js operativo hay respaldo honesto a la transcodificación MP4', async () => {
+  const h = harness();
+  const video = mkVideo();
+  const vp = mkVp(video);
+  h.context.viewer = {querySelector: () => vp};
+  const calls = [];
+  let srcCalls = 0;
+  h.api.video_src = (id, forzar) => {
+    srcCalls++;
+    calls.push(['src', !!forzar]);
+    return srcCalls === 1 ? {ok: true, src: 'http://127.0.0.1/v/1'}
+                          : {ok: true, src: 'http://127.0.0.1/v/1/c', modo: 'transcodificado'};
+  };
+  h.api.video_hls_preparar = () => ({ok: true, estado: 'trabajando'});
+  h.api.video_hls_estado = () => ({ok: true, estado: 'listo'});  // el backend dice que ya
+  h.api.video_preparar = () => { calls.push(['preparar']); return {ok: true, estado: 'trabajando'}; };
+  let polls = 0;
+  h.api.video_estado_transcod = () => { polls++; return polls < 2 ? {ok: true, estado: 'trabajando'} : {ok: true, estado: 'listo'}; };
+  const HlsStub = mkHls({supported: false});  // isSupported() false
+  h.context.window.Hls = HlsStub;
+  h.run('S.volumen = 0.8; S.muteado = false;');
+  h.run('cablegarVideo(viewer, 1)');
+  await new Promise(r => setImmediate(r));
+  video.error = {code: 3};
+  video.fire('error');
+  await new Promise(r => setImmediate(r));
+  for (let i = 0; i < 6; i++) { await h.flushTimers(); await new Promise(r => setImmediate(r)); }
+  assert.ok(calls.some(c => c[0] === 'preparar'), 'sin hls.js se degrada a MP4');
+  const inst = HlsStub.instances[HlsStub.instances.length - 1];
+  assert.ok(!inst || inst.loaded === null, 'la instancia HLS no llega a servir nada');
+  assert.equal(video.src, 'http://127.0.0.1/v/1/c', 'termina reproduciendo la caché transcodificada');
+  h.run('detenerVideo()');
+});
+
+test('HLS: un error fatal de hls.js degrada a la transcodificación MP4', async () => {
+  const h = harness();
+  const video = mkVideo();
+  const vp = mkVp(video);
+  h.context.viewer = {querySelector: () => vp};
+  const calls = [];
+  let srcCalls = 0;
+  h.api.video_src = (id, forzar) => {
+    srcCalls++;
+    return srcCalls === 1 ? {ok: true, src: 'http://127.0.0.1/v/1'}
+                          : {ok: true, src: 'http://127.0.0.1/v/1/c', modo: 'transcodificado'};
+  };
+  h.api.video_hls_preparar = () => { calls.push(['hls-preparar']); return {ok: true, estado: 'listo'}; };
+  h.api.video_hls_url = () => ({ok: true, src: 'http://127.0.0.1:8765/media/x/1/hls/index.m3u8'});
+  h.api.video_preparar = () => { calls.push(['preparar']); return {ok: true, estado: 'trabajando'}; };
+  h.api.video_estado_transcod = () => ({ok: true, estado: 'listo'});
+  const HlsStub = mkHls();
+  h.context.window.Hls = HlsStub;
+  h.run('S.volumen = 0.8; S.muteado = false;');
+  h.run('cablegarVideo(viewer, 1)');
+  await new Promise(r => setImmediate(r));
+  video.error = {code: 4};
+  video.fire('error');
+  await new Promise(r => setImmediate(r));
+  const inst = HlsStub.instances[HlsStub.instances.length - 1];
+  assert.ok(inst && inst.loaded, 'el flujo HLS se sirve');
+  inst.fire(HlsStub.Events.ERROR, {fatal: true});  // playback error irrecuperable
+  await new Promise(r => setImmediate(r));
+  for (let i = 0; i < 4; i++) { await h.flushTimers(); await new Promise(r => setImmediate(r)); }
+  assert.equal(inst.destroyed, true, 'la instancia defectuosa se libera');
+  assert.ok(calls.some(c => c[0] === 'preparar'), 'el respaldo MP4 arranca tras el fallo fatal');
+  assert.equal(video.src, 'http://127.0.0.1/v/1/c', 'termina en la caché transcodificada');
+  h.run('detenerVideo()');
+});
+
+test('player: J/L saltan ±5 s y se limitan a [0, duración]', async () => {
+  const h = harness();
+  const video = mkVideo();
+  const vp = mkVp(video);
+  h.context.viewer = {querySelector: () => vp};
+  h.api.video_src = () => ({ok: true, src: 'http://127.0.0.1/v/1'});
+  h.run('S.volumen = 0.8; S.muteado = false;');
+  h.run('cablegarVideo(viewer, 1)');
+  await new Promise(r => setImmediate(r));
+  video.duration = 12;
+  video.fire('loadedmetadata');  // fija s.duracion (ms)
+  assert.ok(typeof vp._nativoSaltar === 'function');
+  video.currentTime = 10;
+  vp._nativoSaltar(-5);
+  assert.equal(video.currentTime, 5);
+  video.currentTime = 2;
+  vp._nativoSaltar(-5);
+  assert.equal(video.currentTime, 0, 'no baja de cero');
+  video.currentTime = 10;
+  vp._nativoSaltar(5);
+  assert.ok(Math.abs(video.currentTime - 11.75) < 1e-9, 'se frena antes del final (duración - 0.25 s)');
+  h.run('detenerVideo()');
+});
+
+test('player: el selector de velocidad se aplica al reproducir el flujo HLS', async () => {
+  const h = harness();
+  const video = mkVideo();
+  video.playbackRate = 1;
+  const vel = mkEl({value: '2'});
+  const vp = mkVp(video);
+  vp._nodes['.vp-vel'] = vel;
+  vp.querySelector = s => vp._nodes[s] || null;
+  h.context.viewer = {querySelector: () => vp};
+  h.api.video_src = () => ({ok: true, src: 'http://127.0.0.1/v/1'});
+  h.api.video_hls_preparar = () => ({ok: true, estado: 'listo'});
+  h.api.video_hls_url = () => ({ok: true, src: 'http://127.0.0.1:8765/media/x/1/hls/index.m3u8'});
+  const HlsStub = mkHls();
+  h.context.window.Hls = HlsStub;
+  h.run('S.volumen = 0.8; S.muteado = false;');
+  h.run('cablegarVideo(viewer, 1)');
+  await new Promise(r => setImmediate(r));
+  video.error = {code: 3};
+  video.fire('error');
+  await new Promise(r => setImmediate(r));
+  const inst = HlsStub.instances[HlsStub.instances.length - 1];
+  inst.fire(HlsStub.Events.MANIFEST_PARSED);
+  assert.equal(video.playbackRate, 2, 'la velocidad elegida se aplica al arrancar el flujo');
+  h.run('detenerVideo()');
+});
+
+test('player: detenerVideo cancela el backend y libera la instancia HLS', async () => {
+  const h = harness();
+  const video = mkVideo();
+  const vp = mkVp(video);
+  h.context.viewer = {querySelector: () => vp};
+  const calls = [];
+  h.api.video_src = () => ({ok: true, src: 'http://127.0.0.1/v/1'});
+  h.api.video_hls_preparar = () => ({ok: true, estado: 'listo'});
+  h.api.video_hls_url = () => ({ok: true, src: 'http://127.0.0.1:8765/media/x/1/hls/index.m3u8'});
+  h.api.video_cancelar = () => { calls.push(['cancelar']); return {ok: true, cancelado: true}; };
+  const HlsStub = mkHls();
+  h.context.window.Hls = HlsStub;
+  h.run('S.volumen = 0.8; S.muteado = false;');
+  h.run('cablegarVideo(viewer, 1)');
+  await new Promise(r => setImmediate(r));
+  video.error = {code: 3};
+  video.fire('error');
+  await new Promise(r => setImmediate(r));
+  const inst = HlsStub.instances[HlsStub.instances.length - 1];
+  assert.ok(inst && inst.loaded, 'flujo HLS activo antes de cerrar');
+  h.run('detenerVideo()');
+  assert.equal(inst.destroyed, true, 'hls.js se destruye al cerrar el visor');
+  assert.ok(calls.some(c => c[0] === 'cancelar'), 'se avisa al backend para matar el ffmpeg huérfano');
+});

@@ -1122,6 +1122,12 @@ async function renderAjustes() {
   const e = S.estado || {};
   const aj = e.ajustes || {};
   const mod = e.modelos || {};
+  /* tamaño del caché de vídeos (Fase 4.4); si el backend no lo expone, "—" */
+  let tamVideo = "—";
+  try {
+    const r = await api("video_tamano_cache");
+    if (r && r.ok) tamVideo = bytes(r.bytes || 0);
+  } catch (_) {}
   $("#v-ajustes").innerHTML =
     `<div class="greet"><div class="gtext"><h1>Ajustes</h1><p>Apariencia, catálogo y privacidad. Todo se guarda en este equipo.</p></div></div>` +
     `<div class="sec-head"><h2>Apariencia</h2><span class="mu">Cuatro temas en claro y oscuro</span></div>` +
@@ -1140,6 +1146,13 @@ async function renderAjustes() {
     `<div class="row-der" style="grid-column:1/-1;gap:8px">` +
     `<button class="btn sm" data-accion="ajuste-catalogo">${ic("db")} Cambiar catálogo…</button>` +
     `<button class="btn sm" data-accion="mostrar-ruta" data-r="${esc(e.catalogo || "")}">${ic("external")} Mostrar</button>` +
+    `</div></div>` +
+    `<div class="sec-head"><h2>Vídeo</h2></div>` +
+    `<div class="panel glass kv">` +
+    `<div><span>Caché de vídeos</span><b class="mono">${esc(tamVideo)}</b></div>` +
+    `<div><span>Transcodificación</span><b>A demanda (HLS + MP4); los originales no se tocan</b></div>` +
+    `<div class="row-der" style="grid-column:1/-1;gap:8px">` +
+    `<button class="btn sm danger" data-accion="vid-cache-limpiar">Limpiar caché de vídeo</button>` +
     `</div></div>` +
     `<div class="sec-head"><h2>Motores de IA</h2></div>` +
     `<div class="panel glass">` +
@@ -1249,6 +1262,9 @@ const vpBarraHtml = () =>
   `<span class="vp-t">0:00 / –:––</span>` +
   `<input class="vp-seek" type="range" min="0" max="1000" value="0" step="1" aria-label="Buscar en el vídeo">` +
   `<input class="vp-vol" type="range" min="0" max="100" step="1" value="${Math.round(S.volumen * 100)}" aria-label="Volumen" title="Volumen">` +
+  `<select class="vp-vel" aria-label="Velocidad de reproducción" title="Velocidad de reproducción">` +
+  `<option value="0.5">0,5×</option><option value="1" selected>1×</option>` +
+  `<option value="1.5">1,5×</option><option value="2">2×</option></select>` +
   `<button class="vp-btn" data-vp="mute" aria-label="Silenciar">${ic(S.muteado ? "volx" : "vol")}</button>` +
   `<button class="vp-btn" data-vp="fs" aria-label="Pantalla completa">${ic("expand")}</button>` +
   `</div>`;
@@ -1334,7 +1350,8 @@ async function abrirVisor(id, navIds = null) {
       `<div class="vp" id="vp">` +
       `<video class="vp-video" ${d.grande ? `poster="${d.grande}"` : ""} preload="metadata" playsinline></video>` +
       `<div class="vp-prep" hidden><p class="vp-prep-t"></p><div class="vp-prep-bar"><i></i></div></div>` +
-      `<p class="vp-error" role="alert" hidden></p>` +
+      `<div class="vp-error" role="alert" hidden></div>` +
+      `<div class="vp-buf" role="status" hidden><span class="vp-buf-spin"></span> Almacenando…</div>` +
       `<button class="vp-big" data-vp="toggle" aria-label="Reproducir">${ic("play")}</button>` +
       vpBarraHtml() + `</div>`;
   } else {
@@ -1406,6 +1423,16 @@ function detenerVideo() {
   if (!sesion) return;
   sesion.activa = false;
   clearTimeout(sesion.timerPrep);
+  clearTimeout(sesion.timerHls);
+  /* Fase 4.4: cancelar el trabajo del backend (ffmpeg) para que no quede
+     un proceso huérfano consumiendo CPU/disco al cerrar el visor o navegar */
+  if (sesion.id != null) {
+    try { api("video_cancelar", sesion.id).catch(() => {}); } catch (_) {}
+  }
+  if (sesion.hls) {
+    try { sesion.hls.destroy(); } catch (_) {}
+    sesion.hls = null;
+  }
   const v = sesion.video;
   if (v) {
     try { v.pause(); } catch (_) {}
@@ -1437,9 +1464,11 @@ function cablegarVideo(root, id) {
   const prep = vp.querySelector(".vp-prep");
   const prepT = vp.querySelector(".vp-prep-t");
   const prepBar = vp.querySelector(".vp-prep-bar i");
-  const s = sesionVideo = {activa: true, video, duracion: 0, intentando: false,
-    ciclos: 0, timerPrep: null, sondeos: 0, falloNativo: false, quierePlay: false,
-    reanudar: false, posicion: 0};
+  const vel = vp.querySelector(".vp-vel");
+  const buf = vp.querySelector(".vp-buf");
+  const s = sesionVideo = {activa: true, video, id, duracion: 0, intentando: false,
+    ciclos: 0, timerPrep: null, timerHls: null, sondeos: 0, falloNativo: false,
+    quierePlay: false, reanudar: false, posicion: 0, hls: null, hlsIntentado: false};
   const vigente = () => s.activa && sesionVideo === s;
   const fmt = ms => ms == null || !isFinite(ms) ? '–:––'
     : `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
@@ -1472,7 +1501,7 @@ function cablegarVideo(root, id) {
         video.load();
         return;
       }
-      if (r && r.transcodificar && !s.intentando && s.ciclos < 2) { preparar(); return; }
+      if (r && r.transcodificar && !s.intentando && s.ciclos < 2) { iniciarHls(); return; }
       mostrarError((r && r.mensaje) || "No se pudo cargar el vídeo.");
     }).catch(e => mostrarError(String((e && e.message) || e)));
   };
@@ -1515,6 +1544,87 @@ function cablegarVideo(root, id) {
       sondear();
     }).catch(e => { s.intentando = false; mostrarError(String((e && e.message) || e)); });
   };
+  /* HLS local (Fase 4.3): el backend genera segmentos con ffmpeg y hls.js
+     (empaquetado en vendor/, cero red) los adjunta al <video>. Arranque en
+     ~1-3 s en vez de esperar la transcodificación completa. Si el reproductor
+     no está disponible o hay error fatal, respaldo a la transcodificación MP4
+     (preparar). Un intento por sesión (hlsIntentado): sin bucles. */
+  const conectarHls = (src) => {
+    if (!vigente()) return;
+    const H = window.Hls;
+    if (!H || typeof H.isSupported !== "function" || !H.isSupported()) {
+      s.intentando = false;  // preparar() comprobaría intentando y no haría nada
+      preparar();
+      return;
+    }
+    s.intentando = true;
+    const hls = new H({});
+    s.hls = hls;
+    hls.on(H.Events.ERROR, (_e, data) => {
+      if (!data || !data.fatal || !vigente()) return;
+      try { hls.destroy(); } catch (_) {}
+      s.hls = null;
+      s.intentando = false;
+      preparar();  // respaldo: transcodificación MP4
+    });
+    hls.on(H.Events.MANIFEST_PARSED, () => {
+      if (!vigente()) return;
+      s.intentando = false;
+      if (prep) prep.hidden = true;
+      if (vel) video.playbackRate = Number(vel.value) || 1;
+      if (s.quierePlay || s.reanudar) {
+        const reanudar = s.reanudar;
+        s.quierePlay = s.reanudar = false;
+        if (reanudar && s.posicion > 0) {
+          try { video.currentTime = s.posicion; } catch (_) {}
+        }
+        const p = video.play();
+        if (p && p.catch) p.catch(() => {});
+      }
+    });
+    hls.loadSource(src);
+    hls.attachMedia(video);
+  };
+  const iniciarHls = () => {
+    if (!vigente()) return;
+    if (s.intentando) { preparar(); return; }
+    if (s.hlsIntentado) { preparar(); return; }  // ya se intentó: directo a MP4
+    s.hlsIntentado = true;
+    s.intentando = true;
+    mostrarPrep("Preparando el vídeo…", 0);
+    const conectar = () => {
+      api("video_hls_url", id).then(u => {
+        if (!vigente()) return;
+        if (u && u.ok && u.src) { conectarHls(u.src); return; }
+        s.intentando = false;
+        preparar();
+      }).catch(() => { if (vigente()) { s.intentando = false; preparar(); } });
+    };
+    const sondearHls = () => {
+      if (!vigente()) return;
+      if (++s.sondeos > 750) {  // mismo techo que el sondeo MP4: sin bucle infinito
+        s.intentando = false;
+        mostrarError("El vídeo está tardando demasiado en prepararse. "
+          + "Puedes usar «Abrir» para reproducirlo externamente.");
+        return;
+      }
+      api("video_hls_estado", id).then(r => {
+        if (!vigente()) return;
+        if (r && (r.estado === "streaming" || r.estado === "listo")) { conectar(); return; }
+        if (r && r.estado === "error") { s.intentando = false; preparar(); return; }
+        const pct = r && r.progreso != null ? r.progreso : null;
+        mostrarPrep(pct != null ? `Preparando el vídeo… ${pct}%` : "Preparando el vídeo…", pct);
+        s.timerHls = setTimeout(sondearHls, 600);
+      }).catch(() => { if (vigente()) s.timerHls = setTimeout(sondearHls, 1200); });
+    };
+    api("video_hls_preparar", id).then(r => {
+      if (!vigente()) return;
+      if (!r || r.ok === false) { s.intentando = false; preparar(); return; }
+      if (r.estado === "streaming" || r.estado === "listo") { conectar(); return; }
+      if (r.estado === "error") { s.intentando = false; preparar(); return; }
+      sondearHls();
+    }).catch(() => { if (vigente()) { s.intentando = false; preparar(); } });
+  };
   video.addEventListener('loadedmetadata', () => {
     if (!vigente()) return;
     s.duracion = (video.duration || 0) * 1000;
@@ -1553,15 +1663,15 @@ function cablegarVideo(root, id) {
     }
     if (code !== 3 && code !== 4) return;
     if (!s.intentando && s.ciclos < 2) {
-      /* fallo nativo (incluido el intento «probar_nativo» de HEVC): guardar
-         posición/intención y forzar la versión transcodificada en el
-         siguiente video_src. No es un caso raro ni un fallo anticipado: el
-         decodificador HEVC depende de la máquina y canPlayType no lo
-         anuncia — el navegador acaba de votar con este error */
+      /* fallo nativo (incluido el intento «probar_nativo» de HEVC): HLS
+         primero (arranque ~1-3 s, Fase 4.3) con respaldo a la transcodificación
+         MP4 si no estuviera disponible. Se conservan posición/intención y
+         falloNativo para que, si HLS también falla, el respaldo sirva la
+         versión transcodificada. El navegador acaba de votar con este error */
       s.falloNativo = true;
       s.posicion = video.currentTime || 0;
       s.reanudar = !video.paused;
-      preparar();
+      iniciarHls();
       return;
     }
     mostrarError("El navegador no pudo decodificar este vídeo. "
@@ -1593,6 +1703,13 @@ function cablegarVideo(root, id) {
   vp._nativoToggle = alternar;
   vp._nativoMute = () => { S.muteado = !S.muteado; video.muted = S.muteado; pintar(); };
   vp._nativoSeek = ms => { if (vigente() && s.duracion) video.currentTime = ms / 1000; };
+  /* salto ±segundos (Fase 4.4, teclas J/L); las flechas siguen navegando */
+  vp._nativoSaltar = seg => {
+    if (!vigente() || !s.duracion) return;
+    const dur = s.duracion / 1000;
+    const t = Math.min(Math.max((video.currentTime || 0) + seg, 0), Math.max(dur - 0.25, 0));
+    try { video.currentTime = t; } catch (_) {}
+  };
   video.addEventListener('click', alternar);
   vp.addEventListener('click', e => {
     const b = e.target.closest('[data-vp]');
@@ -1610,6 +1727,16 @@ function cablegarVideo(root, id) {
     video.volume = S.volumen;
     if (S.volumen > 0 && S.muteado) { S.muteado = false; video.muted = false; }
     pintar();
+  });
+  /* indicador de buffering (Fase 4.4): visible mientras el reproductor
+     espera datos; se oculta al reanudar o al haber segmento suficiente */
+  if (buf) {
+    video.addEventListener('waiting', () => { if (vigente()) buf.hidden = false; });
+    video.addEventListener('playing', () => { if (vigente()) buf.hidden = true; });
+    video.addEventListener('canplay', () => { if (vigente()) buf.hidden = true; });
+  }
+  if (vel) vel.addEventListener('change', () => {
+    video.playbackRate = Number(vel.value) || 1;
   });
   seek.addEventListener('pointerdown', () => { seek.dataset.drag = '1'; });
   seek.addEventListener('pointerup', () => { delete seek.dataset.drag; });
@@ -2352,6 +2479,16 @@ async function manejarAccion(btn) {
     case "focar-buscar": { const q = $("#q"); if (q) { q.focus(); q.select(); } return; }
     /* ajustes */
     case "ajuste-tema": return setTema(btn.dataset.v).then(() => renderAjustes());
+    case "vid-cache-limpiar": {
+      const r = await safe("video_limpiar_cache", null);
+      if (r) {
+        toast(r.borrados
+          ? `Caché de vídeo limpiada: ${bytes(r.liberado_bytes || 0)} liberados (${r.borrados} entradas).`
+          : "La caché de vídeo ya estaba vacía.");
+        await renderAjustes();  // refresca el tamaño mostrado
+      }
+      return;
+    }
     case "ajuste-modo": return setModo(btn.dataset.v);
     case "ajuste-catalogo": {
       const r = await safe("elegir_catalogo");
@@ -2476,13 +2613,20 @@ function wireEventos() {
           if (tg) tg();
           return;
         }
-        /* Las flechas NUNCA hacen seek del vídeo: navegan el grupo (punto 2 —
-           requisito explícito); el seek se hace arrastrando la barra .vp-seek.
-           play/pausa = espacio/k, silencio = m, pantalla completa = f. */
+        /* Las flechas NUNCA hacen seek: navegan el grupo (punto 2 —
+           requisito explícito); el seek se hace con J/L (±5 s) o arrastrando
+           la barra .vp-seek. play/pausa = espacio/k, silencio = m,
+           pantalla completa = f, ±5 s = j/l. */
         if (k === "m") {
           ev.preventDefault();  // sin esto la tecla se propagaba al documento
           const mu = vpVid._nativoMute;
           if (mu) mu();
+          return;
+        }
+        if (k === "j" || k === "l") {
+          ev.preventDefault();
+          const saltar = vpVid._nativoSaltar;
+          if (saltar) saltar(k === "j" ? -5 : 5);
           return;
         }
         if (k === "f") {

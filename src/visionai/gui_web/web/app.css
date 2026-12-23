@@ -937,6 +937,14 @@ body.light{--shimmer:rgba(70,50,50,.10)}
 .vp-vol{width:84px;flex:none;-webkit-appearance:none;appearance:none;height:5px;border-radius:99px;background:var(--track);outline:none;cursor:pointer}
 .vp-vol::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:13px;height:13px;border-radius:50%;background:var(--tx);border:2px solid var(--glass-strong);box-shadow:0 1px 4px rgba(0,0,0,.4)}
 .vp-vol::-moz-range-thumb{width:11px;height:11px;border-radius:50%;background:var(--tx);border:2px solid var(--glass-strong)}
+/* selector de velocidad de reproducción (Fase 4.4): compacto y tematizado */
+.vp-vel{flex:none;height:26px;border:1px solid var(--track);border-radius:8px;background:var(--glass-strong);color:var(--tx);font-size:11.5px;font-family:var(--mono,monospace);padding:0 4px;cursor:pointer;outline:none}
+.vp-vel:focus-visible{border-color:var(--acc1)}
+/* indicador de buffering (Fase 4.4): píldora centrada sobre el vídeo */
+.vp-buf{position:absolute;left:50%;top:14%;transform:translateX(-50%);z-index:6;display:flex;align-items:center;gap:8px;padding:7px 14px;border-radius:99px;background:rgba(15,15,20,.72);color:#fff;font-size:12px;pointer-events:none}
+.vp-buf[hidden]{display:none}
+.vp-buf-spin{width:14px;height:14px;flex:none;border-radius:50%;border:2px solid rgba(255,255,255,.25);border-top-color:#fff;animation:vp-buf-spin .8s linear infinite}
+@keyframes vp-buf-spin{to{transform:rotate(360deg)}}
 .vp:fullscreen{height:100vh;min-height:100vh}
 
 /* ================== DROPDOWN DE ORDEN (propio, tematizado) ==================

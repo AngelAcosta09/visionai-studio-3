@@ -265,8 +265,16 @@ def test_dedup_stall_kills_hung_ffmpeg(tmp_path, monkeypatch):
 
     proc = _Proc()
     popen_calls = []
-    monkeypatch.setattr(video_cache.subprocess, "Popen",
-                        lambda *a, **k: (popen_calls.append(a), proc)[1])
+
+    def fake_popen(cmd, *a, **k):
+        if "-encoders" in cmd:
+            # el sondeo de encoders (Fase 4.2) no es una transcodificación:
+            # falla y el worker usa libx264 sin registrarse en popen_calls
+            raise RuntimeError("sondeo desactivado en el test")
+        popen_calls.append(cmd)
+        return proc
+
+    monkeypatch.setattr(video_cache.subprocess, "Popen", fake_popen)
     monkeypatch.setattr(video_cache, "_STALL_S", 2)
 
     r1 = cv.iniciar(7, src, 111, 222)
@@ -339,6 +347,9 @@ def test_atomic_publish_and_old_version_cleanup(tmp_path, monkeypatch):
             pass
 
     def fake_popen(cmd, *a, **k):
+        if "-encoders" in cmd:
+            # sondeo de encoders (Fase 4.2): no es transcodificación
+            raise RuntimeError("sondeo desactivado en el test")
         # el ffmpeg falso «convierte» creando el .part con contenido
         Path(cmd[-1]).write_bytes(b"MP4-FALSO")
         return _Proc()
@@ -393,6 +404,9 @@ def test_fallo_de_publicacion_no_deja_trabajando_perpetuo(tmp_path, monkeypatch)
             pass
 
     def fake_popen(cmd, *a, **k):
+        if "-encoders" in cmd:
+            # sondeo de encoders (Fase 4.2): no es transcodificación
+            raise RuntimeError("sondeo desactivado en el test")
         Path(cmd[-1]).write_bytes(b"MP4-FALSO")
         return _Proc()
 
@@ -686,6 +700,9 @@ def _fake_ffmpeg(monkeypatch, contenido):
             pass
 
     def fake_popen(cmd, *a, **k):
+        if "-encoders" in cmd:
+            # sondeo de encoders (Fase 4.2): no es transcodificación
+            raise RuntimeError("sondeo desactivado en el test")
         Path(cmd[-1]).write_bytes(contenido["actual"])
         return _Proc()
 
@@ -1005,6 +1022,9 @@ def test_secuencia_a_b_a_reutiliza_el_trabajo_en_curso(tmp_path, monkeypatch):
                 pass
 
         def fake_popen(cmd, *a, **k):
+            if "-encoders" in cmd:
+                # sondeo de encoders (Fase 4.2): no es transcodificación
+                raise RuntimeError("sondeo desactivado en el test")
             llamadas.append(str(cmd[-1]))
             Path(cmd[-1]).write_bytes(b"TRANS")
             return _Proc()
@@ -1108,6 +1128,9 @@ def test_trabajo_desconectado_no_reemplaza_entrada_publicada(tmp_path, monkeypat
                 pass
 
         def fake_popen(cmd, *a, **k):
+            if "-encoders" in cmd:
+                # sondeo de encoders (Fase 4.2): no es transcodificación
+                raise RuntimeError("sondeo desactivado en el test")
             Path(cmd[-1]).write_bytes(b"TRANS-VIEJO")
             return _Proc()
 

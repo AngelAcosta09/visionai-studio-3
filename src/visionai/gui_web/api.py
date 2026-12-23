@@ -879,17 +879,23 @@ class Api:
                               # time_ms >= 0: detección de vídeo (el visor usa el
                               # tiempo para saltar al fotograma del rostro).
                               "time_ms": int(l["time_ms"]) if "time_ms" in l.keys() else -1})
-            grande = thumbs.data_uri(r["path"], fid, r["mtime"], 1280, self._dir_thumbs(),
-                                     es_video=bool(r["is_video"]))
+            if r["is_video"]:
+                # Fase 4.1: póster SOLO de la caché de miniaturas. Generarlo
+                # para un vídeo extrae un fotograma con cv2 y bloquea el
+                # detalle; sin entrada cacheada, el <video preload="metadata">
+                # pinta su primer fotograma por su cuenta.
+                grande = thumbs.data_uri_cache(r["path"], fid, r["mtime"], 1280,
+                                               self._dir_thumbs(), es_video=True)
+            else:
+                grande = thumbs.data_uri(r["path"], fid, r["mtime"], 1280,
+                                         self._dir_thumbs(), es_video=False)
             similar = self._similares(cat, fid)
             quality = json.loads(r["quality"]) if r["quality"] else {}
-        # El visor reproduce con el <video> nativo; video_src() decide por el
-        # códec real (ffprobe) si sirve el original o el caché transcrito, sin
-        # iniciar el servidor de medios al abrir el detalle.
+        # Fase 4.1: el visor decide la fuente con video_src() (extensión +
+        # códec) y el flujo HLS progresivo (Fase 4); puede_reproducir() ya no
+        # se llama aquí: sondeaba el códec y bloqueaba la apertura del detalle.
         video_src = None
         reproducible = None
-        if r["is_video"]:
-            reproducible = self._vcache.puede_reproducir(Path(r["path"]))
 
         return {"ok": True, "item": item, "grande": grande, "caras": caras,
                 "similar": similar, "tamano_bytes": tamano, "quality": quality,
@@ -1013,8 +1019,52 @@ class Api:
         """Progreso de la transcodificación para el visor (polling del <video>)."""
         return {"ok": True, **self._vcache.estado(int(file_id))}
 
+    def video_hls_preparar(self, file_id: int) -> dict:
+        """Arranca (o reutiliza) el flujo HLS progresivo del vídeo (Fase 4.3).
+
+        ffmpeg segmenta y publica index.m3u8 conforme codifica: el visor
+        puede empezar a reproducir con el primer segmento (~1-3 s) en vez
+        de esperar la transcodificación completa. Un proceso por
+        (archivo, versión); las llamadas repetidas solo leen el estado.
+        """
+        fid = int(file_id)
+        with self._cat() as cat:
+            row = cat.get_file(fid)
+        if row is None or not row["is_video"] or row["in_trash"]:
+            return {"ok": False, "mensaje": "Ese archivo ya no está en el catálogo."}
+        ruta = Path(row["path"])
+        if not ruta.is_file():
+            return {"ok": False, "mensaje": "El archivo ya no existe en disco."}
+        st = ruta.stat()
+        return {"ok": True, **self._vcache.iniciar_hls(fid, ruta, st.st_mtime, st.st_size)}
+
+    def video_hls_estado(self, file_id: int) -> dict:
+        """Estado del flujo HLS (trabajando/streaming/listo) para el visor."""
+        return {"ok": True, **self._vcache.estado_hls(int(file_id))}
+
+    def video_hls_url(self, file_id: int) -> dict:
+        """URL del playlist HLS para el visor (arranca el servidor si hace falta)."""
+        fid = int(file_id)
+        url_base = self._servidor_media().url_base
+        if not url_base:
+            return {"ok": False, "mensaje": "No se pudo iniciar el servidor de medios."}
+        return {"ok": True, "src": f"{url_base}{fid}/hls/index.m3u8"}
+
+    def video_cancelar(self, file_id: int) -> dict:
+        """Cancela el trabajo de vídeo en curso (MP4 o HLS) de `fid` (Fase 4.4).
+
+        Lo usa el visor al cerrar o navegar a otro vídeo: se marca el
+        trabajo y se mata el proceso ffmpeg; el directorio/parcial se limpia.
+        """
+        fid = int(file_id)
+        return {"ok": True, "cancelado": self._vcache.cancelar(fid)}
+
+    def video_tamano_cache(self) -> dict:
+        """Bytes del caché de vídeos (transcodificados + HLS) para Ajustes."""
+        return {"ok": True, "bytes": self._vcache.tamaño_total()}
+
     def video_limpiar_cache(self) -> dict:
-        """Borra el caché de transcodificaciones (los originales no se tocan)."""
+        """Borra el caché de vídeos (MP4 transcodificados + HLS); los originales no se tocan."""
         liberados, borrados = self._vcache.limpiar()
         return {"ok": True, "liberado_bytes": liberados, "borrados": borrados}
 

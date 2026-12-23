@@ -323,10 +323,44 @@ def obtener_bytes(ruta, file_id: int, mtime: float | None, tam: int, cache_dir,
     return raw
 
 
+def obtener_bytes_cache(ruta, file_id: int, mtime: float | None, tam: int, cache_dir,
+                        es_video: bool = False) -> bytes | None:
+    """JPEG SOLO de la caché en disco; None si no hay entrada vigente.
+
+    Fase 4.1: a diferencia de obtener_bytes(), NUNCA genera. Para un vídeo
+    eso importa: generar extrae un fotograma con cv2 y bloquea el hilo que
+    llama. El póster del visor usa esta variante; si no hay miniatura
+    cacheada, el <video preload="metadata"> pinta su primer fotograma.
+    """
+    directory = Path(os.path.abspath(cache_dir)) / _CACHE_VERSION
+    source_key = os.path.abspath(ruta)
+    p = ruta_cache(directory, file_id, mtime, tam, origen=f"{int(es_video)}|{source_key}")
+    try:
+        with _CACHE_LOCK:
+            if _safe_directory(directory):
+                now = time.time()
+                state = _index(directory)
+                _scan(directory, state, now)
+                _trim(state)
+                return _read_cache(p, now)
+    except OSError:
+        pass  # el caché es prescindible
+    return None
+
+
 def data_uri(ruta, file_id: int, mtime: float | None, tam: int, cache_dir,
              es_video: bool = False) -> str | None:
     """Data-URI JPEG con caché en disco; None si no se puede generar."""
     raw = obtener_bytes(ruta, file_id, mtime, tam, cache_dir, es_video=es_video)
+    if raw is None:
+        return None
+    return "data:image/jpeg;base64," + base64.b64encode(raw).decode("ascii")
+
+
+def data_uri_cache(ruta, file_id: int, mtime: float | None, tam: int, cache_dir,
+                   es_video: bool = False) -> str | None:
+    """Data-URI JPEG sólo de la caché en disco (Fase 4.1); None si no hay."""
+    raw = obtener_bytes_cache(ruta, file_id, mtime, tam, cache_dir, es_video=es_video)
     if raw is None:
         return None
     return "data:image/jpeg;base64," + base64.b64encode(raw).decode("ascii")
