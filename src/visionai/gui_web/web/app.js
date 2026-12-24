@@ -25,7 +25,18 @@ const S = {
   itemsPorId: new Map(),      // índice O(1) id -> item (evita S.items.find O(N) al cargar thumbs)
   sel: new Set(),
   persSel: new Set(),         // tarjetas de personas marcadas para acciones en lote (dic 2026)
-  alb: {sel: new Set(), modoSel: false, lista: []}, // selección múltiple de álbumes
+  alb: {
+    sel: new Set(),
+    modoSel: false,
+    lista: [],
+    abierto: null,             // {id, nombre} abierto dentro de Álbumes, o null (índice)
+    filtros: {favorito: false, video: false, imagen: false, orden: "recientes"},
+    items: [],
+    total: 0,
+    scrollIndice: 0,           // scrollTop del índice de Álbumes al entrar en un álbum
+    ultimaId: null,
+    ultimaOffsetY: null,
+  },
   modoSel: false,
   dups: null,
   dupsFiltro: "todos",        // "todos" | "exacto" | "similar"
@@ -50,15 +61,22 @@ const S = {
     sel: new Set(),            // rutas de carpetas seleccionadas en el índice de Carpetas
     modoSel: false,
     scrollIndice: 0,           // scrollTop del índice de Carpetas al entrar en una carpeta
+    ultimaRuta: null,
+    ultimaOffsetY: null,
   },
   pers: {
     abierta: null,             // {id, nombre} abierta dentro de Personas, o null (índice)
     filtros: {favorito: false, video: false, imagen: false, orden: "recientes"},
+    filtro: "todas",           // todas | con_nombre | sin_nombre (filtro instantáneo local)
+    q: "",                     // búsqueda local instantánea en Personas
+    listaCache: null,          // copia en memoria para filtrar sin IPC ni parpadeo
     items: [],
     total: 0,
     sel: new Set(),            // rutas de carpetas seleccionadas en el índice de Carpetas
     modoSel: false,
     scrollIndice: 0,           // scrollTop del índice de Personas al entrar en una persona
+    ultimaId: null,
+    ultimaOffsetY: null,
   },
   volumen: 0.8,                // control de volumen del reproductor (punto 4): persistente en la sesión
   muteado: false,
@@ -67,11 +85,16 @@ const S = {
   ultimaTag: "",
   carpeta: "", etiquetas: "",
   tax: null, taxSel: null,      // taxonomía integrada (CLS-1): null = todas activas
-  tamThumb: 220,                // ancho de miniatura de la galería (slider, dic 2026)
+  tamThumb: 220,                // ancho de miniatura activo de la vista actual
+  tamThumbBase: 220,            // valor base por defecto (desde ajustes)
+  tamPorVista: {},              // tamaño de miniatura independiente por categoría/vista
   gridPerfecto: false,          // true = cuadrícula cuadrada uniforme; false = masonry proporción real
+  gridPorVista: {},             // factor de forma independiente por categoría/vista
   modoEtiquetar: false,         // modo triage rápido en Galería (temática / persona / visto bueno)
   etqMostrarTodas: false,       // dentro de Modo etiquetar, mostrar también ya revisadas
   visorMostrarCaras: true,      // recuadros faciales estilo Facebook sobre la foto en el visor
+  visorDibujandoRostro: false,  // modo de trazado manual de recuadro facial en el visor
+  visorCarasSel: new Set(),     // personas marcadas en el visor para «No pertenecen» en lote
   papLim: 120,                  // paginación de la papelera (P02)
   rightCardsColapsadas: new Set(),
   subcarp: {
@@ -81,6 +104,7 @@ const S = {
     q: "",
     resultados: null,
     excluidas: [],
+    exclAbierta: false,
   },
   pap: {
     items: [],
@@ -124,6 +148,7 @@ const S = {
     prevEstado: null,
   },
 };
+if (typeof window !== "undefined") window.S = S;
 
 /* ---- utilidades -----------------------------------------------------------
    Disciplina XSS (app local offline): TODO dato que viene del catálogo
@@ -208,7 +233,9 @@ function cerrarDialogo() {
   if (sc) sc.innerHTML = "";
   const prev = _focoPrevioDlg;
   _focoPrevioDlg = null;
-  _restaurarFoco(prev);
+  // Diferir la restauración del foco un tick para evitar que la misma pulsación
+  // de Enter que cerró un diálogo dispare un click fantasma sobre el botón que lo abrió.
+  if (prev) setTimeout(() => _restaurarFoco(prev), 0);
 }
 function dlgConfirm({titulo, texto, ok = "Confirmar", peligro = false, icono = "alert"}) {
   return new Promise(res => {
@@ -244,7 +271,13 @@ function dlgPrompt({titulo, texto = "", placeholder = "", valor = "", ok = "Acep
     $("#dlgOk").onclick = aceptar;
     $("#dlgCancel").onclick = () => { cerrarDialogo(); res(null); };
     if (inp && typeof inp.addEventListener === "function") {
-      inp.addEventListener("keydown", e => { if (e.key === "Enter") aceptar(); });
+      inp.addEventListener("keydown", e => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          e.stopPropagation();
+          aceptar();
+        }
+      });
     }
   });
 }
@@ -310,6 +343,127 @@ function dlgLista({titulo, texto = "", opciones = [], ok = null, buscar = false,
     } else {
       const primero = $(".dlg-op") || $("#dlgCancel");
       if (primero && typeof primero.focus === "function") primero.focus();
+    }
+  });
+}
+
+function dlgPersonasExclusivas({titulo, texto = "", opciones = [], iniciales = []}) {
+  return new Promise(res => {
+    _focoPrevioDlg = document.activeElement || null;
+    const selIds = new Set((iniciales || []).map(Number).filter(Boolean));
+    const nuevos = []; // nombres nuevos escritos por el usuario
+    const porId = new Map(opciones.map(o => [Number(o.id), o]));
+
+    const pintaChips = () => {
+      const wrap = $("#dlgPersChips");
+      const btnOk = $("#dlgOk");
+      const total = selIds.size + nuevos.length;
+      if (btnOk) {
+        btnOk.disabled = total === 0;
+        btnOk.textContent = total === 0
+          ? "Elige al menos 1 persona"
+          : (total === 1 ? "Aplicar (solo 1 persona)" : `Aplicar (solo ${total} personas)`);
+      }
+      if (!wrap) return;
+      if (!total) {
+        wrap.innerHTML = `<span class="mu" style="font-size:11.5px">Ninguna seleccionada todavía: haz clic en una persona o en varias.</span>`;
+        return;
+      }
+      const chIds = Array.from(selIds).map(pid => {
+        const o = porId.get(pid);
+        const nom = o ? o.label : `Persona ${pid}`;
+        return `<span class="chip on">${esc(nom)}<button type="button" class="chip-x" data-q-pid="${pid}" aria-label="Quitar ${esc(nom)}">${ic("x")}</button></span>`;
+      });
+      const chNuevos = nuevos.map((nm, idx) =>
+        `<span class="chip on">${esc(nm)} (nueva)<button type="button" class="chip-x" data-q-new="${idx}" aria-label="Quitar ${esc(nm)}">${ic("x")}</button></span>`
+      );
+      wrap.innerHTML = chIds.concat(chNuevos).join("");
+      wrap.querySelectorAll("[data-q-pid]").forEach(b => b.onclick = () => {
+        selIds.delete(Number(b.dataset.qPid));
+        pintaChips();
+        pintaLista(($("#dlgBusca") || {}).value || "");
+      });
+      wrap.querySelectorAll("[data-q-new]").forEach(b => b.onclick = () => {
+        nuevos.splice(Number(b.dataset.qNew), 1);
+        pintaChips();
+        pintaLista(($("#dlgBusca") || {}).value || "");
+      });
+    };
+
+    const pintaLista = (filtro = "") => {
+      const dl = $(".dlg-list");
+      if (!dl) return;
+      const qLimpio = String(filtro || "").trim();
+      const coinc = filtrarOpciones(opciones, filtro);
+      const filas = coinc.map(({o, i}) => {
+        const on = selIds.has(Number(o.id));
+        return `<button type="button" class="dlg-op${on ? " sel" : ""}" data-i="${i}" aria-pressed="${on}">` +
+          `<b>${esc(o.label)}</b>` +
+          (o.sub ? `<span>${esc(o.sub)}</span>` : "") +
+          `${ic(on ? "check" : "plus")}</button>`;
+      }).join("");
+      const yaExiste = qLimpio && (
+        opciones.some(o => String(o.label || "").trim().toLowerCase() === qLimpio.toLowerCase())
+        || nuevos.some(n => n.toLowerCase() === qLimpio.toLowerCase())
+      );
+      const btnCrear = (qLimpio && !yaExiste)
+        ? `<button type="button" class="dlg-op dlg-crear-btn" data-crear="${esc(qLimpio)}"><b>${ic("plus")} Crear y añadir «${esc(qLimpio)}»</b><span>nueva</span>${ic("plus")}</button>`
+        : "";
+      dl.innerHTML = (btnCrear + filas) || `<p class="mu">${qLimpio ? `Sin coincidencias para «${esc(qLimpio)}».` : "No hay personas todavía; escribe un nombre arriba para crearla."}</p>`;
+      $$(".dlg-op", dl).forEach(b => b.onclick = () => {
+        if (b.dataset.crear != null) {
+          const val = b.dataset.crear.trim();
+          if (val && !nuevos.some(n => n.toLowerCase() === val.toLowerCase())) nuevos.push(val);
+          const inp = $("#dlgBusca");
+          if (inp) { inp.value = ""; inp.focus(); }
+          pintaChips();
+          pintaLista("");
+          return;
+        }
+        const o = opciones[Number(b.dataset.i)];
+        if (!o) return;
+        const pid = Number(o.id);
+        if (selIds.has(pid)) selIds.delete(pid);
+        else selIds.add(pid);
+        pintaChips();
+        pintaLista(($("#dlgBusca") || {}).value || "");
+      });
+    };
+
+    $("#scrim").innerHTML =
+      `<div class="dialog" role="dialog" aria-modal="true"><div class="d-head"><div class="d-ic" style="background:color-mix(in srgb,var(--acc1) 18%,transparent);border-color:color-mix(in srgb,var(--acc1) 40%,transparent);color:var(--acc1)">${ic("people")}</div>` +
+      `<div><h3>${esc(titulo)}</h3>${texto ? `<p>${texto}</p>` : ""}</div></div>` +
+      `<div class="dlg-chips" id="dlgPersChips"></div>` +
+      `<input class="inp" id="dlgBusca" placeholder="Buscar persona o escribir un nombre nuevo…" autocomplete="off" aria-label="Buscar o añadir persona">` +
+      `<div class="dlg-list"></div>` +
+      `<div class="row"><button type="button" class="btn ghost" id="dlgCancel">Cancelar</button>` +
+      `<button type="button" class="btn pri" id="dlgOk" disabled>Elige al menos 1 persona</button></div></div>`;
+    $("#scrim").classList.add("on");
+    $("#dlgCancel").onclick = () => { cerrarDialogo(); res(null); };
+    $("#dlgOk").onclick = () => {
+      if (!selIds.size && !nuevos.length) return;
+      const out = {personIds: Array.from(selIds), nombresNuevos: nuevos.slice()};
+      cerrarDialogo();
+      res(out);
+    };
+    pintaChips();
+    pintaLista("");
+    const inp = $("#dlgBusca");
+    if (inp) {
+      inp.oninput = () => pintaLista(inp.value);
+      inp.addEventListener("keydown", ev => {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (!inp.value.trim() && (selIds.size || nuevos.length)) {
+            $("#dlgOk").click();
+            return;
+          }
+          const primero = $(".dlg-op");
+          if (primero) primero.click();
+        }
+      });
+      if (typeof inp.focus === "function") inp.focus();
     }
   });
 }
@@ -438,34 +592,113 @@ document.addEventListener("load", ev => {
   }
 }, true);
 const TAM_PRESETS = [["XS", 110], ["S", 160], ["M", 220], ["L", 320], ["XL", 440]];
-function aplicarTamThumb(v, guardar = false) {
-  /* Rango ampliado [90, 520] px: desde hoja de contacto compacta hasta
-     tarjetas grandes de escaparate. Las miniaturas se siguen pidiendo en
-     buckets cuantizados (tamPedidoThumbs) para no multiplicar la caché. */
-  const n = Math.max(90, Math.min(520, Math.round(Number(v) || 220)));
+const TAM_POR_VISTA_KEY = "visionai.tamPorVista";
+const GRID_POR_VISTA_KEY = "visionai.gridPorVista";
+
+function claveEstiloVista(vista = S.vista) {
+  if (vista === "carpetas") return S.carp.abierta ? "carpetas_abierta" : "carpetas_indice";
+  if (vista === "albumes") return S.alb.abierto ? "albumes_abierto" : "albumes_indice";
+  if (vista === "personas") return S.pers.abierta ? "personas_abierta" : "personas_indice";
+  return vista || "galeria";
+}
+
+function _contEstiloActual(vista = S.vista) {
+  if (vista === "carpetas") return (S.carp.abierta ? $("#carpAbiertaVista") : $("#carpIndiceVista")) || $("#v-carpetas");
+  if (vista === "albumes") return (S.alb.abierto ? $("#albAbiertaVista") : $("#albIndiceVista")) || $("#v-albumes");
+  if (vista === "personas") return (S.pers.abierta ? $("#persAbiertaVista") : $("#persIndiceVista")) || $("#v-personas");
+  return $("#v-" + vista) || document;
+}
+
+function _cargarEstilosPorVista(baseTam = 220) {
+  S.tamThumbBase = Math.max(90, Math.min(520, Math.round(Number(baseTam) || 220)));
+  try {
+    if (window.localStorage) {
+      const rawTam = localStorage.getItem(TAM_POR_VISTA_KEY);
+      if (rawTam) {
+        const parsed = JSON.parse(rawTam);
+        if (parsed && typeof parsed === "object") S.tamPorVista = parsed;
+      }
+      const rawGrid = localStorage.getItem(GRID_POR_VISTA_KEY);
+      if (rawGrid) {
+        const parsedG = JSON.parse(rawGrid);
+        if (parsedG && typeof parsedG === "object") S.gridPorVista = parsedG;
+      } else {
+        const legacyGp = localStorage.getItem("visionai.gridPerfecto");
+        if (legacyGp === "1") S.gridPorVista = {galeria: true};
+      }
+    }
+  } catch (_) {}
+}
+
+function _guardarEstilosPorVista() {
+  try {
+    if (window.localStorage) {
+      localStorage.setItem(TAM_POR_VISTA_KEY, JSON.stringify(S.tamPorVista || {}));
+      localStorage.setItem(GRID_POR_VISTA_KEY, JSON.stringify(S.gridPorVista || {}));
+    }
+  } catch (_) {}
+}
+
+function sincronizarEstiloVista(vista = S.vista) {
+  const clave = claveEstiloVista(vista);
+  const rawN = (S.tamPorVista && S.tamPorVista[clave] != null) ? S.tamPorVista[clave] : S.tamThumbBase;
+  const n = Math.max(90, Math.min(520, Math.round(Number(rawN) || 220)));
   S.tamThumb = n;
+  const gp = !!(S.gridPorVista && S.gridPorVista[clave]);
+  S.gridPerfecto = gp;
   const de = document.documentElement;
   if (de && de.style) de.style.setProperty("--thumb-w", n + "px");
-  const rngs = document.querySelectorAll('[data-rol="tamRange"]');
-  rngs.forEach(rng => { if (Number(rng.value) !== n) rng.value = String(n); });
-  document.querySelectorAll('[data-rol="tamVal"]').forEach(el => { el.textContent = `${n} px`; });
-  document.querySelectorAll('[data-accion="tam-preset"]').forEach(b => {
+  if (document.body && document.body.classList) {
+    document.body.classList.toggle("grid-perfecto", gp);
+  }
+  const cont = _contEstiloActual(vista);
+  if (cont && cont.querySelectorAll) {
+    cont.querySelectorAll('[data-rol="tamRange"]').forEach(rng => { if (Number(rng.value) !== n) rng.value = String(n); });
+    cont.querySelectorAll('[data-rol="tamVal"]').forEach(el => { el.textContent = `${n} px`; });
+    cont.querySelectorAll('[data-accion="tam-preset"]').forEach(b => {
+      const pv = Number(b.dataset.v || 0);
+      b.classList.toggle("on", Math.abs(pv - n) <= 15);
+    });
+    cont.querySelectorAll('[data-accion="grid-perfecto-toggle"]').forEach(b => {
+      b.classList.toggle("on", gp);
+      b.textContent = gp ? "Cuadrícula ✓" : "Cuadrícula";
+    });
+  }
+}
+
+function aplicarTamThumb(v, guardar = false) {
+  /* Rango ampliado [90, 520] px, independiente por cada categoría/sección. */
+  const n = Math.max(90, Math.min(520, Math.round(Number(v) || 220)));
+  const clave = claveEstiloVista();
+  S.tamThumb = n;
+  if (!S.tamPorVista) S.tamPorVista = {};
+  S.tamPorVista[clave] = n;
+  _guardarEstilosPorVista();
+  const de = document.documentElement;
+  if (de && de.style) de.style.setProperty("--thumb-w", n + "px");
+  const cont = _contEstiloActual(S.vista);
+  const raizUi = (cont && cont.querySelectorAll && cont.querySelector('[data-rol="tamRange"]')) ? cont : document;
+  raizUi.querySelectorAll('[data-rol="tamRange"]').forEach(rng => { if (Number(rng.value) !== n) rng.value = String(n); });
+  raizUi.querySelectorAll('[data-rol="tamVal"]').forEach(el => { el.textContent = `${n} px`; });
+  raizUi.querySelectorAll('[data-accion="tam-preset"]').forEach(b => {
     const pv = Number(b.dataset.v || 0);
     b.classList.toggle("on", Math.abs(pv - n) <= 15);
   });
-  if (guardar) api("guardar_ajustes", S.tema, S.modo, n).catch(() => {});
-  /* El nº de columnas depende de --thumb-w: al cruzar un umbral hay que
-     redistribuir; dentro del mismo umbral refluirGaleria no mueve nada. */
-  refluirGaleria();
-  refluirCarpetas();
-  refluirPersona();
-  refluirPapelera();
-  if (window.VisionAIVirtual && typeof window.VisionAIVirtual.reagruparVgrids === "function") {
-    window.VisionAIVirtual.reagruparVgrids();
+  if (guardar && clave === "galeria") api("guardar_ajustes", S.tema, S.modo, n).catch(() => {});
+  /* Refluir únicamente la vista activa para mantener tamaños 100 % independientes. */
+  if (S.vista === "galeria") refluirGaleria();
+  else if (S.vista === "carpetas") refluirCarpetas();
+  else if (S.vista === "albumes") refluirAlbum();
+  else if (S.vista === "personas") refluirPersona();
+  else if (S.vista === "papelera") refluirPapelera();
+  const secAct = $("#v-" + S.vista);
+  if (secAct && window.VisionAIVirtual && typeof window.VisionAIVirtual.reagruparVgrids === "function") {
+    window.VisionAIVirtual.reagruparVgrids(secAct);
   }
   // Recalibrar la altura reservada de scroll si cambió el tamaño de columnas
   if (S.vista === "galeria") actualizarReservaScroll($("#v-galeria"), "grid", S.items.length, S.total, true);
   else if (S.vista === "carpetas" && S.carp.abierta) actualizarReservaScroll($("#carpAbiertaVista") || $("#v-carpetas"), "grid-carpeta", S.carp.items.length, S.carp.total, true);
+  else if (S.vista === "albumes" && S.alb.abierto) actualizarReservaScroll($("#albAbiertaVista") || $("#v-albumes"), "grid-album", S.alb.items.length, S.alb.total, true);
   else if (S.vista === "personas" && S.pers.abierta) actualizarReservaScroll($("#persAbiertaVista") || $("#v-personas"), "grid-persona", S.pers.items.length, S.pers.total, true);
   else if (S.vista === "papelera") actualizarReservaScroll($("#v-papelera"), "grid-papelera", S.pap.items.length, S.pap.total, true);
 }
@@ -725,6 +958,7 @@ async function go(vista, filtrosParcial = null, ctxNombre = null, forzar = false
     // nunca se quede superpuesta sobre otra vista.
     S.sel.clear();
     S.persSel.clear();
+    S.pers.modoSel = false;
     S.carp.sel.clear();
     S.carp.modoSel = false;
     S.alb.sel.clear();
@@ -740,6 +974,7 @@ async function go(vista, filtrosParcial = null, ctxNombre = null, forzar = false
     }
   }
   S.vista = vista;
+  sincronizarEstiloVista(vista);
   pintaSel();
   pintaSelPers();
   pintaSelCarp();
@@ -756,6 +991,7 @@ async function go(vista, filtrosParcial = null, ctxNombre = null, forzar = false
     // Restaurar flags de paginación e índice O(1) de la vista recuperada
     paginaGaleria = null;
     if (typeof paginaCarpeta !== "undefined") paginaCarpeta = false;
+    if (typeof paginaAlbum !== "undefined") paginaAlbum = false;
     if (typeof paginaPersona !== "undefined") paginaPersona = false;
     if (typeof paginaPapelera !== "undefined") paginaPapelera = false;
     if (vista === "galeria") {
@@ -763,6 +999,8 @@ async function go(vista, filtrosParcial = null, ctxNombre = null, forzar = false
       S.itemsPorId = new Map((S.items || []).map(it => [it.id, it]));
     } else if (vista === "carpetas" && S.carp.abierta) {
       S.itemsPorId = new Map((S.carp.items || []).map(it => [it.id, it]));
+    } else if (vista === "albumes" && S.alb.abierto) {
+      S.itemsPorId = new Map((S.alb.items || []).map(it => [it.id, it]));
     } else if (vista === "personas" && S.pers.abierta) {
       S.itemsPorId = new Map((S.pers.items || []).map(it => [it.id, it]));
     } else if (vista === "papelera") {
@@ -776,9 +1014,11 @@ async function go(vista, filtrosParcial = null, ctxNombre = null, forzar = false
     recuperarImagenesRotas(sec);
     const contScroll = (vista === "carpetas")
       ? (S.carp.abierta ? ($("#carpAbiertaVista") || sec) : ($("#carpIndiceVista") || sec))
-      : (vista === "personas")
-        ? (S.pers.abierta ? ($("#persAbiertaVista") || sec) : ($("#persIndiceVista") || sec))
-        : sec;
+      : (vista === "albumes")
+        ? (S.alb.abierto ? ($("#albAbiertaVista") || sec) : ($("#albIndiceVista") || sec))
+        : (vista === "personas")
+          ? (S.pers.abierta ? ($("#persAbiertaVista") || sec) : ($("#persIndiceVista") || sec))
+          : sec;
     observarScrollInfinito(contScroll);
     if (window.VisionAIVirtual) window.VisionAIVirtual.actualizarVista(contScroll, true);
     if (_huecoScrollSentinel() >= 0) programarCatchupScroll();
@@ -815,8 +1055,14 @@ async function renderVista(v = S.vista, cargando = true) {
   const sec = $("#v-" + v);
   const midEl = $("#mid");
   const prevScroll = (!cargando && midEl) ? midEl.scrollTop : null;
-  soltarThumbs(sec);
-  if (window.VisionAIVirtual) window.VisionAIVirtual.limpiarContenedor(sec);
+  const teniaContenido = !!(sec && sec.children && sec.children.length);
+  // Evitar parpadeo en blanco: solo mostrar «Cargando…» si la sección aún estaba vacía,
+  // y no soltar miniaturas visibles antes de tener el nuevo contenido listo.
+  if (cargando && !teniaContenido) {
+    soltarThumbs(sec);
+    if (window.VisionAIVirtual) window.VisionAIVirtual.limpiarContenedor(sec);
+    sec.innerHTML = `<div class="empty"><b>Cargando…</b></div>`;
+  }
   if (v === "duplicados") soltarDups();
   soltarScrollInfinito();
   if (v === "galeria") {
@@ -825,7 +1071,7 @@ async function renderVista(v = S.vista, cargando = true) {
   }
   pintaSelPers();  // la barra de selección de personas solo vive en su vista
   pintaSelCarp();  // la barra de selección de carpetas solo vive en el índice de Carpetas
-  if (cargando) sec.innerHTML = `<div class="empty"><b>Cargando…</b></div>`;
+  pintaSelAlb();   // la barra de selección de álbumes solo vive en el índice de Álbumes
   const renderers = {
     inicio: renderInicio,
     indexar: renderIndexar,
@@ -851,6 +1097,91 @@ async function renderVista(v = S.vista, cargando = true) {
 /* ---------------- Actualizaciones quirúrgicas en sitio (sin recargar) ----------------
    Evitan reiniciar la vista ni mover el scroll cuando el usuario realiza varios
    cambios seguidos (papelera, favoritos, rechazar rostro, restaurar, desvincular). */
+function _restaurarIndiceScroll(contInd, yGuardado, selectorAncla = null, offsetAncla = null, coincideFn = null) {
+  const midEl = $("#mid");
+  const y = Math.max(0, Number(yGuardado || 0));
+  if (midEl && midEl.style) midEl.style.overflowAnchor = "none";
+  if (midEl) midEl.scrollTop = y;
+  if (window.VisionAIVirtual) window.VisionAIVirtual.actualizarVista(contInd, true);
+  const ajustar = () => {
+    if (!midEl || !contInd || contInd.hidden) return;
+    let elAncla = selectorAncla ? contInd.querySelector(selectorAncla) : null;
+    if (!elAncla && coincideFn && window.VisionAIVirtual && typeof window.VisionAIVirtual.ubicarItem === "function") {
+      if (window.VisionAIVirtual.ubicarItem(contInd, coincideFn)) {
+        elAncla = selectorAncla ? contInd.querySelector(selectorAncla) : null;
+      }
+    }
+    if (elAncla && offsetAncla != null && typeof elAncla.getBoundingClientRect === "function" && typeof midEl.getBoundingClientRect === "function") {
+      const actual = elAncla.getBoundingClientRect().top - midEl.getBoundingClientRect().top;
+      const delta = Math.round(actual - offsetAncla);
+      if (Math.abs(delta) > 2) {
+        midEl.scrollTop = Math.max(0, midEl.scrollTop + delta);
+        if (window.VisionAIVirtual) window.VisionAIVirtual.actualizarVista(contInd, true);
+      }
+    } else {
+      midEl.scrollTop = y;
+    }
+    const btnTop = $("#btnSubirArriba");
+    if (btnTop) btnTop.hidden = midEl.scrollTop < 360;
+  };
+  ajustar();
+  if (typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(() => {
+      ajustar();
+      if (midEl && midEl.style) midEl.style.overflowAnchor = "";
+    });
+  } else if (midEl && midEl.style) {
+    midEl.style.overflowAnchor = "";
+  }
+}
+
+function _rebalancearGridTrasQuitar(quitarSet = null) {
+  const midEl = $("#mid");
+  const prevY = midEl ? midEl.scrollTop : 0;
+  let grid = null, lista = null, renderFn = figFoto, cont = null, idGrid = "";
+  if (S.vista === "galeria") {
+    grid = $("#grid"); lista = S.items; cont = $("#v-galeria"); idGrid = "grid";
+  } else if (S.vista === "carpetas" && S.carp.abierta) {
+    grid = $("#grid-carpeta"); lista = S.carp.items; cont = $("#carpAbiertaVista") || $("#v-carpetas"); idGrid = "grid-carpeta";
+  } else if (S.vista === "albumes" && S.alb.abierto) {
+    grid = $("#grid-album"); lista = S.alb.items; cont = $("#albAbiertaVista") || $("#v-albumes"); idGrid = "grid-album";
+  } else if (S.vista === "personas" && S.pers.abierta) {
+    grid = $("#grid-persona"); lista = S.pers.items; cont = $("#persAbiertaVista") || $("#v-personas"); idGrid = "grid-persona";
+  } else if (S.vista === "papelera") {
+    grid = $("#grid-papelera"); lista = S.pap.items; renderFn = figFotoPapelera; cont = $("#v-papelera"); idGrid = "grid-papelera";
+  }
+  if (grid && quitarSet && window.VisionAIScroll && window.VisionAIScroll.quitarItems(grid, quitarSet)) {
+    return;
+  }
+  if (!grid || !esModoColumnas(grid) || !Array.isArray(lista)) return;
+  const W = grid.clientWidth || anchoMedible(idGrid);
+  if (!W) return;
+  if (!lista.length) {
+    if (window.VisionAIVirtual) window.VisionAIVirtual.limpiarGrid(idGrid);
+    grid.innerHTML = "";
+    return;
+  }
+  const n = numColumnas(W);
+  const nuevoEstado = _redistribuirEn(grid, n, W, lista, renderFn);
+  if (idGrid === "grid") galeriaCols = nuevoEstado;
+  else if (idGrid === "grid-carpeta") carpCols = nuevoEstado;
+  else if (idGrid === "grid-album") albCols = nuevoEstado;
+  else if (idGrid === "grid-persona") persCols = nuevoEstado;
+  else if (idGrid === "grid-papelera") papCols = nuevoEstado;
+  if (midEl) {
+    midEl.scrollTop = Math.min(prevY, Math.max(0, midEl.scrollHeight - midEl.clientHeight));
+  }
+  if (cont) {
+    const totalAct = idGrid === "grid" ? S.total
+      : (idGrid === "grid-carpeta" ? S.carp.total
+        : (idGrid === "grid-album" ? S.alb.total
+          : (idGrid === "grid-persona" ? S.pers.total : S.pap.total)));
+    actualizarReservaScroll(cont, idGrid, lista.length, totalAct, true);
+    observarThumbs(grid, cont);
+    if (window.VisionAIVirtual) window.VisionAIVirtual.actualizarVista(cont, true);
+  }
+}
+
 function quitarItemsEnSitio(ids) {
   const quitar = new Set((ids || []).map(Number).filter(n => !isNaN(n)));
   if (!quitar.size) return;
@@ -876,6 +1207,12 @@ function quitarItemsEnSitio(ids) {
     S.carp.total = Math.max(0, Number(S.carp.total || 0) - Math.max(quitar.size, antes - S.carp.items.length));
     const pill = sec && sec.querySelector(".carp-crumb .cnt-pill");
     if (pill) pill.textContent = `${num(S.carp.total)} archivo${S.carp.total === 1 ? "" : "s"}`;
+  } else if (S.vista === "albumes" && S.alb.abierto) {
+    const antes = S.alb.items.length;
+    S.alb.items = S.alb.items.filter(it => !quitar.has(Number(it.id)));
+    S.alb.total = Math.max(0, Number(S.alb.total || 0) - Math.max(quitar.size, antes - S.alb.items.length));
+    const pill = sec && sec.querySelector(".carp-crumb .cnt-pill");
+    if (pill) pill.textContent = `${num(S.alb.total)} archivo${S.alb.total === 1 ? "" : "s"}`;
   } else if (S.vista === "personas" && S.pers.abierta) {
     const antes = S.pers.items.length;
     S.pers.items = S.pers.items.filter(it => !quitar.has(Number(it.id)));
@@ -893,6 +1230,7 @@ function quitarItemsEnSitio(ids) {
   } else if (S.vista === "duplicados") {
     actualizarDupsTrasQuitarEnSitio(quitar);
   }
+  _rebalancearGridTrasQuitar(quitar);
   pintaSel();
 }
 
@@ -926,7 +1264,7 @@ function quitarCarpetasEnSitio(rutas) {
 
 function actualizarFavoritoEnSitio(ids, valor) {
   const set = new Set((ids || []).map(Number));
-  const listas = [S.items, S.carp.items, S.pers.items, S.pap.items];
+  const listas = [S.items, S.carp.items, S.alb.items, S.pers.items, S.pap.items];
   for (const arr of listas) {
     if (!Array.isArray(arr)) continue;
     for (const it of arr) {
@@ -936,6 +1274,7 @@ function actualizarFavoritoEnSitio(ids, valor) {
   for (const id of set) _visorCacheLimpiar(id);
   const filtroFav = (S.vista === "galeria" && S.filtros.favorito)
     || (S.vista === "carpetas" && S.carp.abierta && S.carp.filtros.favorito)
+    || (S.vista === "albumes" && S.alb.abierto && S.alb.filtros.favorito)
     || (S.vista === "personas" && S.pers.abierta && S.pers.filtros.favorito);
   if (filtroFav && !valor) {
     quitarItemsEnSitio(Array.from(set));
@@ -1165,15 +1504,20 @@ function _contenidoBloqueCarpetas(carpetas, excluidas = [], opts = {}) {
       `</div>`
     : "";
 
+  const exclAbierta = !!S.subcarp.exclAbierta;
   const exclHtml = excl.length
-    ? `<div class="subcarp-excl" id="subcarpExclWrap"><div class="subcarp-excl-tit">Subcarpetas desvinculadas (${num(excl.length)}) · omitidas al sincronizar</div>` +
+    ? `<div class="subcarp-excl${exclAbierta ? " abierta" : ""}" id="subcarpExclWrap">` +
+      `<button type="button" class="subcarp-excl-toggle" data-accion="subcarp-excl-toggle" aria-expanded="${exclAbierta ? "true" : "false"}">` +
+      `<span>Subcarpetas desvinculadas (${num(excl.length)}) · omitidas al sincronizar</span>` +
+      `${ic("chev")}</button>` +
+      `<div class="subcarp-excl-body"${exclAbierta ? "" : " hidden"}>` +
       excl.map(ex =>
         `<div class="folder-row" data-excl-ruta="${esc(ex.ruta)}">` +
         `<div class="f-info"><span class="f-path mono" title="${esc(ex.ruta)}">${esc(ex.ruta)}</span>` +
         `<span class="f-meta">Excluida de la lectura automática (archivos intactos en disco)</span></div>` +
         `<button class="mini" data-accion="carpeta-excluida-quitar" data-r="${esc(ex.ruta)}" title="Volver a incluir esta subcarpeta en la sincronización">${ic("undo")} Volver a incluir</button>` +
         `</div>`
-      ).join("") + `</div>`
+      ).join("") + `</div></div>`
     : "";
 
   return `<p class="mu" style="margin-bottom:10px">Marca varias carpetas o subcarpetas y pulsa <b>Desvincular seleccionadas</b>, o desvincula de una en una. Al desvincular, salen del catálogo y se omiten al sincronizar. <b>Tus fotos y vídeos en el disco nunca se borran ni modifican.</b></p>` +
@@ -1368,6 +1712,7 @@ function figFoto(it) {
 const MCOL_GAP = 10;                 /* == column-gap y margen inferior .ph */
 let galeriaCols = null;              /* {n, colW, sumAr[], nFig[], h[]} | null */
 let carpCols = null;                 /* columnas explícitas de #grid-carpeta (sin huecos entre lotes) */
+let albCols = null;                  /* columnas explícitas de #grid-album (vista Álbumes abierta) */
 let persCols = null;                 /* columnas explícitas de #grid-persona (vista Personas abierta) */
 let papCols = null;                  /* columnas explícitas de #grid-papelera (Papelera estilo galería) */
 
@@ -1404,8 +1749,8 @@ function figFotoPapelera(it) {
     `<span class="papb" title="En la papelera desde ${fecha(it.trash_at)} · ${dias} día${dias === 1 ? "" : "s"} restantes">${dias} d</span>` +
     (it.video ? `<span class="videob">${ic("play")}<i>VÍDEO</i></span>` : "");
   const tieneDims = (it.ancho > 0 && it.alto > 0);
-  const ar = tieneDims ? `${it.ancho}/${it.alto}` : (it.video ? "16/9" : "4/3");
-  const arAuto = tieneDims ? "" : ` data-ar-auto="1"`;
+  const ar = S.gridPerfecto ? "1/1" : (tieneDims ? `${it.ancho}/${it.alto}` : (it.video ? "16/9" : "4/3"));
+  const arAuto = (tieneDims || S.gridPerfecto) ? "" : ` data-ar-auto="1"`;
   return `<figure class="ph${sel}${ms}" data-id="${it.id}" tabindex="0" role="button" aria-label="${esc(it.nombre)}">` +
     `<img ${attrsThumb(it.id)}${arAuto} alt="" style="aspect-ratio:${ar}">` +
     `<span class="cbx" title="Seleccionar">${ic("check")}</span>` +
@@ -1460,6 +1805,14 @@ function construirMasonryPersona(items, W) {
   const r = _construirColumnas(items, W, "grid-persona");
   if (!r) return null;
   persCols = r.state;
+  return r.html;
+}
+
+function construirMasonryAlbum(items, W) {
+  albCols = null;
+  const r = _construirColumnas(items, W, "grid-album");
+  if (!r) return null;
+  albCols = r.state;
   return r.html;
 }
 
@@ -1527,6 +1880,7 @@ function redistribuirGrid(grid, n, W) {
 
 function refluirCarpetas() {
   const grid = $("#grid-carpeta");
+  if (grid && window.VisionAIScroll && window.VisionAIScroll.refluir(grid)) return;
   if (!esModoColumnas(grid)) return;
   const W = grid.clientWidth || 0;
   if (!W) return;
@@ -1594,6 +1948,7 @@ function anadirAColumnasCarpeta(grid, nuevos) {
 
 function refluirPersona() {
   const grid = $("#grid-persona");
+  if (grid && window.VisionAIScroll && window.VisionAIScroll.refluir(grid)) return;
   if (!esModoColumnas(grid)) return;
   const W = grid.clientWidth || 0;
   if (!W) return;
@@ -1619,8 +1974,37 @@ function anadirAColumnasPersona(grid, nuevos) {
   return _anadirAColumnasComun(grid, persCols, nuevos, figFoto, $("#v-personas"));
 }
 
+function refluirAlbum() {
+  const grid = $("#grid-album");
+  if (grid && window.VisionAIScroll && window.VisionAIScroll.refluir(grid)) return;
+  if (!esModoColumnas(grid)) return;
+  const W = grid.clientWidth || 0;
+  if (!W) return;
+  if (!albCols) { albCols = _redistribuirEn(grid, numColumnas(W), W, S.alb.items, figFoto); return; }
+  const n = numColumnas(W);
+  if (n === albCols.n) {
+    const colW = anchoColumna(W, n);
+    if (Math.abs(colW - albCols.colW) > 0.5) {
+      albCols.colW = colW; sincronizarAlturas(albCols);
+      if (window.VisionAIVirtual) window.VisionAIVirtual.recalibrarAncho(grid, colW);
+    }
+    return;
+  }
+  albCols = _redistribuirEn(grid, n, W, S.alb.items, figFoto);
+}
+
+function anadirAColumnasAlbum(grid, nuevos) {
+  const W = grid.clientWidth || 0;
+  if (!W) return false;
+  if (!albCols || albCols.n !== numColumnas(W)) {
+    albCols = _redistribuirEn(grid, numColumnas(W), W, S.alb.items, figFoto);
+  }
+  return _anadirAColumnasComun(grid, albCols, nuevos, figFoto, $("#v-albumes"));
+}
+
 function refluirPapelera() {
   const grid = $("#grid-papelera");
+  if (grid && window.VisionAIScroll && window.VisionAIScroll.refluir(grid)) return;
   if (!esModoColumnas(grid)) return;
   const W = grid.clientWidth || 0;
   if (!W) return;
@@ -1652,6 +2036,7 @@ function anadirAColumnasPapelera(grid, nuevos) {
    mueve. */
 function refluirGaleria() {
   const grid = $("#grid");
+  if (grid && window.VisionAIScroll && window.VisionAIScroll.refluir(grid)) return;
   if (!esModoColumnas(grid)) return;
   const W = grid.clientWidth || 0;
   if (!W) return;
@@ -1735,6 +2120,7 @@ function observarSeccionesTematica(sec) {
 let sentinelScroll = null;
 let ioScroll = null;
 let catchupScrollRaf = 0;
+let catchupScrollTimer = 0;
 let catchupScrollRacha = 0;
 function soltarScrollInfinito(resetRacha = true) {
   sentinelScroll = null;
@@ -1743,6 +2129,10 @@ function soltarScrollInfinito(resetRacha = true) {
     cancelAnimationFrame(catchupScrollRaf);
   }
   catchupScrollRaf = 0;
+  if (catchupScrollTimer) {
+    clearTimeout(catchupScrollTimer);
+    catchupScrollTimer = 0;
+  }
   if (ioScroll) { ioScroll.disconnect(); ioScroll.takeRecords(); }
 }
 
@@ -1754,10 +2144,35 @@ function _huecoScrollSentinel() {
   return (mr.bottom + 1400) - sr.top;
 }
 
+/* Si el usuario arrastra la barra de scroll de golpe hasta el fondo y rebasa
+   el final de las tarjetas ya cargadas, evitamos que quede una pantalla 100 %
+   en blanco manteniendo siempre visible el último tramo cargado + el indicador
+   «Cargando más…» mientras siguen llegando lotes. */
+function _asegurarSentinelNoPasado() {
+  const mid = $("#mid");
+  if (!mid || !sentinelScroll || !sentinelScroll.isConnected) return false;
+  const sr = sentinelScroll.getBoundingClientRect();
+  const mr = mid.getBoundingClientRect();
+  if (mr.height <= 0) return false;
+  if (sr.bottom < mr.top + 140) {
+    const objetivo = Math.max(0, mid.scrollTop + (sr.bottom - mr.bottom) + 48);
+    if (Math.abs(mid.scrollTop - objetivo) > 4) {
+      mid.scrollTop = objetivo;
+      const secAct = $("#v-" + S.vista);
+      if (secAct && window.VisionAIVirtual) window.VisionAIVirtual.actualizarVista(secAct, true);
+      return true;
+    }
+  }
+  return false;
+}
+
 function loteParaScroll() {
-  /* Lote moderado (120 normal / 180 al alcanzar) para no saturar el decodificador
-     de imágenes del navegador ni bloquear el hilo principal al bajar muy rápido. */
-  return _huecoScrollSentinel() > 1800 ? 180 : 120;
+  /* Escala el lote según el número de columnas visibles (p. ej. XS = 10+ cols)
+     para llenar varias pantallas por lote sin bloquear el decodificador. */
+  const W = anchoMedible();
+  const cols = W ? numColumnas(W) : 4;
+  const base = Math.max(120, Math.min(280, cols * 24));
+  return _huecoScrollSentinel() > 1800 ? Math.min(340, Math.round(base * 1.35)) : base;
 }
 
 function _cursorParaLista(lista, orden) {
@@ -1783,28 +2198,35 @@ function dispararSentinelActual() {
   if (tipo === "galeria" && S.vista === "galeria") { cargarMas(); return true; }
   if (tipo === "carpeta" && S.vista === "carpetas") { cargarMasCarpeta(); return true; }
   if (tipo === "carp-lista" && S.vista === "carpetas") { cargarMasListaCarpetas(); return true; }
+  if (tipo === "album" && S.vista === "albumes") { cargarMasAlbum(); return true; }
   if (tipo === "persona" && S.vista === "personas") { cargarMasPersona(); return true; }
   if (tipo === "papelera" && S.vista === "papelera") { cargarMasPapelera(); return true; }
   return false;
 }
 
 function programarCatchupScroll() {
-  if (catchupScrollRaf) return;
+  if (catchupScrollRaf || catchupScrollTimer) return;
   const run = () => {
     catchupScrollRaf = 0;
+    catchupScrollTimer = 0;
     if (!sentinelScroll || !sentinelScroll.isConnected) {
       catchupScrollRacha = 0;
       return;
     }
-    if (_huecoScrollSentinel() >= 0 && catchupScrollRacha < 4) {
+    _asegurarSentinelNoPasado();
+    if (_huecoScrollSentinel() >= 0) {
       catchupScrollRacha += 1;
       dispararSentinelActual();
     } else {
       catchupScrollRacha = 0;
     }
   };
-  if (typeof requestAnimationFrame === "function") catchupScrollRaf = requestAnimationFrame(run);
-  else setTimeout(run, 16);
+  if (catchupScrollRacha < 6 && typeof requestAnimationFrame === "function") {
+    catchupScrollRaf = requestAnimationFrame(run);
+  } else {
+    // Ceder brevemente al hilo de pintura tras 6 lotes seguidos, sin rendirse nunca
+    catchupScrollTimer = setTimeout(run, 40);
+  }
 }
 
 function actualizarReservaScroll(cont, gridId, cargados, total, recalcular = false) {
@@ -1813,6 +2235,10 @@ function actualizarReservaScroll(cont, gridId, cargados, total, recalcular = fal
   if (!grid) return;
   const padre = grid.parentElement || cont;
   let reserva = padre.querySelector(":scope > .scroll-reserva");
+  if (window.VisionAIScroll && window.VisionAIScroll.esScrollGrid(grid)) {
+    if (reserva) reserva.remove();
+    return;
+  }
   if (!total || cargados >= total) {
     if (reserva) reserva.style.height = "0px";
     return;
@@ -1821,22 +2247,12 @@ function actualizarReservaScroll(cont, gridId, cargados, total, recalcular = fal
   if (hGrid <= 0) return;
   const porItem = hGrid / Math.max(1, cargados);
   const estimadoH = Math.round(porItem * total);
-  /* Horizonte acotado en escalones amplios (24 000 px):
-     - En colecciones de hasta ~1 000 elementos la barra refleja el 100% real
-       y no salta jamás.
-     - En bibliotecas gigantes (100k+ archivos) se mantiene fija por bloques
-       amplios sin crear vacíos de 1,5 millones de px que dejen la pantalla en
-       blanco al arrastrar la barra rápidamente. */
-  const PASO = 24000;
-  let objetivoH = Number(grid.dataset.objetivoTotalH || 0);
-  if (!objetivoH || recalcular) {
-    objetivoH = estimadoH <= 32000 ? estimadoH : Math.min(estimadoH, PASO);
-  }
-  if (hGrid + 8000 > objetivoH && objetivoH < estimadoH) {
-    objetivoH = Math.min(estimadoH, Math.ceil((hGrid + 10000) / PASO) * PASO);
-  }
-  grid.dataset.objetivoTotalH = String(objetivoH);
-  const faltaH = Math.max(0, Math.min(objetivoH - hGrid, PASO));
+  const faltaReal = Math.max(0, estimadoH - hGrid);
+  /* Reserva compacta (máx. 900 px o 30 % de lo ya pintado): evita que al
+     arrastrar la barra de scroll de golpe hasta el fondo el usuario caiga en
+     un vacío de miles de píxeles en blanco sin tarjetas. */
+  const maxRunway = Math.max(220, Math.min(900, Math.round(hGrid * 0.30)));
+  const faltaH = Math.min(faltaReal, maxRunway);
   if (!reserva) {
     reserva = document.createElement("div");
     reserva.className = "scroll-reserva";
@@ -1866,12 +2282,26 @@ function sentinelHtml(tipo, accion, restantes, texto = "elementos") {
     `<button class="btn sm ghost" data-accion="${accion}">Cargando más… (${num(restantes)} ${texto} restantes)</button></div>`;
 }
 
+function loteInicialGrid(gridId = null) {
+  const W = anchoMedible(gridId);
+  if (!W) return 120;
+  const cols = numColumnas(W);
+  return Math.max(60, Math.min(240, Math.ceil(Math.max(cols * 12, 120) / cols) * cols));
+}
+
+function construirGridVirtual(gridId, itemsIniciales, total, W, renderItem, fetchPage) {
+  if (!window.VisionAIScroll || !W || !total || !itemsIniciales || !itemsIniciales.length) return null;
+  return window.VisionAIScroll.crearHtml({gridId, total, itemsIniciales, W, renderItem, fetchPage});
+}
+
 async function renderGaleria(vigente = () => S.vista === "galeria") {
   const enTematica = S.filtros.orden === "tematica";
-  const limIni = enTematica ? 360 : 120;
-  const r = await safe("listar", Object.assign({}, S.filtros, {
+  const limIni = enTematica ? 360 : loteInicialGrid("grid");
+  const soloSinRev = !!(S.modoEtiquetar && !S.etqMostrarTodas);
+  const filtrosSnap = Object.assign({}, S.filtros);
+  const r = await safe("listar", Object.assign({}, filtrosSnap, {
     limite: limIni, offset: 0,
-    solo_sin_revisar: !!(S.modoEtiquetar && !S.etqMostrarTodas),
+    solo_sin_revisar: soloSinRev,
   }));
   if (!vigente()) return;
   if (!r) { $("#v-galeria").innerHTML = vacio("alert", "No se pudo listar"); return; }
@@ -1952,14 +2382,27 @@ async function renderGaleria(vigente = () => S.vista === "galeria") {
         ? sentinelHtml("galeria", "cargar-mas", S.total - S.items.length, "archivos")
         : "");
   } else {
-    /* Columnas explícitas estables (Tanda 3): si hay ancho medible y ≥2
-       columnas se reparte en .mcol dentro de #grid; si no, bloque .masonry
-       clásico de CSS (comportamiento anterior, sin huecos con 1 columna). */
-    cuerpoGaleria = (construirMasonryColumnas(S.items, anchoMedible()) ||
-       `<div class="masonry" id="grid">${S.items.map(figFoto).join("")}</div>`) +
+    /* Scroll virtual de acceso aleatorio (dic 2026): barra de tamaño real fijo
+       desde el principio y salto instantáneo a cualquier punto de la galería.
+       Sin ancho medible (entornos node:vm), cae al bloque .masonry clásico. */
+    const W = anchoMedible("grid");
+    const vHtml = construirGridVirtual(
+      "grid",
+      S.items,
+      S.total,
+      W,
+      figFoto,
+      (offset, limite) => safe("listar", Object.assign({}, filtrosSnap, {
+        limite, offset, omitir_total: true, solo_sin_revisar: soloSinRev,
+      })).then(res => (res && res.items) || [])
+    );
+    cuerpoGaleria = vHtml || (
+      (construirMasonryColumnas(S.items, W) ||
+        `<div class="masonry" id="grid">${S.items.map(figFoto).join("")}</div>`) +
       (S.items.length < S.total
         ? sentinelHtml("galeria", "cargar-mas", S.total - S.items.length, "archivos")
-        : "");
+        : "")
+    );
   }
   const pickBanner = S.mej.pickMode
     ? `<div class="panel glass mej-pick-banner">` +
@@ -1996,8 +2439,13 @@ async function renderGaleria(vigente = () => S.vista === "galeria") {
     cuerpoGaleria;
   pintaSel();
   if (enTematica) observarSeccionesTematica($("#v-galeria"));
-  actualizarReservaScroll($("#v-galeria"), enTematica ? "grid-tematicas" : "grid", S.items.length, S.total, true);
-  observarScrollInfinito($("#v-galeria"));
+  if (!($("#grid") && window.VisionAIScroll && window.VisionAIScroll.esScrollGrid($("#grid")))) {
+    actualizarReservaScroll($("#v-galeria"), enTematica ? "grid-tematicas" : "grid", S.items.length, S.total, true);
+    observarScrollInfinito($("#v-galeria"));
+  } else {
+    soltarScrollInfinito();
+    window.VisionAIScroll.actualizar($("#v-galeria"), true);
+  }
   cablearSliderTam($("#v-galeria"));
 }
 
@@ -2270,15 +2718,17 @@ async function renderCarpetas(vigente = () => S.vista === "carpetas") {
 
   // Modo carpeta abierta: vive en #carpAbiertaVista sin destruir #carpIndiceVista,
   // de modo que al pulsar «Todas las carpetas» regresas al píxel exacto sin recargar.
-  const cf = S.carp.filtros;
+  const cf = Object.assign({}, S.carp.filtros);
+  const carpSnap = S.carp.abierta;
+  const recSnap = !!S.carp.recursiva;
   const r = await safe("listar", {
-    carpeta: S.carp.abierta,
-    carpeta_recursiva: !!S.carp.recursiva,
+    carpeta: carpSnap,
+    carpeta_recursiva: recSnap,
     favorito: !!cf.favorito,
     video: !!cf.video,
     imagen: !!cf.imagen,
     orden: cf.orden || "recientes",
-    limite: 120,
+    limite: loteInicialGrid("grid-carpeta"),
     offset: 0,
   });
   if (!vigente()) return;
@@ -2308,14 +2758,36 @@ async function renderCarpetas(vigente = () => S.vista === "carpetas") {
     ORDENES_CARP.map(([v, t]) => `<button class="dd-opt ${cf.orden === v ? "on" : ""}" data-accion="carp-orden-sel" data-v="${v}" role="option" aria-selected="${cf.orden === v}">${esc(t)}${cf.orden === v ? ic("check") : ""}</button>`).join("") +
     `</div></span>`;
   const W = anchoMedible("grid-carpeta");
+  const vHtmlCarp = S.carp.total > 0
+    ? construirGridVirtual(
+        "grid-carpeta",
+        S.carp.items,
+        S.carp.total,
+        W,
+        figFoto,
+        (offset, limite) => safe("listar", {
+          carpeta: carpSnap,
+          carpeta_recursiva: recSnap,
+          favorito: !!cf.favorito,
+          video: !!cf.video,
+          imagen: !!cf.imagen,
+          orden: cf.orden || "recientes",
+          limite,
+          offset,
+          omitir_total: true,
+        }).then(res => (res && res.items) || [])
+      )
+    : null;
   const cuerpo = S.carp.total === 0
     ? vacio("folder", "Sin elementos con estos filtros",
         S.carp.recursiva ? "No hay fotos ni vídeos que coincidan en esta carpeta." : "Prueba activando «Incluir subcarpetas» o limpiando los filtros.")
-    : (construirMasonryCarpetas(S.carp.items, W) ||
-        `<div class="masonry" id="grid-carpeta">${S.carp.items.map(figFoto).join("")}</div>`) +
-      (S.carp.items.length < S.carp.total
-        ? sentinelHtml("carpeta", "carp-mas", S.carp.total - S.carp.items.length, "archivos")
-        : "");
+    : (vHtmlCarp || (
+        (construirMasonryCarpetas(S.carp.items, W) ||
+          `<div class="masonry" id="grid-carpeta">${S.carp.items.map(figFoto).join("")}</div>`) +
+        (S.carp.items.length < S.carp.total
+          ? sentinelHtml("carpeta", "carp-mas", S.carp.total - S.carp.items.length, "archivos")
+          : "")
+      ));
   const nSel = S.sel.size;
   contAb.innerHTML =
     `<div class="greet carp-head"><div class="gtext">` +
@@ -2343,9 +2815,14 @@ async function renderCarpetas(vigente = () => S.vista === "carpetas") {
   pintaSel();
   pintaSelCarp();
   cablearSliderTam(contAb);
-  actualizarReservaScroll(contAb, "grid-carpeta", S.carp.items.length, S.carp.total, true);
+  if (!($("#grid-carpeta") && window.VisionAIScroll && window.VisionAIScroll.esScrollGrid($("#grid-carpeta")))) {
+    actualizarReservaScroll(contAb, "grid-carpeta", S.carp.items.length, S.carp.total, true);
+    observarScrollInfinito(contAb);
+  } else {
+    soltarScrollInfinito();
+    window.VisionAIScroll.actualizar(contAb, true);
+  }
   observarThumbs(contAb);
-  observarScrollInfinito(contAb);
 }
 
 let paginaCarpeta = false;
@@ -2397,35 +2874,194 @@ async function cargarMasCarpeta() {
 }
 
 /* ============================ VISTA: ÁLBUMES ================================ */
+let paginaAlbum = false;
 async function renderAlbumes() {
-  const albums = await safe("albums_lista") || [];
-  S.alb.lista = albums;
-  const vivos = new Set(albums.map(a => Number(a.id)));
-  S.alb.sel = new Set(Array.from(S.alb.sel).filter(id => vivos.has(id)));
-  const msA = (S.alb.modoSel || S.alb.sel.size > 0) ? " modo-sel" : "";
-  const tarjetas = albums.map(a => {
-    const selA = S.alb.sel.has(Number(a.id)) ? " sel" : "";
-    return `<div class="card-t glass album-card${selA}${msA}" data-accion="album-abrir" data-id="${a.id}" role="button" tabindex="0" title="Abrir álbum «${esc(a.nombre)}»">` +
-      `<span class="cbx" data-accion="album-sel-toggle" data-id="${a.id}" title="Seleccionar álbum">${ic("check")}</span>` +
-      `<div class="cover" data-thumb-wrap="${a.portada_id || ""}">` +
-      (a.portada_id ? `<img ${attrsThumb(a.portada_id)} alt="">` : `<span class="ph-na">${ic("book")}</span>`) +
-      `</div><div class="card-t-info"><b>${esc(a.nombre)}</b><span>${a.n} foto${a.n === 1 ? "" : "s"}</span></div>` +
-      `<div class="card-t-acc">` +
-      `<button class="mini" data-accion="album-renombrar" data-id="${a.id}" title="Renombrar">${ic("edit")}</button>` +
-      `<button class="mini danger" data-accion="album-borrar" data-id="${a.id}" title="Borrar">${ic("trash")}</button>` +
-      `</div></div>`;
-  }).join("");
-  $("#v-albumes").innerHTML =
-    `<div class="greet"><div class="gtext"><h1>Álbumes</h1><p>Colecciones virtuales: las fotos nunca se mueven. Haz clic en un álbum para abrirlo o selecciona varios para eliminarlos.</p></div>` +
-    `<div class="row-der" style="gap:8px;flex-wrap:wrap">` +
-    (albums.length ? `<button class="chip ${S.alb.modoSel ? "on" : ""}" data-accion="album-modo-sel" title="Seleccionar varios álbumes para eliminarlos">${ic("check")} Seleccionar</button>` : "") +
-    `<button class="btn pri" data-accion="album-nuevo">${ic("plus")} Nuevo álbum</button></div></div>` +
-    (albums.length ? sliderTamHtml("Tamaño de las tarjetas de álbumes") : "") +
-    (albums.length
-      ? `<div class="grid-cards">${tarjetas}</div>`
-      : vacio("book", "Sin álbumes", "Crea uno y añade fotos desde la galería (selección → Álbum)."));
-  cablearSliderTam($("#v-albumes"));
+  const vigente = arguments[0] || (() => S.vista === "albumes");
+  const sec = $("#v-albumes");
+  if (!sec) return;
+  if (!S.alb.abierto) {
+    const albums = await safe("albums_lista") || [];
+    if (!vigente()) return;
+    S.alb.lista = albums;
+    const vivos = new Set(albums.map(a => Number(a.id)));
+    S.alb.sel = new Set(Array.from(S.alb.sel).filter(id => vivos.has(id)));
+    const msA = (S.alb.modoSel || S.alb.sel.size > 0) ? " modo-sel" : "";
+    const tarjetas = albums.map(a => {
+      const selA = S.alb.sel.has(Number(a.id)) ? " sel" : "";
+      return `<div class="card-t glass album-card${selA}${msA}" data-accion="album-abrir" data-id="${a.id}" data-n="${esc(a.nombre)}" role="button" tabindex="0" title="Abrir álbum «${esc(a.nombre)}»">` +
+        `<span class="cbx" data-accion="album-sel-toggle" data-id="${a.id}" title="Seleccionar álbum">${ic("check")}</span>` +
+        `<div class="cover" data-thumb-wrap="${a.portada_id || ""}">` +
+        (a.portada_id ? `<img ${attrsThumb(a.portada_id)} alt="">` : `<span class="ph-na">${ic("book")}</span>`) +
+        `</div><div class="card-t-info"><b>${esc(a.nombre)}</b><span>${a.n} foto${a.n === 1 ? "" : "s"}</span></div>` +
+        `<div class="card-t-acc">` +
+        `<button class="mini" data-accion="album-renombrar" data-id="${a.id}" data-n="${esc(a.nombre)}" title="Renombrar">${ic("edit")}</button>` +
+        `<button class="mini danger" data-accion="album-borrar" data-id="${a.id}" title="Borrar">${ic("trash")}</button>` +
+        `</div></div>`;
+    }).join("");
+    sec.innerHTML =
+      `<div id="albIndiceVista">` +
+      `<div class="greet"><div class="gtext"><h1>Álbumes</h1><p>Colecciones virtuales: las fotos nunca se mueven. Haz clic en un álbum para abrir sus archivos aquí mismo o selecciona varios para eliminarlos.</p></div>` +
+      `<div class="row-der" style="gap:8px;flex-wrap:wrap">` +
+      (albums.length ? `<button class="chip ${S.alb.modoSel ? "on" : ""}" data-accion="album-modo-sel" title="Seleccionar varios álbumes para eliminarlos">${ic("check")} Seleccionar</button>` : "") +
+      `<button class="btn pri" data-accion="album-nuevo">${ic("plus")} Nuevo álbum</button></div></div>` +
+      (albums.length ? sliderTamHtml("Tamaño de las tarjetas de álbumes") : "") +
+      (albums.length
+        ? `<div class="grid-cards">${tarjetas}</div>`
+        : vacio("book", "Sin álbumes", "Crea uno y añade fotos desde la galería (selección → Álbum).")) +
+      `</div>` +
+      `<div id="albAbiertaVista" hidden></div>`;
+    cablearSliderTam($("#albIndiceVista"));
+    pintaSelAlb();
+    return;
+  }
+
+  // Modo álbum abierto: vive en #albAbiertaVista sin destruir #albIndiceVista
+  // (mismo patrón que Carpetas y Personas, sin redirigir a Galería).
+  const aAb = S.alb.abierto;
+  const af = Object.assign({}, S.alb.filtros);
+  const albIdSnap = aAb.id;
+  const r = await safe("listar", {
+    album_id: albIdSnap,
+    favorito: !!af.favorito,
+    video: !!af.video,
+    imagen: !!af.imagen,
+    orden: af.orden || "recientes",
+    limite: loteInicialGrid("grid-album"),
+    offset: 0,
+  });
+  if (!vigente()) return;
+  let contAb = $("#albAbiertaVista");
+  let contInd = $("#albIndiceVista");
+  if (!contAb) {
+    sec.innerHTML = `<div id="albIndiceVista" hidden></div><div id="albAbiertaVista"></div>`;
+    contInd = $("#albIndiceVista");
+    contAb = $("#albAbiertaVista") || sec;
+  }
+  if (contInd) {
+    if (window.VisionAIVirtual && !contInd.hidden) window.VisionAIVirtual.hibernarVista(contInd);
+    contInd.hidden = true;
+  }
+  contAb.hidden = false;
+  if (!r) { contAb.innerHTML = vacio("alert", "No se pudieron cargar los archivos de este álbum"); return; }
+  S.alb.items = r.items || [];
+  S.alb.total = Number(r.total || 0);
+  S.itemsPorId = new Map(S.alb.items.map(it => [it.id, it]));
+  albCols = null;
+  const ORDENES_ALB = [["recientes", "Recientes"], ["anadidos", "Añadidos"], ["nombre", "Nombre"], ["antiguas", "Antiguas"], ["peso", "Mayor peso"], ["peso_asc", "Menor peso"]];
+  const ordTxt = (ORDENES_ALB.find(([v]) => v === af.orden) || ORDENES_ALB[0])[1];
+  const ordSel = `<span class="dd"><button class="chip dd-btn" data-accion="dd-orden" aria-haspopup="listbox" aria-expanded="false">${esc(ordTxt)} ${ic("chev")}</button>` +
+    `<div class="dd-menu" role="listbox" hidden>` +
+    ORDENES_ALB.map(([v, t]) => `<button class="dd-opt ${af.orden === v ? "on" : ""}" data-accion="album-orden-sel" data-v="${v}" role="option" aria-selected="${af.orden === v}">${esc(t)}${af.orden === v ? ic("check") : ""}</button>`).join("") +
+    `</div></span>`;
+  const W = anchoMedible("grid-album");
+  const vHtmlAlb = S.alb.total > 0
+    ? construirGridVirtual(
+        "grid-album",
+        S.alb.items,
+        S.alb.total,
+        W,
+        figFoto,
+        (offset, limite) => safe("listar", {
+          album_id: albIdSnap,
+          favorito: !!af.favorito,
+          video: !!af.video,
+          imagen: !!af.imagen,
+          orden: af.orden || "recientes",
+          limite,
+          offset,
+          omitir_total: true,
+        }).then(res => (res && res.items) || [])
+      )
+    : null;
+  const cuerpo = S.alb.total === 0
+    ? vacio("book", "Sin archivos con estos filtros",
+        (af.favorito || af.video || af.imagen)
+          ? "Prueba limpiando los filtros de este álbum."
+          : "Este álbum está vacío. Añade fotos o vídeos desde la galería o desde Carpetas.")
+    : (vHtmlAlb || (
+        (construirMasonryAlbum(S.alb.items, W) ||
+          `<div class="masonry" id="grid-album">${S.alb.items.map(figFoto).join("")}</div>`) +
+        (S.alb.items.length < S.alb.total
+          ? sentinelHtml("album", "album-mas", S.alb.total - S.alb.items.length, "archivos")
+          : "")
+      ));
+  const nSel = S.sel.size;
+  contAb.innerHTML =
+    `<div class="greet carp-head"><div class="gtext">` +
+    `<div class="carp-crumb"><button class="mini" data-accion="album-volver">${ic("chevl")} Todos los álbumes</button>` +
+    `<span class="cnt-pill">${num(S.alb.total)} archivo${S.alb.total === 1 ? "" : "s"}</span></div>` +
+    `<h1>${esc(aAb.nombre)}</h1>` +
+    `<p>Colección virtual: tus archivos nunca se mueven ni duplican en el disco.</p></div>` +
+    `<div class="row-der">` +
+    `<button class="btn sm" data-accion="album-renombrar" data-id="${aAb.id}" data-n="${esc(aAb.nombre)}">${ic("edit")} Renombrar</button>` +
+    `<button class="btn sm danger" data-accion="album-borrar" data-id="${aAb.id}">${ic("trash")} Eliminar álbum</button>` +
+    `</div></div>` +
+    `<div class="filtros">` +
+    `<button class="chip ${af.favorito ? "on" : ""}" data-accion="album-fil-fav">${ic("heart")} Favoritas</button>` +
+    `<button class="chip ${af.video ? "on" : ""}" data-accion="album-fil-video">${ic("film")} Vídeos</button>` +
+    `<button class="chip ${af.imagen ? "on" : ""}" data-accion="album-fil-imagen">${ic("image")} Imágenes</button>` +
+    ordSel +
+    `<button class="chip ${S.modoSel ? "on" : ""}" data-accion="modo-sel" title="Seleccionar fotos o vídeos">${ic("check")} Seleccionar</button>` +
+    `<button class="chip" id="btnAlbQuitarSel" data-accion="album-quitar-sel" ${nSel ? "" : "hidden"} title="Quitar los archivos seleccionados de este álbum (no borra archivos del disco)">${ic("minus")} Quitar del álbum (${num(nSel)})</button>` +
+    `</div>` +
+    (S.alb.total > 0 ? sliderTamHtml("Tamaño de las miniaturas", true) : "") +
+    cuerpo;
+  pintaSel();
   pintaSelAlb();
+  cablearSliderTam(contAb);
+  if (!($("#grid-album") && window.VisionAIScroll && window.VisionAIScroll.esScrollGrid($("#grid-album")))) {
+    actualizarReservaScroll(contAb, "grid-album", S.alb.items.length, S.alb.total, true);
+    observarScrollInfinito(contAb);
+  } else {
+    soltarScrollInfinito();
+    window.VisionAIScroll.actualizar(contAb, true);
+  }
+  observarThumbs(contAb);
+}
+
+async function cargarMasAlbum() {
+  if (S.vista !== "albumes" || !S.alb.abierto || paginaAlbum || S.alb.items.length >= S.alb.total) return;
+  paginaAlbum = true;
+  try {
+    const af = S.alb.filtros;
+    const r = await safe("listar", {
+      album_id: S.alb.abierto.id,
+      favorito: !!af.favorito,
+      video: !!af.video,
+      imagen: !!af.imagen,
+      orden: af.orden || "recientes",
+      limite: loteParaScroll(),
+      offset: S.alb.items.length,
+      omitir_total: true,
+      cursor: _cursorParaLista(S.alb.items, af.orden),
+    });
+    if (!r || S.vista !== "albumes" || !S.alb.abierto) return;
+    const nuevos = r.items || [];
+    const grid = $("#grid-album");
+    if (!grid || !nuevos.length) return;
+    S.alb.items = S.alb.items.concat(nuevos);
+    for (const it of nuevos) S.itemsPorId.set(it.id, it);
+    const enColumnas = esModoColumnas(grid) && anadirAColumnasAlbum(grid, nuevos);
+    if (!enColumnas) anadirBloqueLote(grid, nuevos);
+    const padre = grid.parentElement;
+    const viejo = padre && padre.querySelector && padre.querySelector(".row-c");
+    if (viejo && viejo.remove) viejo.remove();
+    const reserva = padre && padre.querySelector && padre.querySelector(":scope > .scroll-reserva");
+    if (S.alb.items.length < S.alb.total && padre) {
+      const resto = document.createElement("div");
+      resto.className = "row-c scroll-sentinel";
+      if (resto.dataset) resto.dataset.sentinel = "album";
+      resto.innerHTML = `<button class="btn sm ghost" data-accion="album-mas">Cargando más… (${num(S.alb.total - S.alb.items.length)} archivos restantes)</button>`;
+      if (reserva) padre.insertBefore(resto, reserva);
+      else padre.appendChild(resto);
+    }
+    const contAb = $("#albAbiertaVista") || $("#v-albumes");
+    actualizarReservaScroll(contAb, "grid-album", S.alb.items.length, S.alb.total, false);
+    observarScrollInfinito(contAb, true);
+    if (nuevos.length && S.alb.items.length < S.alb.total) programarCatchupScroll();
+  } finally {
+    paginaAlbum = false;
+  }
 }
 
 /* ============================ VISTA: PERSONAS ===============================
@@ -2719,12 +3355,12 @@ async function renderDuplicados(vigente = () => S.vista === "duplicados") {
 async function renderPapelera(vigente = () => S.vista === "papelera") {
   const sec = $("#v-papelera");
   if (!sec) return;
-  const pf = S.pap.filtros;
+  const pf = Object.assign({}, S.pap.filtros);
   const r = await safe("listar", {
     papelera: true,
     video: !!pf.video,
     imagen: !!pf.imagen,
-    limite: 120,
+    limite: loteInicialGrid("grid-papelera"),
     offset: 0,
   });
   if (!vigente()) return;
@@ -2739,12 +3375,31 @@ async function renderPapelera(vigente = () => S.vista === "papelera") {
     ? `<b>${num(total)}</b> elemento${total === 1 ? "" : "s"} en la papelera.`
     : "";
   const W = anchoMedible("grid-papelera");
+  const vHtmlPap = items.length
+    ? construirGridVirtual(
+        "grid-papelera",
+        items,
+        total,
+        W,
+        figFotoPapelera,
+        (offset, limite) => safe("listar", {
+          papelera: true,
+          video: !!pf.video,
+          imagen: !!pf.imagen,
+          limite,
+          offset,
+          omitir_total: true,
+        }).then(res => (res && res.items) || [])
+      )
+    : null;
   const cuerpo = items.length
-    ? (construirMasonryPapelera(items, W) ||
-        `<div class="masonry" id="grid-papelera">${items.map(figFotoPapelera).join("")}</div>`) +
-      (items.length < total
-        ? sentinelHtml("papelera", "papelera-mas", total - items.length, "archivos")
-        : "") +
+    ? (vHtmlPap || (
+        (construirMasonryPapelera(items, W) ||
+          `<div class="masonry" id="grid-papelera">${items.map(figFotoPapelera).join("")}</div>`) +
+        (items.length < total
+          ? sentinelHtml("papelera", "papelera-mas", total - items.length, "archivos")
+          : "")
+      )) +
       `<div class="trash-note card glass" style="margin-top:14px">${ic("info")}<span>Selecciona fotos o vídeos (con clic o deslizando) para <b>Restaurar</b> o <b>Borrar del disco</b>. Vaciar la papelera borra los originales de forma <b>permanente</b> con doble confirmación.</span></div>`
     : vacio("trash",
         (pf.video || pf.imagen) ? "Sin elementos con estos filtros" : "La papelera está vacía",
@@ -2760,13 +3415,18 @@ async function renderPapelera(vigente = () => S.vista === "papelera") {
         `<button class="chip ${pf.imagen ? "on" : ""}" data-accion="pap-fil-imagen">${ic("image")} Imágenes</button>` +
         `<button class="chip ${S.modoSel ? "on" : ""}" data-accion="modo-sel" title="Seleccionar elementos para restaurar o borrar">${ic("check")} Seleccionar</button>` +
         `</div>` +
-        sliderTamHtml("Tamaño de las miniaturas de la papelera")
+        sliderTamHtml("Tamaño de las miniaturas de la papelera", true)
       : "") +
     cuerpo;
   pintaSel();
   cablearSliderTam(sec);
-  actualizarReservaScroll(sec, "grid-papelera", S.pap.items.length, S.pap.total, true);
-  observarScrollInfinito(sec);
+  if (!($("#grid-papelera") && window.VisionAIScroll && window.VisionAIScroll.esScrollGrid($("#grid-papelera")))) {
+    actualizarReservaScroll(sec, "grid-papelera", S.pap.items.length, S.pap.total, true);
+    observarScrollInfinito(sec);
+  } else {
+    soltarScrollInfinito();
+    window.VisionAIScroll.actualizar(sec, true);
+  }
 }
 
 let paginaPapelera = false;
@@ -3008,6 +3668,25 @@ function renderRight() {
         `<div class="card glass"><h3>Elegir qué conservar</h3>` +
         `<p class="mu">Entra en cualquier carpeta, selecciona las fotos o vídeos que deseas conservar y envía el resto a la papelera reversible (30 días) en un clic.</p></div>`;
     }
+  } else if (v === "albumes") {
+    const lista = S.alb.lista || [];
+    if (S.alb.abierto) {
+      cr.innerHTML =
+        `<div class="card glass"><h3>Álbum abierto</h3>` +
+        `<p class="mu">Estás viendo los archivos de «<b>${esc(S.alb.abierto.nombre)}</b>» dentro de la pestaña Álbumes (sin cambiar a la galería general). Quitar archivos del álbum nunca los borra del disco.</p></div>` +
+        (lista.length > 1
+          ? `<div class="card glass"><h3>Cambiar de álbum</h3>` +
+            lista.slice(0, 14).map(a =>
+              `<div class="tag-row ${Number(S.alb.abierto.id) === Number(a.id) ? "on" : ""}" data-accion="album-abrir" data-id="${a.id}" data-n="${esc(a.nombre)}" role="button" tabindex="0">` +
+              `<span class="nm" style="width:auto;flex:1">${esc(a.nombre)}</span><span class="ct">${num(a.n)}</span></div>`
+            ).join("") + `</div>`
+          : "");
+    } else {
+      cr.innerHTML =
+        `<div class="card glass"><h3>Álbumes</h3>` +
+        `<b class="big-num">${num(lista.length)}</b>` +
+        `<p class="mu">colecciones virtuales. Haz clic en un álbum para abrir sus archivos aquí mismo o selecciona varios para eliminarlos.</p></div>`;
+    }
   } else if (v === "duplicados") {
     cr.innerHTML =
       `<div class="card glass"><h3>Cómo se detectan</h3>` +
@@ -3116,6 +3795,9 @@ function _navIdsVisuales(vista = S.vista) {
   if (vista === "carpetas" && S.carp.abierta && S.carp.items.length) {
     grid = $("#grid-carpeta");
     lista = S.carp.items;
+  } else if (vista === "albumes" && S.alb.abierto && S.alb.items.length) {
+    grid = $("#grid-album");
+    lista = S.alb.items;
   } else if (vista === "personas" && S.pers.abierta && S.pers.items.length) {
     grid = $("#grid-persona");
     lista = S.pers.items;
@@ -3127,6 +3809,10 @@ function _navIdsVisuales(vista = S.vista) {
     lista = S.items;
   }
   if (!lista || !lista.length) return [];
+  if (grid && window.VisionAIScroll && window.VisionAIScroll.esScrollGrid(grid)) {
+    const ordV = window.VisionAIScroll.ordenVisual(grid);
+    if (ordV && ordV.length) return ordV;
+  }
   if (grid && window.VisionAIVirtual && typeof window.VisionAIVirtual.ordenVisualGrid === "function") {
     const ord = window.VisionAIVirtual.ordenVisualGrid(grid, lista);
     if (ord && ord.length) return ord;
@@ -3144,8 +3830,13 @@ async function abrirVisor(id, navIds = null, dupGrupoId = null, forzarFresco = f
     _focoPrevioVisor = document.activeElement || null;
   }
   if (forzarFresco) _visorCacheLimpiar(id);
+  const mismoVideoVivo = !!(
+    yaAbierto && Number(S.visorId) === Number(id) &&
+    sesionVideo && sesionVideo.activa && Number(sesionVideo.id) === Number(id) &&
+    visor.querySelector("#visorMedio .vp")
+  );
   const conocido = S.itemsPorId && S.itemsPorId.get ? S.itemsPorId.get(id) : null;
-  const promSrc = (conocido && conocido.video && API() && typeof API().video_src === "function")
+  const promSrc = (!mismoVideoVivo && conocido && conocido.video && API() && typeof API().video_src === "function")
     ? api("video_src", id, false).catch(() => null)
     : null;
   const cached = _visorCache.get(Number(id));
@@ -3160,10 +3851,12 @@ async function abrirVisor(id, navIds = null, dupGrupoId = null, forzarFresco = f
     await _predecodificarImg(d.grande);
     if (turno !== renderVisor) return;
   }
-  // Detener el vídeo anterior justo al hacer el intercambio (no antes del await),
-  // evitando el pantallazo negro durante la carga del siguiente archivo.
-  detenerVideo();
+  // Si actualizamos metadatos/personas sobre el MISMO vídeo ya abierto, NO detener ni
+  // recrear <video>: se conserva la reproducción/fotograma actual sin parpadeo negro.
+  if (!mismoVideoVivo) detenerVideo();
+  if (Number(S.visorId) !== Number(id)) S.visorCarasSel.clear();
   S.visorId = id; S.visorDatos = d;
+  S.visorDibujandoRostro = false;
   S.navIds = (navIds && navIds.length) ? navIds.slice() : null;
   S.dupGrupoId = (dupGrupoId != null && !isNaN(Number(dupGrupoId))) ? Number(dupGrupoId) : null;
   const navLista = (S.navIds && S.navIds.length) ? S.navIds : _navIdsVisuales(S.vista);
@@ -3178,7 +3871,7 @@ async function abrirVisor(id, navIds = null, dupGrupoId = null, forzarFresco = f
                  q.es_screenshot && "captura de pantalla"].filter(Boolean);
   const fmtTs = ms => (ms == null || ms < 0) ? "" :
     `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
-  const carasConCaja = (!it.video && it.ancho > 0 && it.alto > 0)
+  const carasConCaja = (it.ancho > 0 && it.alto > 0)
     ? (d.caras || []).filter(c => Array.isArray(c.bbox) && c.bbox.length === 4 && c.bbox[2] > c.bbox[0] && c.bbox[3] > c.bbox[1] && c.state !== "rejected")
     : [];
   const pidResaltada = (S.vista === "personas" && S.pers.abierta) ? Number(S.pers.abierta.id) : null;
@@ -3191,29 +3884,98 @@ async function abrirVisor(id, navIds = null, dupGrupoId = null, forzarFresco = f
       const w = Math.max(2, Math.min(100 - left, ((x2 - x1) / it.ancho) * 100));
       const h = Math.max(2, Math.min(100 - top, ((y2 - y1) / it.alto) * 100));
       const esActiva = pidResaltada != null && Number(c.persona_id) === pidResaltada;
+      const esSelCaja = c.persona_id != null && S.visorCarasSel.has(Number(c.persona_id));
       const nomC = c.persona || "Rostro";
       const accAttr = c.persona_id != null
-        ? ` data-accion="visor-persona" data-id="${c.persona_id}" data-v="${esc(nomC)}"`
+        ? ` data-accion="visor-persona" data-id="${c.persona_id}" data-vfb-pid="${c.persona_id}" data-v="${esc(nomC)}"`
         : "";
-      return `<div class="visor-face-box${esActiva ? " activa" : ""}" style="left:${left.toFixed(2)}%;top:${top.toFixed(2)}%;width:${w.toFixed(2)}%;height:${h.toFixed(2)}%"${accAttr} title="${esc(nomC)}">` +
+      return `<div class="visor-face-box${esActiva ? " activa" : ""}${esSelCaja ? " sel" : ""}" style="left:${left.toFixed(2)}%;top:${top.toFixed(2)}%;width:${w.toFixed(2)}%;height:${h.toFixed(2)}%"${accAttr} title="${esc(nomC)}">` +
         `<span class="visor-face-tag">${esc(nomC)}</span></div>`;
     }).join("") + `</div>`;
   };
-  const caras = (d.caras || []).map(c => {
-    const t = fmtTs(c.time_ms);
-    const inner = `${ic("user")} ${esc(c.persona || "sin asignar")}` +
-      `${c.state === "rejected" ? " · rechazado" : ""}${t ? ` · ${t}` : ""}`;
-    const nav = (c.persona_id != null && c.state !== "rejected")
-      ? `<button type="button" class="chip-t" data-accion="visor-persona" data-id="${c.persona_id}" data-v="${esc(c.persona || "")}" title="Ver los archivos de ${esc(c.persona || "esta persona")} en Personas">${ic("people")} ${esc(c.persona || "Persona")}</button>` +
-        `<button type="button" class="chip-t" data-accion="visor-persona-portada" data-id="${id}" data-pid="${c.persona_id}" data-n="${esc(c.persona || "")}" title="Usar esta foto como portada de ${esc(c.persona || "esta persona")}">${ic("image")} Portada</button>` +
-        `<button type="button" class="chip-t" data-accion="visor-cara-rechazar" data-id="${id}" data-pid="${c.persona_id}" data-n="${esc(c.persona || "")}" title="Indicar que esta foto NO pertenece a ${esc(c.persona || "esta persona")} (deshacible)">${ic("x")} No pertenece</button>`
-      : "";
-    if (it.video && c.time_ms != null && c.time_ms >= 0) {
-      const ir = `<button type="button" class="chip-t" data-accion="cara-ir" data-t="${c.time_ms}" title="Ir a ${t} del vídeo">${inner}</button>`;
-      return nav ? `${ir} ${nav}` : ir;
+  // Agrupar rostros por persona para evitar filas repetidas y desordenadas en vídeos con múltiples fotogramas
+  const gruposPers = new Map();
+  const carasSueltas = [];
+  for (const c of (d.caras || [])) {
+    if (c.persona_id != null && c.state !== "rejected") {
+      const pid = Number(c.persona_id);
+      if (!gruposPers.has(pid)) {
+        gruposPers.set(pid, {
+          pid,
+          nombre: c.persona || `Persona ${pid}`,
+          tiempos: [],
+        });
+      }
+      if (it.video && c.time_ms != null && c.time_ms >= 0) {
+        const ms = Number(c.time_ms);
+        const g = gruposPers.get(pid);
+        if (!g.tiempos.includes(ms)) g.tiempos.push(ms);
+      }
+    } else {
+      carasSueltas.push(c);
     }
-    return nav || `<span class="chip-t">${inner}</span>`;
-  }).join(" ");
+  }
+  const filasCaras = [];
+  const filasRechazadas = [];
+  for (const g of gruposPers.values()) {
+    g.tiempos.sort((a, b) => a - b);
+    const selP = S.visorCarasSel.has(g.pid);
+    const tsHtml = g.tiempos.slice(0, 6).map(ms => {
+      const t = fmtTs(ms);
+      return `<button type="button" class="chip-t vfr-ts" data-accion="cara-ir" data-t="${ms}" data-pid="${g.pid}" title="Ir a ${t} del vídeo y resaltar el rostro de ${esc(g.nombre)}">${ic("play")} ${t}</button>`;
+    }).join("") + (g.tiempos.length > 6 ? `<span class="vfr-more">+${g.tiempos.length - 6}</span>` : "");
+    filasCaras.push(
+      `<div class="visor-face-row${selP ? " sel" : ""}" data-vfr-pid="${g.pid}">` +
+      `<div class="vfr-main">` +
+      `<button type="button" class="vfr-chk${selP ? " on" : ""}" role="checkbox" aria-checked="${selP}" data-accion="visor-cara-sel" data-pid="${g.pid}" title="Seleccionar a ${esc(g.nombre)} para marcar «no pertenece» en lote">${ic("check")}</button>` +
+      `<button type="button" class="chip-t vfr-name" data-accion="visor-persona" data-id="${g.pid}" data-v="${esc(g.nombre)}" title="Ver los archivos de ${esc(g.nombre)} en Personas">${ic("people")} <span>${esc(g.nombre)}</span></button>` +
+      (tsHtml ? `<div class="vfr-times">${tsHtml}</div>` : "") +
+      `</div>` +
+      `<div class="vfr-acc">` +
+      `<button type="button" class="chip-t" data-accion="visor-cara-reasignar" data-id="${id}" data-pid="${g.pid}" data-n="${esc(g.nombre)}" title="Cambiar a otra persona (deshacible)">${ic("edit")} Cambiar</button>` +
+      `<button type="button" class="chip-t" data-accion="visor-persona-portada" data-id="${id}" data-pid="${g.pid}" data-n="${esc(g.nombre)}" title="Usar esta foto como portada de ${esc(g.nombre)}">${ic("image")} Portada</button>` +
+      `<button type="button" class="chip-t vfr-rej" data-accion="visor-cara-rechazar" data-id="${id}" data-pid="${g.pid}" data-n="${esc(g.nombre)}" title="Indicar que esta foto NO pertenece a ${esc(g.nombre)} (deshacible)">${ic("minus")} No pertenece</button>` +
+      `<button type="button" class="chip-t vfr-rej" data-accion="visor-cara-no-persona" data-id="${id}" data-pid="${g.pid}" data-n="${esc(g.nombre)}" title="Marcar a ${esc(g.nombre)} como «no es persona» en toda la biblioteca y eliminarla (anti-reagrupado, deshacible)">${ic("x")} No es persona</button>` +
+      `</div></div>`
+    );
+  }
+  for (const c of carasSueltas) {
+    const t = fmtTs(c.time_ms);
+    const esRech = c.state === "rejected";
+    const inner = `${ic("user")} ${esc(c.persona || "Rostro sin asignar")}` +
+      `${esRech ? " · rechazado" : ""}${t ? ` · ${t}` : ""}`;
+    const mainEl = (it.video && c.time_ms != null && c.time_ms >= 0)
+      ? `<button type="button" class="chip-t vfr-ts" data-accion="cara-ir" data-t="${c.time_ms}" data-lid="${c.link_id != null ? c.link_id : ""}" title="Ir a ${t} del vídeo y resaltar este rostro">${inner}</button>`
+      : `<span class="chip-t">${inner}</span>`;
+    const accEl = (!esRech && c.link_id != null)
+      ? `<div class="vfr-acc">` +
+        `<button type="button" class="chip-t" data-accion="visor-link-asignar" data-lid="${c.link_id}" data-id="${id}" title="Asignar este rostro a una persona">${ic("user")} Asignar</button>` +
+        `<button type="button" class="chip-t vfr-rej" data-accion="visor-link-rechazar" data-lid="${c.link_id}" data-id="${id}" title="Descartar este recuadro (no es un rostro real)">${ic("x")} No es rostro</button>` +
+        `</div>`
+      : "";
+    const rowHtml = `<div class="visor-face-row${esRech ? " muted" : ""}"><div class="vfr-main">${mainEl}</div>${accEl}</div>`;
+    if (esRech) filasRechazadas.push(rowHtml);
+    else filasCaras.push(rowHtml);
+  }
+  const caras = filasCaras.join("");
+  const carasRechHtml = filasRechazadas.length
+    ? `<details class="visor-face-rej-det"><summary>${filasRechazadas.length} rostro${filasRechazadas.length === 1 ? "" : "s"} rechazado${filasRechazadas.length === 1 ? "" : "s"}</summary><div class="visor-face-list">${filasRechazadas.join("")}</div></details>`
+    : "";
+  // Mantener en visorCarasSel solo personas que siguen presentes en este archivo
+  for (const pid of Array.from(S.visorCarasSel)) {
+    if (!gruposPers.has(pid)) S.visorCarasSel.delete(pid);
+  }
+  const nSelCaras = S.visorCarasSel.size;
+  const batchCarasHtml = gruposPers.size
+    ? `<div class="visor-face-batch" id="visorCarasBatchBar"${nSelCaras ? "" : " hidden"}>` +
+      `<span id="visorCarasBatchN"><b>${nSelCaras}</b> persona${nSelCaras === 1 ? "" : "s"} seleccionada${nSelCaras === 1 ? "" : "s"}</span>` +
+      `<div class="vfb-acc">` +
+      `<button type="button" class="btn sm pri" data-accion="visor-caras-fusionar-lote" data-id="${id}" title="Indicar que las personas seleccionadas son la misma y fusionarlas en una sola identidad (deshacible)">${ic("people")} Fusionar</button>` +
+      `<button type="button" class="btn sm danger" data-accion="visor-caras-no-personas-lote" data-id="${id}" title="Indicar que las seleccionadas NO son personas en toda la biblioteca y eliminarlas (anti-reagrupado, deshacible)">${ic("x")} No son personas</button>` +
+      `<button type="button" class="btn sm" data-accion="visor-caras-rechazar-lote" data-id="${id}" title="Quitar las personas seleccionadas solo de este archivo (deshacible)">${ic("minus")} No pertenecen aquí</button>` +
+      `<button type="button" class="mini" data-accion="visor-caras-sel-limpiar">Limpiar</button>` +
+      `</div></div>`
+    : "";
   const similar = (d.similar || []).map(s =>
     `<button class="sim-t" data-accion="visor-similar" data-id="${s.id}" title="${esc(s.nombre)}"><img ${attrsThumb(s.id)} alt=""></button>`).join("");
   let medioVisor;
@@ -3221,6 +3983,7 @@ async function abrirVisor(id, navIds = null, dupGrupoId = null, forzarFresco = f
     medioVisor =
       `<div class="vp" id="vp">` +
       `<video class="vp-video" ${d.grande ? `poster="${d.grande}"` : ""} preload="metadata" playsinline></video>` +
+      `<div class="vp-faces-ov" id="vpFacesOv" aria-hidden="true"></div>` +
       `<div class="vp-prep" hidden><p class="vp-prep-t"></p><div class="vp-prep-bar"><i></i></div></div>` +
       `<div class="vp-error" role="alert" hidden></div>` +
       `<div class="vp-buf" role="status" hidden><span class="vp-buf-spin"></span> Almacenando…</div>` +
@@ -3228,10 +3991,11 @@ async function abrirVisor(id, navIds = null, dupGrupoId = null, forzarFresco = f
       vpBarraHtml() + `</div>`;
   } else {
     medioVisor = d.grande
-      ? `<div class="visor-pic-wrap"><img class="visor-pic" src="${d.grande}" alt="${esc(it.nombre)}">${_overlayCarasHtml()}</div>`
+      ? `<div class="visor-pic-wrap"><img class="visor-pic" src="${d.grande}" alt="${esc(it.nombre)}" draggable="false">${_overlayCarasHtml()}<div class="visor-face-draft" id="visorFaceDraft" hidden></div><div class="visor-draw-hint" id="visorDrawHint" hidden>Arrastra sobre la foto para trazar el recuadro del rostro · Esc para cancelar</div></div>`
       : `<span class="ph-na big">${ic(it.video ? "film" : "image")}</span>`;
   }
   const infoHtml =
+    `<div class="visor-info-scroll">` +
     `<h2>${esc(it.nombre)}</h2>` +
     `<div class="kv visor-kv">` +
     `<div><span>Fecha</span><b>${fecha(it.mtime)}</b></div>` +
@@ -3242,7 +4006,7 @@ async function abrirVisor(id, navIds = null, dupGrupoId = null, forzarFresco = f
     `<p class="mono ruta" title="${esc(it.ruta)}">${esc(it.ruta)}</p>` +
     `<div class="visor-sec"><h3>${ic("sparkles")} Temática</h3>` +
     `<p class="mu" style="margin-bottom:8px">Actual: <b>${esc(it.tematica || it.categoria || "Sin clasificar")}</b></p>` +
-    `<div class="row-der">` +
+    `<div class="visor-sec-acc">` +
     `<button class="btn sm" data-accion="visor-tematica-mover" data-id="${id}">${ic("edit")} Cambiar temática</button>` +
     ((it.tematica || it.categoria)
       ? `<button class="btn sm danger" data-accion="visor-tematica-quitar" data-id="${id}">${ic("minus")} Quitar</button>`
@@ -3255,7 +4019,7 @@ async function abrirVisor(id, navIds = null, dupGrupoId = null, forzarFresco = f
       if (!grp || !mem) return "";
       return `<div class="visor-sec"><h3>${ic("copy")} Copia en duplicados</h3>` +
         `<p class="mu" style="margin-bottom:8px">${mem.mejor ? "Esta es la copia <b>marcada para conservar</b> en este grupo." : "Puedes elegir esta foto o vídeo como la copia a conservar en el grupo."}</p>` +
-        `<div class="row-der">` +
+        `<div class="visor-sec-acc">` +
         (mem.mejor
           ? `<span class="mini on">${ic("check")} Copia elegida para conservar</span>`
           : `<button class="btn sm pri" data-accion="visor-dups-elegir" data-g="${S.dupGrupoId}" data-id="${id}">${ic("check")} Conservar esta copia</button>`) +
@@ -3263,12 +4027,22 @@ async function abrirVisor(id, navIds = null, dupGrupoId = null, forzarFresco = f
     })() +
     `<div class="visor-sec"><h3>${ic("sparkles")} Restauración con IA</h3>` +
     `<p class="mu" style="margin-bottom:8px">Escala a 1080p/4K, limpia ruido o desentrelaza en tu GPU sin tocar el original.</p>` +
-    `<div class="row-der"><button class="btn sm pri" data-accion="visor-mejorar" data-id="${id}">${ic("sparkles")} Abrir en Mejorar IA</button></div></div>` +
+    `<div class="visor-sec-acc"><button class="btn sm pri" data-accion="visor-mejorar" data-id="${id}">${ic("sparkles")} Abrir en Mejorar IA</button></div></div>` +
     (flags.length ? `<div class="visor-sec"><h3>${ic("eye")} Calidad</h3><p class="mu">${flags.join(", ")}${q.score != null ? ` · puntuación ${q.score.toFixed(2)}` : ""}</p></div>` : "") +
-    `<div class="visor-sec"><h3>${ic("user")} Personas / Rostros</h3>` +
-    (caras ? `<div class="chips" style="margin-bottom:8px">${caras}</div>` : `<p class="mu" style="margin-bottom:8px">Sin personas asociadas todavía.</p>`) +
-    `<div class="row-der" style="gap:6px;flex-wrap:wrap">` +
+    `<div class="visor-sec"><div class="visor-sec-head"><h3>${ic("user")} Personas / Rostros</h3>` +
+    (gruposPers.size >= 2
+      ? `<button type="button" class="mini" data-accion="visor-caras-sel-todas">${nSelCaras === gruposPers.size ? "Ninguna" : "Seleccionar todas"}</button>`
+      : "") +
+    `</div>` +
+    (caras ? `<div class="visor-face-list">${caras}</div>` : `<p class="mu" style="margin-bottom:8px">Sin personas asociadas todavía.</p>`) +
+    batchCarasHtml +
+    carasRechHtml +
+    `<div class="visor-sec-acc">` +
     `<button class="btn sm" data-accion="visor-persona-anadir" data-id="${id}">${ic("plus")} Añadir persona</button>` +
+    `<button class="btn sm" data-accion="visor-personas-fijar" data-id="${id}" title="Indicar exactamente qué persona o grupo aparece en este archivo y quitar las demás (deshacible)">${ic("people")} Solo estas personas…</button>` +
+    (!it.video && it.ancho > 0 && it.alto > 0
+      ? `<button class="btn sm" id="btnVisorDibujarRostro" data-accion="visor-dibujar-rostro" data-id="${id}" title="Dibuja manualmente un recuadro sobre el rostro en la foto e indica quién es">${ic("scan")} Marcar rostro</button>`
+      : "") +
     (carasConCaja.length
       ? `<button class="btn sm ghost" data-accion="visor-caras-toggle" data-id="${id}">${ic("eye")} ${S.visorMostrarCaras ? "Ocultar recuadros" : "Mostrar recuadros"}</button>`
       : "") +
@@ -3277,6 +4051,7 @@ async function abrirVisor(id, navIds = null, dupGrupoId = null, forzarFresco = f
       : "") +
     `</div></div>` +
     (similar ? `<div class="visor-sec"><h3>${ic("copy")} Fotos similares</h3><div class="sim-row">${similar}</div></div>` : "") +
+    `</div>` +
     `<div class="visor-acc">` +
     (it.trash_at || S.vista === "papelera"
       ? `<button class="btn sm pri" data-accion="visor-restaurar" data-id="${id}">${ic("undo")} Restaurar</button>` +
@@ -3297,18 +4072,33 @@ async function abrirVisor(id, navIds = null, dupGrupoId = null, forzarFresco = f
        animación de entrada (.scrim.on .visor-panel) y elimina por completo el parpadeo. */
     const medioEl = visor.querySelector("#visorMedio");
     const infoEl = visor.querySelector("#visorInfo");
+    const prevScrollInfo = infoEl && infoEl.querySelector(".visor-info-scroll")
+      ? infoEl.querySelector(".visor-info-scroll").scrollTop
+      : 0;
+    const mismoArchivo = Number(S.visorId) === Number(id);
     soltarThumbs(infoEl || visor);
-    if (!it.video && d.grande && medioEl && medioEl.querySelector) {
+    if (mismoVideoVivo && it.video) {
+      // Mismo vídeo en reproducción/pausa: actualizar solo sus recuadros faciales sin reiniciar el reproductor
+      const vpVivo = medioEl && medioEl.querySelector(".vp");
+      if (vpVivo && typeof vpVivo._actualizarCarasVideo === "function") {
+        vpVivo._actualizarCarasVideo(d.caras || []);
+      }
+    } else if (!it.video && d.grande && medioEl && medioEl.querySelector) {
       const picExistente = medioEl.querySelector("img.visor-pic");
       if (picExistente) {
-        picExistente.src = d.grande;
+        if (picExistente.getAttribute("src") !== d.grande) picExistente.src = d.grande;
         picExistente.alt = it.nombre || "";
         const wrap = picExistente.parentElement;
         if (wrap && wrap.classList && wrap.classList.contains("visor-pic-wrap")) {
+          wrap.classList.remove("dibujando-rostro");
           const oldLayer = wrap.querySelector(".visor-face-layer");
           if (oldLayer) oldLayer.remove();
           const nuevaCapa = _overlayCarasHtml();
           if (nuevaCapa) wrap.insertAdjacentHTML("beforeend", nuevaCapa);
+          const draftEl = wrap.querySelector("#visorFaceDraft");
+          if (draftEl) draftEl.hidden = true;
+          const hintEl = wrap.querySelector("#visorDrawHint");
+          if (hintEl) hintEl.hidden = true;
         } else {
           medioEl.innerHTML = medioVisor;
         }
@@ -3318,7 +4108,13 @@ async function abrirVisor(id, navIds = null, dupGrupoId = null, forzarFresco = f
     } else if (medioEl) {
       medioEl.innerHTML = medioVisor;
     }
-    if (infoEl) infoEl.innerHTML = infoHtml;
+    if (infoEl) {
+      infoEl.innerHTML = infoHtml;
+      if (mismoArchivo && prevScrollInfo > 0) {
+        const scNuevo = infoEl.querySelector(".visor-info-scroll");
+        if (scNuevo) scNuevo.scrollTop = prevScrollInfo;
+      }
+    }
     const bAnt = visor.querySelector(".visor-nav.anterior");
     const bSig = visor.querySelector(".visor-nav.siguiente");
     if (bAnt) bAnt.disabled = !hayAnt;
@@ -3352,13 +4148,273 @@ async function abrirVisor(id, navIds = null, dupGrupoId = null, forzarFresco = f
     const btnCerrar = visor.querySelector && visor.querySelector(".visor-x");
     if (btnCerrar && typeof btnCerrar.focus === "function") btnCerrar.focus();
   }
-  if (it.video) cablegarVideo(visor, id, srcInicial);
+  if (it.video) {
+    if (!mismoVideoVivo) {
+      cablegarVideo(visor, id, srcInicial);
+      _cablearCarasVideo(visor, it, d.caras || []);
+    }
+  }
+  else if (it.ancho > 0 && it.alto > 0) _cablearDibujoRostro(visor, it);
   _precargarVecinosVisor(navLista, navIdx);
 }
+function _actualizarModoDibujoRostro(activo) {
+  S.visorDibujandoRostro = !!activo;
+  const wrap = document.querySelector("#visor .visor-pic-wrap");
+  if (wrap && wrap.classList) wrap.classList.toggle("dibujando-rostro", S.visorDibujandoRostro);
+  const hint = $("#visorDrawHint");
+  if (hint) hint.hidden = !S.visorDibujandoRostro;
+  const draft = $("#visorFaceDraft");
+  if (draft && !S.visorDibujandoRostro) draft.hidden = true;
+  const btn = $("#btnVisorDibujarRostro");
+  if (btn) {
+    btn.classList.toggle("pri", S.visorDibujandoRostro);
+    btn.innerHTML = S.visorDibujandoRostro
+      ? `${ic("x")} Cancelar recuadro`
+      : `${ic("scan")} Marcar rostro`;
+  }
+}
+function _cablearDibujoRostro(visor, it) {
+  const wrap = visor && visor.querySelector ? visor.querySelector(".visor-pic-wrap") : null;
+  const img = wrap && wrap.querySelector ? wrap.querySelector("img.visor-pic") : null;
+  if (!wrap || !img) return;
+  wrap._dibujoItem = it;
+  if (wrap.dataset && wrap.dataset.dibujoCableado === "1") return;
+  if (wrap.dataset) wrap.dataset.dibujoCableado = "1";
+  let trazo = null;
+
+  const coordEnImg = (clientX, clientY, rect) => ({
+    x: Math.max(0, Math.min(rect.width, clientX - rect.left)),
+    y: Math.max(0, Math.min(rect.height, clientY - rect.top)),
+  });
+
+  wrap.addEventListener("pointerdown", ev => {
+    if (!S.visorDibujandoRostro || ev.button !== 0) return;
+    const rect = img.getBoundingClientRect();
+    if (!rect || rect.width < 10 || rect.height < 10) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const p0 = coordEnImg(ev.clientX, ev.clientY, rect);
+    trazo = {rect, x0: p0.x, y0: p0.y, x1: p0.x, y1: p0.y, pid: ev.pointerId};
+    if (typeof wrap.setPointerCapture === "function") {
+      try { wrap.setPointerCapture(ev.pointerId); } catch (_) {}
+    }
+    const draft = $("#visorFaceDraft");
+    if (draft) {
+      draft.hidden = false;
+      draft.style.left = `${(p0.x / rect.width) * 100}%`;
+      draft.style.top = `${(p0.y / rect.height) * 100}%`;
+      draft.style.width = "0%";
+      draft.style.height = "0%";
+    }
+  });
+
+  wrap.addEventListener("pointermove", ev => {
+    if (!trazo || !S.visorDibujandoRostro) return;
+    ev.preventDefault();
+    const p = coordEnImg(ev.clientX, ev.clientY, trazo.rect);
+    trazo.x1 = p.x;
+    trazo.y1 = p.y;
+    const lx = Math.min(trazo.x0, trazo.x1);
+    const ty = Math.min(trazo.y0, trazo.y1);
+    const ww = Math.abs(trazo.x1 - trazo.x0);
+    const hh = Math.abs(trazo.y1 - trazo.y0);
+    const draft = $("#visorFaceDraft");
+    if (draft) {
+      draft.style.left = `${(lx / trazo.rect.width) * 100}%`;
+      draft.style.top = `${(ty / trazo.rect.height) * 100}%`;
+      draft.style.width = `${(ww / trazo.rect.width) * 100}%`;
+      draft.style.height = `${(hh / trazo.rect.height) * 100}%`;
+    }
+  });
+
+  const terminarTrazo = async (ev, cancelado = false) => {
+    if (!trazo) return;
+    const t = trazo;
+    trazo = null;
+    if (typeof wrap.releasePointerCapture === "function") {
+      try { wrap.releasePointerCapture(t.pid); } catch (_) {}
+    }
+    const draft = $("#visorFaceDraft");
+    if (cancelado || !S.visorDibujandoRostro) {
+      if (draft) draft.hidden = true;
+      return;
+    }
+    const p = coordEnImg(ev.clientX, ev.clientY, t.rect);
+    const lx = Math.min(t.x0, p.x);
+    const ty = Math.min(t.y0, p.y);
+    const rx = Math.max(t.x0, p.x);
+    const by = Math.max(t.y0, p.y);
+    if ((rx - lx) < 10 || (by - ty) < 10) {
+      if (draft) draft.hidden = true;
+      toast("Arrastra sobre la foto para trazar un recuadro más grande.");
+      return;
+    }
+    const itemAct = wrap._dibujoItem || (S.visorDatos && S.visorDatos.item);
+    if (!itemAct || !itemAct.ancho || !itemAct.alto) {
+      if (draft) draft.hidden = true;
+      return;
+    }
+    const sx = itemAct.ancho / t.rect.width;
+    const sy = itemAct.alto / t.rect.height;
+    const bbox = [
+      Math.max(0, Math.round(lx * sx)),
+      Math.max(0, Math.round(ty * sy)),
+      Math.min(itemAct.ancho, Math.round(rx * sx)),
+      Math.min(itemAct.alto, Math.round(by * sy)),
+    ];
+    const personas = await safe("personas_lista") || [];
+    const opciones = personas.map(per => ({id: per.id, label: per.nombre, sub: `${per.n} rostros`}));
+    const op = await dlgLista({
+      titulo: "¿Quién aparece en este recuadro?",
+      texto: "Elige una persona existente o escribe un nombre nuevo para crearla y asociar este rostro.",
+      buscar: true,
+      permitirCrear: true,
+      etiquetaCrear: q => `Crear persona «${q}» y asignar rostro`,
+      opciones,
+    });
+    _actualizarModoDibujoRostro(false);
+    if (!op) return;
+    const r = await safe(
+      "cara_manual_asociar",
+      itemAct.id,
+      bbox,
+      op.creado ? null : op.id,
+      op.creado ? op.nombre : null
+    );
+    if (r) {
+      _visorCacheLimpiar(itemAct.id);
+      marcarOtrasVistasSucias(["personas"]);
+      if (typeof actualizarTarjetasPersonasEnSitio === "function") {
+        actualizarTarjetasPersonasEnSitio([], [r.person_id], false);
+      }
+      toast(r.mensaje || `Rostro marcado para «${r.nombre}».`);
+      await refrescar();
+      if (S.visorId === itemAct.id) {
+        await abrirVisor(itemAct.id, S.navIds, S.dupGrupoId, true);
+      }
+    }
+  };
+
+  wrap.addEventListener("pointerup", ev => { terminarTrazo(ev, false); });
+  wrap.addEventListener("pointercancel", ev => { terminarTrazo(ev, true); });
+}
+function _pintaSelCarasVisor() {
+  const visor = $("#visor");
+  if (!visor) return;
+  $$(".visor-face-row[data-vfr-pid]", visor).forEach(row => {
+    const pid = Number(row.dataset.vfrPid);
+    const on = S.visorCarasSel.has(pid);
+    row.classList.toggle("sel", on);
+    const chk = row.querySelector(".vfr-chk");
+    if (chk) {
+      chk.classList.toggle("on", on);
+      chk.setAttribute("aria-checked", String(on));
+    }
+  });
+  $$(".visor-face-box[data-vfb-pid]", visor).forEach(box => {
+    const pid = Number(box.dataset.vfbPid);
+    box.classList.toggle("sel", S.visorCarasSel.has(pid));
+  });
+  const bar = $("#visorCarasBatchBar");
+  const n = S.visorCarasSel.size;
+  if (bar) bar.hidden = n === 0;
+  const lbl = $("#visorCarasBatchN");
+  if (lbl) lbl.innerHTML = `<b>${n}</b> persona${n === 1 ? "" : "s"} seleccionada${n === 1 ? "" : "s"}`;
+  const bTod = visor.querySelector('[data-accion="visor-caras-sel-todas"]');
+  if (bTod) {
+    const totalFilas = $$(".visor-face-row[data-vfr-pid]", visor).length;
+    bTod.textContent = (totalFilas > 0 && n >= totalFilas) ? "Ninguna" : "Seleccionar todas";
+  }
+}
+
+async function _rechazarNoPersonasDesdeVisor(pids, fid) {
+  const listaIds = Array.from(new Set((pids || []).map(Number).filter(Boolean)));
+  if (!listaIds.length) return;
+  let lista = null;
+  if (typeof API === "function" && API() && typeof API().personas_resumen === "function") {
+    lista = await safe("personas_resumen", listaIds);
+  }
+  if (!Array.isArray(lista)) {
+    lista = (await safe("personas_lista") || []).filter(p => listaIds.includes(Number(p.id)));
+  }
+  const conNombre = lista.filter(p => !p.anonyma);
+  if (conNombre.length) {
+    const rostros = lista.reduce((acc, p) => acc + (p.n || 0), 0);
+    const nombresTxt = conNombre.slice(0, 3).map(p => `«${esc(p.nombre)}»`).join(", ") + (conNombre.length > 3 ? "…" : "");
+    const singular = listaIds.length === 1;
+    const ok = await dlgConfirm({
+      titulo: singular ? "Marcar «no es persona»" : "Marcar «no son personas»",
+      peligro: true, ok: "Marcar",
+      texto: `Incluye ${singular ? "una persona" : "personas"} con nombre (${nombresTxt}). Los <b>${rostros} rostro${rostros === 1 ? "" : "s"}</b> ` +
+        `quedarán marcados como que <b>no ${singular ? "es persona" : "son personas"}</b> en toda la biblioteca ` +
+        `(no volverán a proponerse al reagrupar) y las personas vacías se eliminarán. Un solo «Deshacer» lo revierte.`,
+    });
+    if (!ok) return;
+  }
+  const r = await safe("personas_rechazar", listaIds);
+  if (r) {
+    for (const pid of listaIds) S.visorCarasSel.delete(pid);
+    _visorCacheLimpiar();
+    marcarOtrasVistasSucias(["personas"]);
+    const salioVista = await _aplicarPersonasEliminadasUI(r.personas_eliminadas || listaIds, []);
+    const enRechazada = !salioVista && S.vista === "personas" && S.pers.abierta
+      && listaIds.includes(Number(S.pers.abierta.id));
+    if (enRechazada) {
+      if (fid) quitarItemsEnSitio([fid]);
+      cerrarVisor();
+    } else if (!salioVista && fid && S.visorId === fid) {
+      await abrirVisor(fid, S.navIds, S.dupGrupoId, true);
+    }
+    toast(r.mensaje || "Marcado como «no es persona» (deshacible).");
+    await refrescar();
+  }
+}
+
+async function _aplicarPersonasEliminadasUI(eliminadas = [], afectadas = []) {
+  const elim = (eliminadas || []).map(Number).filter(Boolean);
+  const elimSet = new Set(elim);
+  const act = (afectadas || []).map(Number).filter(p => p && !elimSet.has(p));
+  if (typeof actualizarTarjetasPersonasEnSitio === "function" && (elim.length || act.length)) {
+    await actualizarTarjetasPersonasEnSitio(elim, act, false);
+  }
+  if (S.vista === "personas" && S.pers.abierta && elimSet.has(Number(S.pers.abierta.id))) {
+    if (S.visorId != null) cerrarVisor();
+    S.pers.abierta = null;
+    S.pers.items = [];
+    S.pers.total = 0;
+    S.pers.ultimaId = null;
+    sincronizarEstiloVista("personas");
+    S.sel.clear();
+    pintaSel();
+    const contInd = $("#persIndiceVista");
+    const contAb = $("#persAbiertaVista");
+    if (contInd && contInd.children && contInd.children.length > 0) {
+      if (contAb) {
+        if (window.VisionAIVirtual) window.VisionAIVirtual.limpiarContenedor(contAb);
+        soltarThumbs(contAb);
+        contAb.innerHTML = "";
+        contAb.hidden = true;
+      }
+      contInd.hidden = false;
+      _restaurarIndiceScroll(contInd, S.pers.scrollIndice);
+      pintaSelPers();
+      observarThumbs(contInd);
+      observarScrollInfinito(contInd);
+      renderRight();
+      return true;
+    }
+    await renderVista("personas", false);
+    return true;
+  }
+  return false;
+}
+
 function cerrarVisor() {
   ++renderVisor;
   detenerVideo();
   _visorCacheLimpiar();
+  S.visorDibujandoRostro = false;
+  S.visorCarasSel.clear();
   const visor = $("#visor");
   soltarThumbs(visor);
   if (visor && visor.classList) visor.classList.remove("on");
@@ -3376,12 +4432,22 @@ function visorPasar(paso) {
   if (nx != null) abrirVisor(nx, S.navIds, S.dupGrupoId);
   // Si el usuario avanza cerca del final de los elementos cargados (y no está en un grupo de duplicados),
   // precargar silenciosamente el siguiente lote y actualizar el orden visual.
-  if (paso > 0 && S.dupGrupoId == null && idx >= lista.length - 4) {
+  if (S.dupGrupoId == null && ((paso > 0 && idx >= lista.length - 4) || (paso < 0 && idx <= 3))) {
+    const gridAct = S.vista === "galeria" ? $("#grid")
+      : (S.vista === "carpetas" && S.carp.abierta ? $("#grid-carpeta")
+        : (S.vista === "albumes" && S.alb.abierto ? $("#grid-album")
+          : (S.vista === "personas" && S.pers.abierta ? $("#grid-persona")
+            : (S.vista === "papelera" ? $("#grid-papelera") : null))));
     let prom = null;
-    if (S.vista === "galeria" && !paginaGaleria && S.items.length < S.total) prom = cargarMas();
-    else if (S.vista === "carpetas" && S.carp.abierta && !paginaCarpeta && S.carp.items.length < S.carp.total) prom = cargarMasCarpeta();
-    else if (S.vista === "personas" && S.pers.abierta && typeof cargarMasPersona === "function" && !paginaPersona && S.pers.items.length < S.pers.total) prom = cargarMasPersona();
-    else if (S.vista === "papelera" && !paginaPapelera && S.pap.items.length < S.pap.total) prom = cargarMasPapelera();
+    if (gridAct && window.VisionAIScroll && window.VisionAIScroll.esScrollGrid(gridAct)) {
+      prom = window.VisionAIScroll.asegurarVecinaVisor(gridAct, S.visorId, paso);
+    } else if (paso > 0) {
+      if (S.vista === "galeria" && !paginaGaleria && S.items.length < S.total) prom = cargarMas();
+      else if (S.vista === "carpetas" && S.carp.abierta && !paginaCarpeta && S.carp.items.length < S.carp.total) prom = cargarMasCarpeta();
+      else if (S.vista === "albumes" && S.alb.abierto && !paginaAlbum && S.alb.items.length < S.alb.total) prom = cargarMasAlbum();
+      else if (S.vista === "personas" && S.pers.abierta && typeof cargarMasPersona === "function" && !paginaPersona && S.pers.items.length < S.pers.total) prom = cargarMasPersona();
+      else if (S.vista === "papelera" && !paginaPapelera && S.pap.items.length < S.pap.total) prom = cargarMasPapelera();
+    }
     if (prom && typeof prom.then === "function") {
       prom.then(() => {
         if (S.visorId != null && S.dupGrupoId == null) {
@@ -3413,6 +4479,10 @@ function detenerVideo() {
   if (sesion.limpiarWin) {
     try { sesion.limpiarWin(); } catch (_) {}
     sesion.limpiarWin = null;
+  }
+  if (sesion.limpiarCaras) {
+    try { sesion.limpiarCaras(); } catch (_) {}
+    sesion.limpiarCaras = null;
   }
   const v = sesion.video;
   if (v) {
@@ -3448,7 +4518,7 @@ function cablegarVideo(root, id, srcInicial = null) {
   const vel = vp.querySelector(".vp-vel");
   const buf = vp.querySelector(".vp-buf");
   const s = sesionVideo = {activa: true, video, id, duracion: 0, duracionTotal: 0,
-    hlsOffset: 0, hlsActivo: false, seekToken: 0, intentando: false,
+    hlsOffset: 0, hlsActivo: false, seekToken: 0, intentando: false, modoNativo: "",
     ciclos: 0, timerPrep: null, timerHls: null, sondeos: 0, falloNativo: false,
     quierePlay: false, reanudar: false, posicion: 0, hls: null, hlsIntentado: false,
     limpiarWin: null};
@@ -3491,6 +4561,7 @@ function cablegarVideo(root, id, srcInicial = null) {
     if (!vigente()) return;
     if (r && r.duracion_ms > 0) { s.duracionTotal = Number(r.duracion_ms); actualizarTiempo(); }
     if (r && r.ok && r.src) {
+      s.modoNativo = r.modo || "";
       video.preload = "auto";
       video.src = r.src;
       video.load();
@@ -3704,8 +4775,24 @@ function cablegarVideo(root, id, srcInicial = null) {
     s.quierePlay = seguir;
     iniciarHls(t);
   };
+  /* Detección de fallo silencioso de pista de vídeo (p. ej. HEVC en WebView2 donde
+     el audio AAC se decodifica y NO dispara error 3/4, pero videoWidth===0 o 0 fotogramas
+     decodificados -> pantalla negra). Pasa automáticamente a HLS por GPU. */
+  const detectarSinImagen = () => {
+    if (!vigente() || s.hlsActivo || s.intentando || s.ciclos >= 2) return false;
+    if ((video.videoWidth || 0) === 0 || (video.videoHeight || 0) === 0) {
+      s.falloNativo = true;
+      s.posicion = video.currentTime || 0;
+      s.reanudar = !video.paused || s.quierePlay;
+      try { video.pause(); } catch (_) {}
+      iniciarHls();
+      return true;
+    }
+    return false;
+  };
   video.addEventListener('loadedmetadata', () => {
     if (!vigente()) return;
+    if (detectarSinImagen()) return;
     actualizarTiempo();
     /* conservar intención de reproducir y posición durante la preparación:
        si el usuario pulsó play (o iba reproduciendo cuando falló el códec),
@@ -3720,8 +4807,28 @@ function cablegarVideo(root, id, srcInicial = null) {
       if (p && p.catch) p.catch(() => {});
     }
   });
+  video.addEventListener('loadeddata', () => {
+    if (!vigente()) return;
+    detectarSinImagen();
+  });
   video.addEventListener('durationchange', actualizarTiempo);
-  video.addEventListener('timeupdate', actualizarTiempo);
+  video.addEventListener('timeupdate', () => {
+    if (!vigente()) return;
+    if (!s.hlsActivo && !s.intentando && s.ciclos < 2 && s.modoNativo === "probar_nativo"
+        && !video.paused && video.currentTime >= 0.65
+        && typeof video.getVideoPlaybackQuality === "function") {
+      const qv = video.getVideoPlaybackQuality();
+      if (qv && Number(qv.totalVideoFrames) === 0) {
+        s.falloNativo = true;
+        s.posicion = video.currentTime || 0;
+        s.reanudar = true;
+        try { video.pause(); } catch (_) {}
+        iniciarHls();
+        return;
+      }
+    }
+    actualizarTiempo();
+  });
   video.addEventListener('play', pintar);
   video.addEventListener('pause', pintar);
   video.addEventListener('ended', pintar);
@@ -3777,7 +4884,11 @@ function cablegarVideo(root, id, srcInicial = null) {
   };
   vp._nativoToggle = alternar;
   vp._nativoMute = () => { S.muteado = !S.muteado; video.muted = S.muteado; pintar(); };
-  vp._nativoSeek = ms => irATiempo((Number(ms) || 0) / 1000, true);
+  vp._tiempoRealMs = () => Math.round(tiempoRealSeg() * 1000);
+  vp._nativoSeek = (ms, autoPlay = true) => {
+    if (!autoPlay) { try { video.pause(); } catch (_) {} }
+    irATiempo((Number(ms) || 0) / 1000, autoPlay);
+  };
   /* salto ±segundos (Fase 4.4, teclas J/L); las flechas siguen navegando */
   vp._nativoSaltar = seg => {
     if (!vigente() || !s.duracion) return;
@@ -3836,6 +4947,138 @@ function cablegarVideo(root, id, srcInicial = null) {
   pintar();
 }
 
+function _cablearCarasVideo(root, it, carasRaw) {
+  const vp = root && root.querySelector(".vp");
+  const video = vp && vp.querySelector("video");
+  const ov = vp && vp.querySelector("#vpFacesOv");
+  if (!vp || !video || !ov) return;
+  let caras = (carasRaw || []).filter(
+    c => Array.isArray(c.bbox) && c.bbox.length === 4
+      && (c.bbox[2] - c.bbox[0]) > 2 && (c.bbox[3] - c.bbox[1]) > 2
+      && c.state !== "rejected"
+  );
+  const fmtTs = ms => (ms == null || ms < 0) ? "" :
+    `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
+  let foco = null; // {ms, pid, lid, puestoEn}
+
+  const posicionarOv = () => {
+    const vw = video.videoWidth || Number(it.ancho) || 0;
+    const vh = video.videoHeight || Number(it.alto) || 0;
+    const cw = video.clientWidth || vp.clientWidth || 0;
+    const ch = video.clientHeight || vp.clientHeight || 0;
+    if (!vw || !vh || !cw || !ch) return null;
+    const scale = Math.min(cw / vw, ch / vh);
+    const rw = vw * scale;
+    const rh = vh * scale;
+    const ox = (video.offsetLeft || 0) + (cw - rw) / 2;
+    const oy = (video.offsetTop || 0) + (ch - rh) / 2;
+    ov.style.left = `${ox.toFixed(1)}px`;
+    ov.style.top = `${oy.toFixed(1)}px`;
+    ov.style.width = `${rw.toFixed(1)}px`;
+    ov.style.height = `${rh.toFixed(1)}px`;
+    return {vw, vh};
+  };
+
+  const pintar = () => {
+    if (!S.visorMostrarCaras || !caras.length) {
+      ov.innerHTML = "";
+      return;
+    }
+    const dims = posicionarOv();
+    if (!dims) return;
+    const tActualMs = vp._tiempoRealMs ? vp._tiempoRealMs() : Math.round((video.currentTime || 0) * 1000);
+    // Si el usuario ya avanzó/retrocedió lejos del minuto enfocado tras asentarse el seek, soltar el foco fijo
+    if (foco && (Date.now() - foco.puestoEn) > 1800 && Math.abs(tActualMs - foco.ms) > 2500) {
+      foco = null;
+      $$("#visor .vfr-ts.activa").forEach(b => b.classList.remove("activa"));
+    }
+    let visibles = [];
+    if (foco) {
+      const esFoco = c => {
+        if (foco.lid != null && Number(c.link_id) === foco.lid) return true;
+        if (foco.pid != null && Number(c.persona_id) === foco.pid && Math.abs(Number(c.time_ms) - foco.ms) <= 800) return true;
+        return false;
+      };
+      // Mostrar las detecciones de ese instante resaltando en azul la persona elegida
+      visibles = caras.filter(c => esFoco(c) || (c.time_ms >= 0 && Math.abs(Number(c.time_ms) - foco.ms) <= 800))
+        .map(c => ({c, azul: esFoco(c)}));
+      // Respaldo: si por redondeo no coincidió el ms exacto, buscar la detección más cercana de esa persona
+      if (!visibles.some(v => v.azul) && foco.pid != null) {
+        let mejor = null, mejorD = Infinity;
+        for (const c of caras) {
+          if (Number(c.persona_id) !== foco.pid) continue;
+          const dist = Math.abs(Number(c.time_ms) - foco.ms);
+          if (dist < mejorD) { mejorD = dist; mejor = c; }
+        }
+        if (mejor) visibles.push({c: mejor, azul: true});
+      }
+    } else {
+      const pidAbierta = (S.vista === "personas" && S.pers.abierta) ? Number(S.pers.abierta.id) : null;
+      visibles = caras
+        .filter(c => c.time_ms >= 0 && Math.abs(Number(c.time_ms) - tActualMs) <= 1200)
+        .map(c => ({c, azul: pidAbierta != null && Number(c.persona_id) === pidAbierta}));
+    }
+    if (!visibles.length) {
+      ov.innerHTML = "";
+      return;
+    }
+    ov.innerHTML = visibles.map(({c, azul}) => {
+      const [x1, y1, x2, y2] = c.bbox;
+      const left = Math.max(0, Math.min(100, (x1 / dims.vw) * 100));
+      const top = Math.max(0, Math.min(100, (y1 / dims.vh) * 100));
+      const w = Math.max(2, Math.min(100 - left, ((x2 - x1) / dims.vw) * 100));
+      const h = Math.max(2, Math.min(100 - top, ((y2 - y1) / dims.vh) * 100));
+      const tagArriba = (top + h) > 84;
+      const nom = c.persona || "Rostro";
+      const tStr = fmtTs(c.time_ms);
+      const etiqueta = azul && tStr ? `${nom} · ${tStr}` : nom;
+      return `<div class="vp-face-box${azul ? " azul" : ""}${tagArriba ? " tag-top" : ""}" ` +
+        `style="left:${left.toFixed(2)}%;top:${top.toFixed(2)}%;width:${w.toFixed(2)}%;height:${h.toFixed(2)}%">` +
+        `<span class="vp-face-tag">${esc(etiqueta)}</span></div>`;
+    }).join("");
+  };
+
+  vp._pintarCarasVideo = pintar;
+  vp._actualizarCarasVideo = nuevas => {
+    caras = (nuevas || []).filter(
+      c => Array.isArray(c.bbox) && c.bbox.length === 4
+        && (c.bbox[2] - c.bbox[0]) > 2 && (c.bbox[3] - c.bbox[1]) > 2
+        && c.state !== "rejected"
+    );
+    pintar();
+  };
+  vp._enfocarCara = (ms, pid, lid) => {
+    foco = {
+      ms: Number(ms) || 0,
+      pid: (pid != null && pid !== "" && !isNaN(Number(pid))) ? Number(pid) : null,
+      lid: (lid != null && lid !== "" && !isNaN(Number(lid))) ? Number(lid) : null,
+      puestoEn: Date.now(),
+    };
+    pintar();
+  };
+
+  const onEvt = () => pintar();
+  video.addEventListener("loadedmetadata", onEvt);
+  video.addEventListener("seeked", onEvt);
+  video.addEventListener("timeupdate", onEvt);
+  video.addEventListener("resize", onEvt);
+  const onWinResize = () => pintar();
+  window.addEventListener("resize", onWinResize);
+  document.addEventListener("fullscreenchange", onWinResize);
+  let ro = null;
+  if (typeof ResizeObserver === "function") {
+    ro = new ResizeObserver(() => pintar());
+    ro.observe(vp);
+  }
+  if (sesionVideo) {
+    sesionVideo.limpiarCaras = () => {
+      window.removeEventListener("resize", onWinResize);
+      document.removeEventListener("fullscreenchange", onWinResize);
+      if (ro) { try { ro.disconnect(); } catch (_) {} ro = null; }
+    };
+  }
+}
+
 function toggleSel(id) {
   if (S.sel.has(id)) S.sel.delete(id); else S.sel.add(id);
   pintaSel(id);
@@ -3849,7 +5092,10 @@ function pintaSel(idCambiado = null) {
     $$(".ph").forEach(f => f.classList.toggle("sel", S.sel.has(Number(f.dataset.id))));
   }
   const bar = $("#selbar");
-  const vistaConSel = S.vista === "galeria" || (S.vista === "carpetas" && !!S.carp.abierta) || (S.vista === "personas" && !!S.pers.abierta);
+  const vistaConSel = S.vista === "galeria"
+    || (S.vista === "carpetas" && !!S.carp.abierta)
+    || (S.vista === "albumes" && !!S.alb.abierto)
+    || (S.vista === "personas" && !!S.pers.abierta);
   bar.hidden = !(S.sel.size > 0 && vistaConSel);
   const barPap = $("#selbarPap");
   if (barPap) {
@@ -3878,11 +5124,26 @@ function pintaSel(idCambiado = null) {
       btnNoPert.title = `Indicar que los archivos seleccionados NO pertenecen a «${S.pers.abierta.nombre}» (deshacible)`;
     }
   }
+  const btnCambPers = $("#btnSelCambiarPersona");
+  if (btnCambPers) {
+    const enPersona = S.vista === "personas" && !!S.pers.abierta && S.sel.size > 0;
+    btnCambPers.hidden = !enPersona;
+    if (enPersona) {
+      btnCambPers.title = `Cambiar los archivos seleccionados de «${S.pers.abierta.nombre}» a otra persona (deshacible)`;
+    }
+  }
   const btnCarpCons = $("#btnCarpConservarSel");
   if (btnCarpCons) {
     btnCarpCons.hidden = !(S.vista === "carpetas" && S.carp.abierta && S.sel.size > 0);
     if (!btnCarpCons.hidden) {
       btnCarpCons.innerHTML = `${ic("shield")} Conservar ${num(S.sel.size)} (papelar resto)`;
+    }
+  }
+  const btnAlbQuit = $("#btnAlbQuitarSel");
+  if (btnAlbQuit) {
+    btnAlbQuit.hidden = !(S.vista === "albumes" && S.alb.abierto && S.sel.size > 0);
+    if (!btnAlbQuit.hidden) {
+      btnAlbQuit.innerHTML = `${ic("minus")} Quitar del álbum (${num(S.sel.size)})`;
     }
   }
   const btnMejPick = $("#btnMejPickOk");
@@ -3940,10 +5201,17 @@ function moverFocoMenuSel(tecla) {
    muestra en la vista Personas; las tarjetas se marcan sin re-renderizar
    (sin reflows involuntarios, que el usuario no desea) */
 function pintaSelPers() {
-  $$("#v-personas .card-t").forEach(c => c.classList.toggle("sel", S.persSel.has(Number(c.dataset.id))));
+  const haySel = S.persSel.size > 0;
+  $$("#v-personas .card-t").forEach(c => {
+    const pid = Number(c.dataset && c.dataset.id);
+    if (c.classList) {
+      c.classList.toggle("sel", !!pid && S.persSel.has(pid));
+      c.classList.toggle("modo-sel", S.pers.modoSel || haySel);
+    }
+  });
   const bar = $("#selbarPers");
   if (!bar) return;
-  bar.hidden = !(S.vista === "personas" && !S.pers.abierta && S.persSel.size > 0);
+  bar.hidden = !(S.vista === "personas" && !S.pers.abierta && haySel);
   const n = $("#selNPers");
   if (n) n.textContent = String(S.persSel.size);
 }
@@ -3977,7 +5245,7 @@ function pintaSelAlb() {
   });
   const bar = $("#selbarAlb");
   if (!bar) return;
-  bar.hidden = !(S.vista === "albumes" && haySel);
+  bar.hidden = !(S.vista === "albumes" && !S.alb.abierto && haySel);
   const nEl = $("#selNAlb");
   if (nEl) nEl.textContent = String(S.alb.sel.size);
   const pal = $("#selPalAlb");
@@ -4044,6 +5312,85 @@ async function accionCaraAsignar(idsOverride = null) {
       quitarItemsEnSitio(ids);
     }
     if (S.visorId && ids.includes(Number(S.visorId))) {
+      await abrirVisor(S.visorId, S.navIds, S.dupGrupoId, true);
+    }
+  }
+}
+
+async function accionFijarPersonas(idsOverride = null, desdeVisor = false) {
+  const ids = (idsOverride || idsSel()).map(Number).filter(Boolean);
+  if (!ids.length) return;
+  const personas = await safe("personas_lista") || [];
+  const opciones = personas.map(p => ({id: p.id, label: p.nombre, sub: `${p.n} rostros`}));
+  const sel = await dlgPersonasExclusivas({
+    titulo: "Indicar personas exactas",
+    texto: `<b>${ids.length} archivo${ids.length === 1 ? "" : "s"}</b> seleccionado${ids.length === 1 ? "" : "s"}. Elige <b>la persona o grupo exacto</b> que aparece; cualquier otra persona o falso positivo en estos archivos se quitará (deshacible).`,
+    opciones,
+  });
+  if (!sel) return;
+  const r = await safe("caras_fijar_personas", ids, sel.personIds, sel.nombresNuevos);
+  if (r) {
+    for (const fid of ids) _visorCacheLimpiar(fid);
+    marcarOtrasVistasSucias(["personas"]);
+    const afectadas = (r.personas_afectadas && r.personas_afectadas.length)
+      ? r.personas_afectadas
+      : (r.personas_ids || []);
+    const elim = r.personas_eliminadas || [];
+    const salioVista = await _aplicarPersonasEliminadasUI(elim, afectadas);
+    const elegidasSet = new Set((r.personas_ids || []).map(Number));
+    const saleDePersonaAbierta = !salioVista && S.vista === "personas" && S.pers.abierta
+      && !elegidasSet.has(Number(S.pers.abierta.id));
+    const saleDeEtiquetar = S.vista === "galeria" && S.modoEtiquetar && !S.etqMostrarTodas;
+    if (!desdeVisor) S.sel.clear();
+    if (saleDePersonaAbierta || saleDeEtiquetar) {
+      quitarItemsEnSitio(ids);
+    } else if (!desdeVisor && !salioVista) {
+      pintaSel();
+    }
+    toast(r.mensaje || "Personas actualizadas.");
+    await refrescar();
+    if (!salioVista && desdeVisor && S.visorId && ids.includes(Number(S.visorId))) {
+      await abrirVisor(S.visorId, S.navIds, S.dupGrupoId, true);
+    }
+  }
+}
+
+async function accionCambiarPersona(ids, origenPid, origenNombre = "", desdeVisor = false) {
+  const lista = (ids || []).map(Number).filter(Boolean);
+  const pidOrig = Number(origenPid);
+  if (!lista.length || !pidOrig) return;
+  const personas = (await safe("personas_lista") || []).filter(p => Number(p.id) !== pidOrig);
+  const opciones = personas.map(p => ({id: p.id, label: p.nombre, sub: `${p.n} rostros`}));
+  const op = await dlgLista({
+    titulo: `Cambiar de «${origenNombre || `Persona ${pidOrig}`}» a…`,
+    texto: `<b>${lista.length} archivo${lista.length === 1 ? "" : "s"}</b> seleccionado(s). Se moverá el rostro asignado a la persona que elijas (o escribe un nombre nuevo). Deshacible.`,
+    buscar: true,
+    permitirCrear: true,
+    etiquetaCrear: q => `Crear persona «${q}» y cambiar`,
+    opciones,
+  });
+  if (!op) return;
+  const r = await safe(
+    "caras_reasignar",
+    lista,
+    pidOrig,
+    op.creado ? null : op.id,
+    op.creado ? op.nombre : null
+  );
+  if (r) {
+    for (const fid of lista) _visorCacheLimpiar(fid);
+    marcarOtrasVistasSucias(["personas"]);
+    const salioVista = await _aplicarPersonasEliminadasUI(r.personas_eliminadas || [], [pidOrig, r.destino_id]);
+    const enOrigenAbierta = !salioVista && S.vista === "personas" && S.pers.abierta && Number(S.pers.abierta.id) === pidOrig;
+    if (!desdeVisor) { S.sel.clear(); }
+    if (enOrigenAbierta) {
+      quitarItemsEnSitio(lista);
+    } else if (!desdeVisor && !salioVista) {
+      pintaSel();
+    }
+    toast(r.mensaje || `Cambiado a «${r.destino_nombre}».`);
+    await refrescar();
+    if (!salioVista && desdeVisor && S.visorId && lista.includes(Number(S.visorId))) {
       await abrirVisor(S.visorId, S.navIds, S.dupGrupoId, true);
     }
   }
@@ -4309,8 +5656,14 @@ async function manejarAccion(btn) {
     case "subir-arriba": {
       const midEl = $("#mid");
       if (midEl) {
-        if (typeof midEl.scrollTo === "function") midEl.scrollTo({top: 0, behavior: "smooth"});
-        else midEl.scrollTop = 0;
+        const secAct = $("#v-" + S.vista);
+        if (window.VisionAIScroll && typeof window.VisionAIScroll.irArriba === "function") {
+          window.VisionAIScroll.irArriba(secAct);
+        } else if (typeof midEl.scrollTo === "function") {
+          midEl.scrollTo({top: 0, behavior: "smooth"});
+        } else {
+          midEl.scrollTop = 0;
+        }
       }
       return;
     }
@@ -4320,6 +5673,7 @@ async function manejarAccion(btn) {
       setTimeout(() => {
         if (S.vista === "galeria") refluirGaleria();
         if (S.vista === "carpetas") refluirCarpetas();
+        if (S.vista === "albumes") refluirAlbum();
         if (S.vista === "personas") refluirPersona();
         if (S.vista === "papelera") refluirPapelera();
       }, 230);
@@ -4332,6 +5686,7 @@ async function manejarAccion(btn) {
       setTimeout(() => {
         if (S.vista === "galeria") refluirGaleria();
         if (S.vista === "carpetas") refluirCarpetas();
+        if (S.vista === "albumes") refluirAlbum();
         if (S.vista === "personas") refluirPersona();
         if (S.vista === "papelera") refluirPapelera();
       }, 80);
@@ -4449,6 +5804,16 @@ async function manejarAccion(btn) {
       }
       return;
     }
+    case "subcarp-excl-toggle": {
+      const wrap = btn.closest(".subcarp-excl") || $("#subcarpExclWrap");
+      if (!wrap) return;
+      const body = wrap.querySelector(".subcarp-excl-body");
+      const abierta = wrap.classList.toggle("abierta");
+      S.subcarp.exclAbierta = abierta;
+      btn.setAttribute("aria-expanded", String(abierta));
+      if (body) body.hidden = !abierta;
+      return;
+    }
     case "carpeta-excluida-quitar": {
       const ruta = (btn.dataset.r || "").trim();
       if (!ruta) return;
@@ -4532,6 +5897,17 @@ async function manejarAccion(btn) {
         if (ids.length > (S.carp.items || []).length) toast(`${num(ids.length)} archivos seleccionados en la carpeta.`);
         return;
       }
+      if (S.vista === "albumes" && S.alb.abierto) {
+        let ids = (S.alb.items || []).map(it => it.id);
+        if (API() && typeof API().listar_ids === "function") {
+          const r = await safe("listar_ids", Object.assign({}, S.alb.filtros, {album_id: S.alb.abierto.id}));
+          if (r && Array.isArray(r.ids)) ids = r.ids;
+        }
+        ids.forEach(fid => S.sel.add(fid));
+        pintaSel();
+        if (ids.length > (S.alb.items || []).length) toast(`${num(ids.length)} archivos seleccionados en el álbum.`);
+        return;
+      }
       if (S.vista === "personas" && S.pers.abierta) {
         let ids = (S.pers.items || []).map(it => it.id);
         if (API() && typeof API().listar_ids === "function") {
@@ -4606,9 +5982,17 @@ async function manejarAccion(btn) {
         return;
       }
       const midEl = $("#mid");
-      if (midEl && !S.carp.abierta) S.carp.scrollIndice = midEl.scrollTop;
+      if (midEl && !S.carp.abierta) {
+        S.carp.scrollIndice = midEl.scrollTop;
+        S.carp.ultimaRuta = ruta;
+        const cardEl = btn && btn.closest ? btn.closest(".folder-card") : null;
+        S.carp.ultimaOffsetY = (cardEl && typeof cardEl.getBoundingClientRect === "function" && typeof midEl.getBoundingClientRect === "function")
+          ? Math.round(cardEl.getBoundingClientRect().top - midEl.getBoundingClientRect().top)
+          : null;
+      }
       S.carp.abierta = ruta;
       S.carp.recursiva = btn.dataset.agrupada === "1";
+      sincronizarEstiloVista("carpetas");
       S.sel.clear();
       pintaSel();
       if (midEl) midEl.scrollTop = 0;
@@ -4684,6 +6068,7 @@ async function manejarAccion(btn) {
       S.carp.abierta = null;
       S.carp.items = [];
       S.carp.total = 0;
+      sincronizarEstiloVista("carpetas");
       S.sel.clear();
       pintaSel();
       const contInd = $("#carpIndiceVista");
@@ -4696,12 +6081,15 @@ async function manejarAccion(btn) {
           contAb.hidden = true;
         }
         contInd.hidden = false;
-        const midEl = $("#mid");
-        const y = Number(S.carp.scrollIndice || 0);
-        if (midEl) midEl.scrollTop = y;
-        const btnTop = $("#btnSubirArriba");
-        if (btnTop) btnTop.hidden = y < 360;
-        if (window.VisionAIVirtual) window.VisionAIVirtual.actualizarVista(contInd, true);
+        const escRuta = (S.carp.ultimaRuta && typeof CSS !== "undefined" && typeof CSS.escape === "function")
+          ? `.folder-card[data-r="${CSS.escape(S.carp.ultimaRuta)}"]` : null;
+        _restaurarIndiceScroll(
+          contInd,
+          S.carp.scrollIndice,
+          escRuta,
+          S.carp.ultimaOffsetY,
+          S.carp.ultimaRuta ? (c => c && c.ruta === S.carp.ultimaRuta) : null
+        );
         pintaSelCarp();
         observarThumbs(contInd);
         observarScrollInfinito(contInd);
@@ -4832,33 +6220,51 @@ async function manejarAccion(btn) {
       return;
     }
     case "grid-perfecto-toggle": {
+      const clave = claveEstiloVista();
       S.gridPerfecto = !S.gridPerfecto;
+      if (!S.gridPorVista) S.gridPorVista = {};
+      S.gridPorVista[clave] = S.gridPerfecto;
+      _guardarEstilosPorVista();
       if (document.body && document.body.classList) {
         document.body.classList.toggle("grid-perfecto", S.gridPerfecto);
       }
-      try { localStorage.setItem("visionai.gridPerfecto", S.gridPerfecto ? "1" : "0"); } catch (_) {}
       if (S.vista === "galeria" && $("#grid")) {
         const g = $("#grid");
-        const W = g.clientWidth || anchoMedible("grid");
-        if (W) redistribuirGrid(g, numColumnas(W), W);
+        if (!(window.VisionAIScroll && window.VisionAIScroll.refluir(g))) {
+          const W = g.clientWidth || anchoMedible("grid");
+          if (W) redistribuirGrid(g, numColumnas(W), W);
+        }
       } else if (S.vista === "carpetas" && S.carp.abierta && $("#grid-carpeta")) {
         const g = $("#grid-carpeta");
-        const W = g.clientWidth || anchoMedible("grid-carpeta");
-        if (W) carpCols = _redistribuirEn(g, numColumnas(W), W, S.carp.items, figFoto);
+        if (!(window.VisionAIScroll && window.VisionAIScroll.refluir(g))) {
+          const W = g.clientWidth || anchoMedible("grid-carpeta");
+          if (W) carpCols = _redistribuirEn(g, numColumnas(W), W, S.carp.items, figFoto);
+        }
+      } else if (S.vista === "albumes" && S.alb.abierto && $("#grid-album")) {
+        const g = $("#grid-album");
+        if (!(window.VisionAIScroll && window.VisionAIScroll.refluir(g))) {
+          const W = g.clientWidth || anchoMedible("grid-album");
+          if (W) albCols = _redistribuirEn(g, numColumnas(W), W, S.alb.items, figFoto);
+        }
       } else if (S.vista === "personas" && S.pers.abierta && $("#grid-persona")) {
         const g = $("#grid-persona");
-        const W = g.clientWidth || anchoMedible("grid-persona");
-        if (W) persCols = _redistribuirEn(g, numColumnas(W), W, S.pers.items, figFoto);
+        if (!(window.VisionAIScroll && window.VisionAIScroll.refluir(g))) {
+          const W = g.clientWidth || anchoMedible("grid-persona");
+          if (W) persCols = _redistribuirEn(g, numColumnas(W), W, S.pers.items, figFoto);
+        }
       } else if (S.vista === "papelera" && $("#grid-papelera")) {
         const g = $("#grid-papelera");
-        const W = g.clientWidth || anchoMedible("grid-papelera");
-        if (W) papCols = _redistribuirEn(g, numColumnas(W), W, S.pap.items, figFotoPapelera);
+        if (!(window.VisionAIScroll && window.VisionAIScroll.refluir(g))) {
+          const W = g.clientWidth || anchoMedible("grid-papelera");
+          if (W) papCols = _redistribuirEn(g, numColumnas(W), W, S.pap.items, figFotoPapelera);
+        }
       }
-      document.querySelectorAll('[data-accion="grid-perfecto-toggle"]').forEach(b => {
+      const cont = _contEstiloActual(S.vista);
+      (cont && cont.querySelectorAll ? cont : document).querySelectorAll('[data-accion="grid-perfecto-toggle"]').forEach(b => {
         b.classList.toggle("on", S.gridPerfecto);
         b.textContent = S.gridPerfecto ? "Cuadrícula ✓" : "Cuadrícula";
       });
-      toast(S.gridPerfecto ? "Modo cuadrícula perfecta activado." : "Modo proporción real (masonry) activado.");
+      toast(S.gridPerfecto ? "Modo cuadrícula perfecta activado en esta vista." : "Modo proporción real (masonry) activado en esta vista.");
       return;
     }
     case "modo-etiquetar": {
@@ -4886,6 +6292,207 @@ async function manejarAccion(btn) {
       return;
     }
     case "visor-persona-anadir": return accionCaraAsignar([id || S.visorId]);
+    case "visor-personas-fijar": return accionFijarPersonas([id || S.visorId], true);
+    case "cara-fijar-personas": return accionFijarPersonas(null, false);
+    case "visor-dibujar-rostro": {
+      if (!S.visorMostrarCaras) {
+        S.visorMostrarCaras = true;
+        if (S.visorId) await abrirVisor(S.visorId, S.navIds, S.dupGrupoId, false);
+      }
+      _actualizarModoDibujoRostro(!S.visorDibujandoRostro);
+      return;
+    }
+    case "visor-cara-sel": {
+      const pid = Number(btn.dataset.pid);
+      if (!pid) return;
+      if (S.visorCarasSel.has(pid)) S.visorCarasSel.delete(pid);
+      else S.visorCarasSel.add(pid);
+      _pintaSelCarasVisor();
+      return;
+    }
+    case "visor-caras-sel-limpiar": {
+      S.visorCarasSel.clear();
+      _pintaSelCarasVisor();
+      const bTod = document.querySelector('#visor [data-accion="visor-caras-sel-todas"]');
+      if (bTod) bTod.textContent = "Seleccionar todas";
+      return;
+    }
+    case "visor-caras-sel-todas": {
+      const visor = $("#visor");
+      const pids = visor
+        ? $$(".visor-face-row[data-vfr-pid]", visor).map(r => Number(r.dataset.vfrPid)).filter(Boolean)
+        : [];
+      const todasMarcadas = pids.length > 0 && pids.every(p => S.visorCarasSel.has(p));
+      S.visorCarasSel.clear();
+      if (!todasMarcadas) pids.forEach(p => S.visorCarasSel.add(p));
+      _pintaSelCarasVisor();
+      btn.textContent = todasMarcadas ? "Seleccionar todas" : "Ninguna";
+      return;
+    }
+    case "visor-caras-fusionar-lote": {
+      const fid = id || S.visorId;
+      const pids = Array.from(S.visorCarasSel);
+      if (!pids.length) return;
+      const todas = await safe("personas_lista") || [];
+      const visorEl = $("#visor");
+      const enArchivo = new Set(
+        visorEl ? $$(".visor-face-row[data-vfr-pid]", visorEl).map(r => Number(r.dataset.vfrPid)).filter(Boolean) : []
+      );
+      const selSet = new Set(pids);
+      const candidatas = (pids.length === 1
+        ? todas.filter(p => Number(p.id) !== Number(pids[0]))
+        : todas.slice()
+      ).sort((a, b) => {
+        const aSel = selSet.has(Number(a.id)) ? 1 : 0;
+        const bSel = selSet.has(Number(b.id)) ? 1 : 0;
+        if (aSel !== bSel) return bSel - aSel;
+        const aArch = enArchivo.has(Number(a.id)) ? 1 : 0;
+        const bArch = enArchivo.has(Number(b.id)) ? 1 : 0;
+        if (aArch !== bArch) return bArch - aArch;
+        const aNom = a.anonyma ? 0 : 1;
+        const bNom = b.anonyma ? 0 : 1;
+        if (aNom !== bNom) return bNom - aNom;
+        return (b.n || 0) - (a.n || 0);
+      });
+      const nomUnica = pids.length === 1
+        ? ((todas.find(p => Number(p.id) === Number(pids[0])) || {}).nombre || `Persona ${pids[0]}`)
+        : "";
+      const op = await dlgLista({
+        titulo: pids.length === 1 ? `Fusionar «${nomUnica}» con…` : `Fusionar ${pids.length} personas en una sola`,
+        buscar: true,
+        permitirCrear: true,
+        etiquetaCrear: q => `Crear persona «${q}» y fusionar`,
+        texto: pids.length === 1
+          ? `Elige qué persona del catálogo es la misma que <b>${esc(nomUnica)}</b>. Un solo «Deshacer» revierte todo.`
+          : `Indica qué persona <b>conservará la identidad</b> al unir las <b>${pids.length} seleccionadas</b> (aparecen primero arriba; también puedes buscar o crear una nueva). Un solo «Deshacer» revierte todo.`,
+        opciones: candidatas.map(p => {
+          const base = `${p.n} rostro${p.n === 1 ? "" : "s"}`;
+          const extra = selSet.has(Number(p.id)) ? " · seleccionada" : (enArchivo.has(Number(p.id)) ? " · en este archivo" : "");
+          return {label: p.nombre, sub: base + extra, pid: p.id};
+        }),
+      });
+      if (!op) return;
+      if (op.creado) {
+        const rc = await safe("persona_crear", op.nombre);
+        if (!rc) return;
+        op.pid = rc.id;
+        op.label = op.nombre;
+      }
+      const idsFusion = Array.from(new Set([...pids, Number(op.pid)]));
+      const r = await safe("personas_fusionar", idsFusion, Number(op.pid));
+      if (r) {
+        const destId = Number(op.pid);
+        const origenes = idsFusion.filter(x => Number(x) !== destId);
+        S.visorCarasSel.clear();
+        _visorCacheLimpiar();
+        marcarOtrasVistasSucias(["personas"]);
+        if (typeof actualizarTarjetasPersonasEnSitio === "function") {
+          await actualizarTarjetasPersonasEnSitio(origenes, [destId], true);
+        }
+        if (S.vista === "personas" && S.pers.abierta) {
+          const abiertaId = Number(S.pers.abierta.id);
+          if (origenes.includes(abiertaId) || abiertaId === destId) {
+            S.pers.abierta = {id: destId, nombre: op.label || S.pers.abierta.nombre};
+            await renderVista("personas", false);
+          }
+        }
+        if (fid && S.visorId === fid) {
+          await abrirVisor(fid, S.navIds, S.dupGrupoId, true);
+        }
+        toast(r.mensaje || "Personas fusionadas en una sola identidad (deshacible).");
+        await refrescar();
+      }
+      return;
+    }
+    case "visor-caras-no-personas-lote": {
+      const fid = id || S.visorId;
+      return _rechazarNoPersonasDesdeVisor(Array.from(S.visorCarasSel), fid);
+    }
+    case "visor-cara-no-persona": {
+      const fid = id || S.visorId;
+      const pid = Number(btn.dataset.pid);
+      if (!pid) return;
+      return _rechazarNoPersonasDesdeVisor([pid], fid);
+    }
+    case "visor-caras-rechazar-lote": {
+      const fid = id || S.visorId;
+      const pids = Array.from(S.visorCarasSel);
+      if (!fid || !pids.length) return;
+      const r = await safe("caras_rechazar_personas_de_archivo", fid, pids);
+      if (r) {
+        S.visorCarasSel.clear();
+        _visorCacheLimpiar(fid);
+        marcarOtrasVistasSucias(["personas"]);
+        const salioVista = await _aplicarPersonasEliminadasUI(r.personas_eliminadas || [], r.personas_afectadas || pids);
+        const enRechazada = !salioVista && S.vista === "personas" && S.pers.abierta
+          && pids.includes(Number(S.pers.abierta.id));
+        if (enRechazada) {
+          quitarItemsEnSitio([fid]);
+          cerrarVisor();
+        } else if (!salioVista && S.visorId === fid) {
+          await abrirVisor(fid, S.navIds, S.dupGrupoId, true);
+        }
+        toast(r.mensaje || "Personas quitadas de este archivo (deshacible).");
+        await refrescar();
+      }
+      return;
+    }
+    case "visor-cara-reasignar": {
+      const pid = Number(btn.dataset.pid);
+      const nom = (btn.dataset.n || "").trim() || `Persona ${pid}`;
+      if (!id || !pid) return;
+      return accionCambiarPersona([id], pid, nom, true);
+    }
+    case "visor-link-asignar": {
+      const lid = Number(btn.dataset.lid);
+      const fid = id || S.visorId;
+      if (!lid) return;
+      const personas = await safe("personas_lista") || [];
+      const op = await dlgLista({
+        titulo: "Asignar rostro a una persona",
+        texto: "Elige a quién corresponde este recuadro o escribe un nombre nuevo.",
+        buscar: true,
+        permitirCrear: true,
+        etiquetaCrear: q => `Crear persona «${q}» y asignar`,
+        opciones: personas.map(p => ({id: p.id, label: p.nombre, sub: `${p.n} rostros`})),
+      });
+      if (!op) return;
+      const r = await safe("cara_link_asignar", lid, op.creado ? null : op.id, op.creado ? op.nombre : null);
+      if (r) {
+        if (fid) _visorCacheLimpiar(fid);
+        marcarOtrasVistasSucias(["personas"]);
+        if (r.personas_eliminadas && r.personas_eliminadas.length) {
+          _aplicarPersonasEliminadasUI(r.personas_eliminadas, [r.person_id]);
+        } else if (typeof actualizarTarjetasPersonasEnSitio === "function") {
+          actualizarTarjetasPersonasEnSitio([], [r.person_id], false);
+        }
+        toast(r.mensaje || `Rostro asignado a «${r.nombre}».`);
+        await refrescar();
+        if (S.visorId) await abrirVisor(S.visorId, S.navIds, S.dupGrupoId, true);
+      }
+      return;
+    }
+    case "visor-link-rechazar": {
+      const lid = Number(btn.dataset.lid);
+      const fid = id || S.visorId;
+      if (!lid) return;
+      const r = await safe("cara_link_rechazar", lid);
+      if (r) {
+        if (fid) _visorCacheLimpiar(fid);
+        if (r.personas_eliminadas && r.personas_eliminadas.length) {
+          _aplicarPersonasEliminadasUI(r.personas_eliminadas);
+        }
+        toast(r.mensaje || "Recuadro descartado como «no es rostro».");
+        if (S.visorId) await abrirVisor(S.visorId, S.navIds, S.dupGrupoId, true);
+      }
+      return;
+    }
+    case "pers-foto-reasignar": {
+      if (!S.pers.abierta) return;
+      const ids = idsSel();
+      if (!ids.length) return;
+      return accionCambiarPersona(ids, S.pers.abierta.id, S.pers.abierta.nombre, false);
+    }
     case "visor-persona-portada": {
       const pid = Number(btn.dataset.pid);
       const nom = (btn.dataset.n || "").trim() || `Persona ${pid}`;
@@ -4902,6 +6509,12 @@ async function manejarAccion(btn) {
     }
     case "visor-caras-toggle": {
       S.visorMostrarCaras = !S.visorMostrarCaras;
+      const vp = document.querySelector("#visor .vp");
+      if (vp && vp._pintarCarasVideo) {
+        vp._pintarCarasVideo();
+        btn.innerHTML = `${ic("eye")} ${S.visorMostrarCaras ? "Ocultar recuadros" : "Mostrar recuadros"}`;
+        return;
+      }
       if (S.visorId) await abrirVisor(S.visorId, S.navIds, S.dupGrupoId, false);
       return;
     }
@@ -4921,12 +6534,16 @@ async function manejarAccion(btn) {
       if (!S.pers.abierta) return accionCaraRechazar();
       const ids = idsSel();
       if (!ids.length) return;
-      const r = await safe("caras_rechazar", ids, S.pers.abierta.id);
+      const pidAct = S.pers.abierta.id;
+      const nomAct = S.pers.abierta.nombre;
+      const r = await safe("caras_rechazar", ids, pidAct);
       if (r !== null) {
         for (const fid of ids) _visorCacheLimpiar(fid);
-        toast(r.mensaje || `Quitados ${ids.length} archivo(s) de «${S.pers.abierta.nombre}» (deshacible).`);
+        toast(r.mensaje || `Quitados ${ids.length} archivo(s) de «${nomAct}» (deshacible).`);
         S.sel.clear();
-        quitarItemsEnSitio(ids);
+        const salioVista = await _aplicarPersonasEliminadasUI(r.personas_eliminadas || [], [pidAct]);
+        if (!salioVista) quitarItemsEnSitio(ids);
+        await refrescar();
         if (!r.directo) arrancarPoll();
       }
       return;
@@ -4939,12 +6556,16 @@ async function manejarAccion(btn) {
       if (r !== null) {
         _visorCacheLimpiar(id);
         toast(r.mensaje || `Marcado que este archivo no pertenece a «${nom}» (deshacible).`);
-        if (S.vista === "personas" && S.pers.abierta && S.pers.abierta.id === pid) {
-          quitarItemsEnSitio([id]);
-          cerrarVisor();
-        } else {
-          await abrirVisor(id, S.navIds, S.dupGrupoId, true);
+        const salioVista = await _aplicarPersonasEliminadasUI(r.personas_eliminadas || [], [pid]);
+        if (!salioVista) {
+          if (S.vista === "personas" && S.pers.abierta && Number(S.pers.abierta.id) === pid) {
+            quitarItemsEnSitio([id]);
+            cerrarVisor();
+          } else {
+            await abrirVisor(id, S.navIds, S.dupGrupoId, true);
+          }
         }
+        await refrescar();
         if (!r.directo) arrancarPoll();
       }
       return;
@@ -4972,13 +6593,103 @@ async function manejarAccion(btn) {
       return;
     }
     case "album-abrir": {
-      if (S.alb.modoSel || S.alb.sel.size > 0) {
+      if (!S.alb.abierto && (S.alb.modoSel || S.alb.sel.size > 0)) {
         if (S.alb.sel.has(id)) S.alb.sel.delete(id); else S.alb.sel.add(id);
         pintaSelAlb();
         return;
       }
-      const alb = (S.alb.lista || []).find(a => Number(a.id) === id) || (await safe("albums_lista") || []).find(a => a.id === id);
-      return go("galeria", {album_id: id}, alb ? `Álbum: ${alb.nombre}` : "Álbum");
+      let nom = (btn.dataset.n || "").trim();
+      if (!nom) {
+        const alb = (S.alb.lista || []).find(a => Number(a.id) === id)
+          || (await safe("albums_lista") || []).find(a => Number(a.id) === id);
+        nom = alb ? alb.nombre : `Álbum ${id}`;
+      }
+      const midEl = $("#mid");
+      if (midEl && !S.alb.abierto) {
+        S.alb.scrollIndice = midEl.scrollTop;
+        S.alb.ultimaId = id;
+        const cardEl = btn && btn.closest ? btn.closest(".album-card") : null;
+        S.alb.ultimaOffsetY = (cardEl && typeof cardEl.getBoundingClientRect === "function" && typeof midEl.getBoundingClientRect === "function")
+          ? Math.round(cardEl.getBoundingClientRect().top - midEl.getBoundingClientRect().top)
+          : null;
+      }
+      S.alb.abierto = {id, nombre: nom};
+      S.alb.items = [];
+      S.alb.total = 0;
+      sincronizarEstiloVista("albumes");
+      S.sel.clear();
+      S.alb.sel.clear();
+      pintaSel();
+      pintaSelAlb();
+      if (midEl) midEl.scrollTop = 0;
+      await renderAlbumes(() => S.vista === "albumes");
+      renderRight();
+      return;
+    }
+    case "album-volver": {
+      S.alb.abierto = null;
+      S.alb.items = [];
+      S.alb.total = 0;
+      sincronizarEstiloVista("albumes");
+      S.sel.clear();
+      pintaSel();
+      const contInd = $("#albIndiceVista");
+      const contAb = $("#albAbiertaVista");
+      if (contInd && contInd.children && contInd.children.length > 0) {
+        if (contAb) {
+          if (window.VisionAIVirtual) window.VisionAIVirtual.limpiarContenedor(contAb);
+          soltarThumbs(contAb);
+          contAb.innerHTML = "";
+          contAb.hidden = true;
+        }
+        contInd.hidden = false;
+        _restaurarIndiceScroll(
+          contInd,
+          S.alb.scrollIndice,
+          S.alb.ultimaId != null ? `.album-card[data-id="${S.alb.ultimaId}"]` : null,
+          S.alb.ultimaOffsetY,
+          S.alb.ultimaId != null ? (a => Number(a && a.id) === Number(S.alb.ultimaId)) : null
+        );
+        pintaSelAlb();
+        observarThumbs(contInd);
+        observarScrollInfinito(contInd);
+        renderRight();
+        return;
+      }
+      return renderVista("albumes");
+    }
+    case "album-fil-fav": {
+      S.alb.filtros.favorito = !S.alb.filtros.favorito;
+      return renderVista("albumes");
+    }
+    case "album-fil-video": {
+      S.alb.filtros.video = !S.alb.filtros.video;
+      if (S.alb.filtros.video) S.alb.filtros.imagen = false;
+      return renderVista("albumes");
+    }
+    case "album-fil-imagen": {
+      S.alb.filtros.imagen = !S.alb.filtros.imagen;
+      if (S.alb.filtros.imagen) S.alb.filtros.video = false;
+      return renderVista("albumes");
+    }
+    case "album-orden-sel": {
+      S.alb.filtros.orden = btn.dataset.v || "recientes";
+      return renderVista("albumes");
+    }
+    case "album-mas": return cargarMasAlbum();
+    case "album-quitar-sel": {
+      if (!S.alb.abierto || !S.sel.size) return;
+      const ids = idsSel();
+      const r = await safe("album_quitar", ids, S.alb.abierto.id);
+      if (r) {
+        S.sel.clear();
+        quitarItemsEnSitio(ids);
+        const card = document.querySelector(`#albIndiceVista .album-card[data-id="${S.alb.abierto.id}"] .card-t-info span`);
+        if (card) card.textContent = `${S.alb.total} foto${S.alb.total === 1 ? "" : "s"}`;
+        toast(`${num(ids.length)} archivo(s) quitados del álbum (siguen en tu biblioteca).`);
+        await refrescar();
+      }
+      return;
     }
     case "album-sel-toggle": {
       if (S.alb.sel.has(id)) S.alb.sel.delete(id); else S.alb.sel.add(id);
@@ -5037,11 +6748,32 @@ async function manejarAccion(btn) {
       return;
     }
     case "album-renombrar": {
-      const actual = (await safe("albums_lista") || []).find(a => a.id === id);
-      const nombre = await dlgPrompt({titulo: "Renombrar álbum", valor: actual ? actual.nombre : "", ok: "Renombrar"});
-      if (!nombre) return;
+      const actualAb = (S.alb.abierto && Number(S.alb.abierto.id) === Number(id)) ? S.alb.abierto.nombre : "";
+      const actual = actualAb || btn.dataset.n || ((await safe("albums_lista") || []).find(a => a.id === id) || {}).nombre || "";
+      const nombre = await dlgPrompt({titulo: "Renombrar álbum", valor: actual, ok: "Renombrar"});
+      if (!nombre || nombre === actual) return;
       const r = await safe("album_renombrar", id, nombre);
-      if (r) { await renderVista("albumes"); return; }
+      if (r) {
+        if (S.alb.abierto && Number(S.alb.abierto.id) === Number(id)) {
+          S.alb.abierto.nombre = nombre;
+          const h1 = $("#albAbiertaVista h1");
+          if (h1) h1.textContent = nombre;
+          $$("#albAbiertaVista [data-n]").forEach(el => { el.dataset.n = nombre; });
+          const card = document.querySelector(`#albIndiceVista .album-card[data-id="${id}"]`);
+          if (card) {
+            const b = card.querySelector(".card-t-info b");
+            if (b) b.textContent = nombre;
+            card.dataset.n = nombre;
+            card.querySelectorAll("[data-n]").forEach(x => { x.dataset.n = nombre; });
+          }
+          const enLista = (S.alb.lista || []).find(a => Number(a.id) === Number(id));
+          if (enLista) enLista.nombre = nombre;
+          toast(`Álbum renombrado a «${nombre}».`);
+          return;
+        }
+        await renderVista("albumes");
+        return;
+      }
       return;
     }
     case "album-borrar": {
@@ -5049,7 +6781,16 @@ async function manejarAccion(btn) {
         texto: `El álbum se disolverá. <b>Las fotos no se borran</b> (ALB-1): siguen en tu biblioteca.`});
       if (!ok) return;
       const r = await safe("album_borrar", id);
-      if (r) { toast("Álbum disuelto."); await refrescar(); return renderVista("albumes"); }
+      if (r) {
+        if (S.alb.abierto && Number(S.alb.abierto.id) === Number(id)) {
+          S.alb.abierto = null;
+          S.alb.items = [];
+          S.alb.total = 0;
+        }
+        toast("Álbum disuelto.");
+        await refrescar();
+        return renderVista("albumes");
+      }
       return;
     }
     /* personas */
@@ -5057,22 +6798,62 @@ async function manejarAccion(btn) {
       const nombre = await dlgPrompt({titulo: "Nueva persona", placeholder: "Nombre", ok: "Crear"});
       if (!nombre) return;
       const r = await safe("persona_crear", nombre);
-      if (r) { toast(`Persona «${nombre}» creada.`); await refrescar(); return renderVista("personas"); }
+      if (r) {
+        toast(`Persona «${nombre}» creada.`);
+        if (typeof actualizarTarjetasPersonasEnSitio === "function" && $("#persIndiceVista")) {
+          await actualizarTarjetasPersonasEnSitio([], [r.id], true);
+        } else {
+          await renderVista("personas", false);
+        }
+        await refrescar();
+      }
       return;
     }
+    case "pers-filtro-tipo": {
+      S.pers.filtro = btn.dataset.v || "todas";
+      if (typeof _aplicarFiltroPersonasEnSitio === "function") _aplicarFiltroPersonasEnSitio();
+      return;
+    }
+    case "pers-filtro-limpiar": {
+      S.pers.filtro = "todas";
+      S.pers.q = "";
+      const inp = $("#persBusqInput");
+      if (inp) inp.value = "";
+      if (typeof _aplicarFiltroPersonasEnSitio === "function") _aplicarFiltroPersonasEnSitio();
+      return;
+    }
+    case "pers-abierta-no-persona": {
+      const pid = id || (S.pers.abierta && S.pers.abierta.id);
+      if (!pid) return;
+      return _rechazarNoPersonasDesdeVisor([pid], null);
+    }
     case "persona-fotos": {
+      if (!S.pers.abierta && (S.pers.modoSel || S.persSel.size > 0)) {
+        if (S.persSel.has(id)) S.persSel.delete(id); else S.persSel.add(id);
+        pintaSelPers();
+        return;
+      }
       let nom = (btn.dataset.n || "").trim();
       if (!nom) {
         const p = (await safe("personas_lista") || []).find(x => x.id === id);
         nom = p ? p.nombre : `Persona ${id}`;
       }
       const midEl = $("#mid");
-      if (midEl && !S.pers.abierta) S.pers.scrollIndice = midEl.scrollTop;
+      if (midEl && !S.pers.abierta) {
+        S.pers.scrollIndice = midEl.scrollTop;
+        S.pers.ultimaId = id;
+        const cardEl = btn && btn.closest ? btn.closest(".card-t") : null;
+        S.pers.ultimaOffsetY = (cardEl && typeof cardEl.getBoundingClientRect === "function" && typeof midEl.getBoundingClientRect === "function")
+          ? Math.round(cardEl.getBoundingClientRect().top - midEl.getBoundingClientRect().top)
+          : null;
+      }
       S.pers.abierta = {id, nombre: nom};
       S.pers.items = [];
       S.pers.total = 0;
+      sincronizarEstiloVista("personas");
       S.sel.clear();
       S.persSel.clear();
+      S.pers.modoSel = false;
       pintaSel();
       pintaSelPers();
       if (midEl) midEl.scrollTop = 0;
@@ -5080,10 +6861,19 @@ async function manejarAccion(btn) {
       renderRight();
       return;
     }
+    case "pers-modo-sel": {
+      S.pers.modoSel = !S.pers.modoSel;
+      if (!S.pers.modoSel) S.persSel.clear();
+      const b = document.querySelector('#v-personas [data-accion="pers-modo-sel"]');
+      if (b) b.classList.toggle("on", S.pers.modoSel);
+      pintaSelPers();
+      return;
+    }
     case "pers-volver": {
       S.pers.abierta = null;
       S.pers.items = [];
       S.pers.total = 0;
+      sincronizarEstiloVista("personas");
       S.sel.clear();
       pintaSel();
       const contInd = $("#persIndiceVista");
@@ -5096,12 +6886,13 @@ async function manejarAccion(btn) {
           contAb.hidden = true;
         }
         contInd.hidden = false;
-        const midEl = $("#mid");
-        const y = Number(S.pers.scrollIndice || 0);
-        if (midEl) midEl.scrollTop = y;
-        const btnTop = $("#btnSubirArriba");
-        if (btnTop) btnTop.hidden = y < 360;
-        if (window.VisionAIVirtual) window.VisionAIVirtual.actualizarVista(contInd, true);
+        _restaurarIndiceScroll(
+          contInd,
+          S.pers.scrollIndice,
+          S.pers.ultimaId != null ? `.card-t[data-id="${S.pers.ultimaId}"]` : null,
+          S.pers.ultimaOffsetY,
+          S.pers.ultimaId != null ? (p => Number(p && p.id) === Number(S.pers.ultimaId)) : null
+        );
         pintaSelPers();
         observarThumbs(contInd);
         observarScrollInfinito(contInd);
@@ -5130,20 +6921,25 @@ async function manejarAccion(btn) {
     }
     case "pers-mas": return cargarMasPersona();
     case "persona-renombrar": {
-      const nombre = await dlgPrompt({titulo: "Renombrar persona", valor: btn.dataset.n || "", ok: "Renombrar"});
-      if (!nombre) return;
+      const valorActual = (S.pers.abierta && Number(S.pers.abierta.id) === Number(id))
+        ? (S.pers.abierta.nombre || btn.dataset.n || "")
+        : (btn.dataset.n || "");
+      const nombre = await dlgPrompt({titulo: "Renombrar persona", valor: valorActual, ok: "Renombrar"});
+      if (!nombre || nombre === valorActual) return;
       const r = await safe("persona_renombrar", id, nombre);
       if (r) {
-        if (S.pers.abierta && S.pers.abierta.id === id) {
+        if (S.pers.abierta && Number(S.pers.abierta.id) === Number(id)) {
           S.pers.abierta.nombre = nombre;
           const h1 = $("#persAbiertaVista h1");
           if (h1) h1.textContent = nombre;
+          $$("#persAbiertaVista [data-n]").forEach(el => { el.dataset.n = nombre; });
         }
         const card = document.querySelector(`#persIndiceVista .card-t[data-id="${id}"]`);
         if (card) {
           const b = card.querySelector(".card-t-info b");
           if (b) b.textContent = nombre;
-          card.querySelectorAll('[data-n]').forEach(x => { x.dataset.n = nombre; });
+          card.dataset.n = nombre;
+          card.querySelectorAll("[data-n]").forEach(x => { x.dataset.n = nombre; });
         }
         if (window.VisionAIVirtual && $("#persIndiceVista")) {
           window.VisionAIVirtual.filtrarChunks($("#persIndiceVista"), () => true, p => (Number(p.id) === Number(id) ? Object.assign({}, p, {nombre, anonyma: false}) : p));
@@ -5153,35 +6949,79 @@ async function manejarAccion(btn) {
       return;
     }
     case "persona-borrar": {
+      const nomBor = (S.pers.abierta && Number(S.pers.abierta.id) === Number(id))
+        ? (S.pers.abierta.nombre || btn.dataset.n || "")
+        : (btn.dataset.n || "");
       const ok = await dlgConfirm({titulo: "Eliminar persona", peligro: true, ok: "Eliminar",
-        texto: `«${esc(btn.dataset.n || "")}» se eliminará; sus rostros quedarán <b>sin asignar</b> (no se borran fotos).`});
+        texto: `«${esc(nomBor)}» se eliminará; sus rostros quedarán <b>sin asignar</b> (podrán volver a agruparse al ejecutar «Agrupar pendientes»). No se borran fotos.`});
       if (!ok) return;
       const r = await safe("persona_borrar", id);
       if (r) {
-        if (S.pers.abierta && S.pers.abierta.id === id) {
+        const estabaAbierta = !!(S.pers.abierta && Number(S.pers.abierta.id) === Number(id));
+        if (estabaAbierta) {
           S.pers.abierta = null;
-          toast("Persona eliminada."); await refrescar(); return renderVista("personas", false);
+          S.pers.items = [];
+          S.pers.total = 0;
+          S.pers.ultimaId = null;
+          sincronizarEstiloVista("personas");
+          S.sel.clear();
+          pintaSel();
+          const contInd = $("#persIndiceVista");
+          const contAb = $("#persAbiertaVista");
+          if (contInd && contInd.children && contInd.children.length > 0) {
+            if (contAb) {
+              if (window.VisionAIVirtual) window.VisionAIVirtual.limpiarContenedor(contAb);
+              soltarThumbs(contAb);
+              contAb.innerHTML = "";
+              contAb.hidden = true;
+            }
+            contInd.hidden = false;
+            await actualizarTarjetasPersonasEnSitio([id], [], false);
+            _restaurarIndiceScroll(contInd, S.pers.scrollIndice);
+            observarThumbs(contInd);
+            observarScrollInfinito(contInd);
+            renderRight();
+            toast("Persona eliminada.");
+            await refrescar();
+            return;
+          }
+          toast("Persona eliminada.");
+          await refrescar();
+          return renderVista("personas", false);
         }
-        const card = document.querySelector(`#v-personas .card-t[data-id="${id}"]`);
-        if (card) card.remove();
-        S.persSel.delete(id); pintaSelPers();
-        toast("Persona eliminada."); await refrescar();
+        await actualizarTarjetasPersonasEnSitio([id], [], false);
+        toast("Persona eliminada.");
+        await refrescar();
       }
       return;
     }
     /* FAC-8: fusionar personas fragmentadas — los rostros de esta tarjeta
-       pasan a la persona destino; deshacible con «Deshacer». */
+       pasan a la persona destino (buscador directo con opción de crear nueva);
+       deshacible con «Deshacer». */
     case "persona-fusionar": {
-      const todas = (await safe("personas_lista") || []).filter(x => x.id !== id);
-      if (!todas.length) { toast("No hay otra persona con la que fusionar.", "alert"); return; }
+      const nomOrig = (S.pers.abierta && Number(S.pers.abierta.id) === Number(id))
+        ? (S.pers.abierta.nombre || btn.dataset.n || "")
+        : (btn.dataset.n || "");
+      const todas = (await safe("personas_lista") || []).filter(x => Number(x.id) !== Number(id));
       const opciones = todas.map(x => ({label: x.nombre, sub: `${x.n} rostro${x.n === 1 ? "" : "s"}`, pid: x.id}));
-      const op = await dlgLista({titulo: "Fusionar personas", buscar: true,
-        texto: `Los rostros de <b>${esc(btn.dataset.n || "")}</b> pasarán a la persona destino; «${esc(btn.dataset.n || "")}» desaparece. Deshacible con «Deshacer».`,
-        opciones});
+      const op = await dlgLista({
+        titulo: "Fusionar con otra persona",
+        buscar: true,
+        permitirCrear: true,
+        etiquetaCrear: q => `Crear persona «${q}» y fusionar`,
+        texto: `Elige con quién fusionar <b>${esc(nomOrig)}</b>: sus rostros pasarán a esa identidad y «${esc(nomOrig)}» desaparecerá. Deshacible con «Deshacer».`,
+        opciones,
+      });
       if (!op) return;
+      if (op.creado) {
+        const rc = await safe("persona_crear", op.nombre);
+        if (!rc) return;
+        op.pid = rc.id;
+        op.label = op.nombre;
+      }
       const r = await safe("persona_fusionar", id, op.pid);
       if (r) {
-        if (S.pers.abierta && S.pers.abierta.id === id) {
+        if (S.pers.abierta && Number(S.pers.abierta.id) === Number(id)) {
           S.pers.abierta = {id: op.pid, nombre: op.label};
           await actualizarTarjetasPersonasEnSitio([id], [op.pid], true);
           toast(r.mensaje);
@@ -5195,25 +7035,43 @@ async function manejarAccion(btn) {
       }
       return;
     }
-    /* selección múltiple: fusionar las tarjetas marcadas en una sola identidad
-       (el usuario elige cuál se conserva); una transacción y un solo «Deshacer».
-       No toca ningún archivo original. */
+    /* selección simple o múltiple: permite seleccionar 1 o varias personas y
+       fusionarlas con CUALQUIER persona del catálogo desde el buscador (sin
+       tener que preseleccionar la tarjeta destino); también permite crear una
+       nueva al vuelo. Una transacción y un solo «Deshacer». */
     case "pers-fusionar-lote": {
       const ids = Array.from(S.persSel);
-      if (ids.length < 2) { toast("Selecciona al menos dos personas para fusionar.", "alert"); return; }
-      const personas = (await safe("personas_lista") || []).filter(p => ids.includes(p.id));
+      if (!ids.length) { toast("Selecciona al menos una persona para fusionar.", "alert"); return; }
+      const todas = await safe("personas_lista") || [];
+      const candidatas = ids.length === 1
+        ? todas.filter(p => Number(p.id) !== Number(ids[0]))
+        : todas;
+      const nomUnica = ids.length === 1
+        ? ((todas.find(p => Number(p.id) === Number(ids[0])) || {}).nombre || `Persona ${ids[0]}`)
+        : "";
       const op = await dlgLista({
-        titulo: "Fusionar en una sola persona", buscar: true,
-        texto: `<b>${ids.length} personas</b> seleccionadas. Elige cuál <b>conservará la identidad</b>: ` +
-          `sus rostros se juntan con los de las demás en esa tarjeta y las otras desaparecen. ` +
-          `Un solo «Deshacer» revierte todo. No se toca ningún archivo.`,
-        opciones: personas.map(p => ({label: p.nombre, sub: `${p.n} rostro${p.n === 1 ? "" : "s"}`, pid: p.id})),
+        titulo: ids.length === 1 ? `Fusionar «${nomUnica}» con…` : "Fusionar en una sola persona",
+        buscar: true,
+        permitirCrear: true,
+        etiquetaCrear: q => `Crear persona «${q}» y fusionar`,
+        texto: ids.length === 1
+          ? `Elige la persona destino para <b>${esc(nomUnica)}</b> (no hace falta seleccionarla antes). Un solo «Deshacer» revierte todo.`
+          : `<b>${ids.length} personas</b> seleccionadas. Elige la persona que <b>conservará la identidad</b> (puede ser una de ellas o cualquier otra del catálogo). Un solo «Deshacer» revierte todo.`,
+        opciones: candidatas.map(p => ({label: p.nombre, sub: `${p.n} rostro${p.n === 1 ? "" : "s"}`, pid: p.id})),
       });
       if (!op) return;
-      const r = await safe("personas_fusionar", ids, op.pid);
+      if (op.creado) {
+        const rc = await safe("persona_crear", op.nombre);
+        if (!rc) return;
+        op.pid = rc.id;
+        op.label = op.nombre;
+      }
+      const idsFusion = Array.from(new Set([...ids, op.pid]));
+      const r = await safe("personas_fusionar", idsFusion, op.pid);
       if (r) {
-        const origenes = ids.filter(x => x !== op.pid);
+        const origenes = idsFusion.filter(x => Number(x) !== Number(op.pid));
         S.persSel.clear();
+        S.pers.modoSel = false;
         await actualizarTarjetasPersonasEnSitio(origenes, [op.pid], true);
         toast(r.mensaje);
         await refrescar();
@@ -5232,7 +7090,7 @@ async function manejarAccion(btn) {
         titulo: "Marcar «no son personas»", peligro: true, ok: "Marcar",
         texto: `Los <b>${rostros} rostro${rostros === 1 ? "" : "s"}</b> de las <b>${ids.length}</b> ` +
           `personas seleccionadas quedarán marcados como que <b>no son personas</b> (no volverán a ` +
-          `proponerse al re-indexar). Las tarjetas siguen existiendo y <b>no se borra ningún archivo</b>. ` +
+          `proponerse al re-indexar). Las personas vacías se eliminarán de la lista y <b>no se borra ningún archivo</b>. ` +
           `Un solo «Deshacer» lo revierte.`,
       });
       if (!ok) return;
@@ -5251,7 +7109,14 @@ async function manejarAccion(btn) {
       pintaSelPers();
       return;
     }
-    case "pers-sel-limpiar": { S.persSel.clear(); pintaSelPers(); return; }
+    case "pers-sel-limpiar": {
+      S.persSel.clear();
+      S.pers.modoSel = false;
+      const b = document.querySelector('#v-personas [data-accion="pers-modo-sel"]');
+      if (b) b.classList.remove("on");
+      pintaSelPers();
+      return;
+    }
     case "personas-detectar": {
       const r = await safe("detectar_rostros", true);
       if (r) { arrancarPoll(); toast("Detectando y agrupando rostros en fotos y vídeos…"); }
@@ -5280,11 +7145,21 @@ async function manejarAccion(btn) {
       const vp = document.querySelector("#visor .vp");
       if (!vp) return;
       const ms = Number(btn.dataset.t) || 0;
-      if (vp._nativoSeek) { vp._nativoSeek(ms); return; }
+      const pid = btn.dataset.pid != null && btn.dataset.pid !== "" ? Number(btn.dataset.pid) : null;
+      const lid = btn.dataset.lid != null && btn.dataset.lid !== "" ? Number(btn.dataset.lid) : null;
+      if (!S.visorMostrarCaras) {
+        S.visorMostrarCaras = true;
+        const bTog = document.querySelector('#visor [data-accion="visor-caras-toggle"]');
+        if (bTog) bTog.innerHTML = `${ic("eye")} Ocultar recuadros`;
+      }
+      $$("#visor .vfr-ts.activa").forEach(b => b.classList.remove("activa"));
+      btn.classList.add("activa");
+      if (vp._enfocarCara) vp._enfocarCara(ms, pid, lid);
+      if (vp._nativoSeek) { vp._nativoSeek(ms, false); return; }
       const video = vp.querySelector("video");
       if (video) {
+        try { video.pause(); } catch (_) {}
         try { video.currentTime = ms / 1000; } catch (_) {}
-        if (video.paused) { const p = video.play(); if (p && p.catch) p.catch(() => {}); }
       }
       return;
     }
@@ -5292,6 +7167,12 @@ async function manejarAccion(btn) {
        directamente dentro de la pestaña Personas (sin moverse a Galería). */
     case "visor-persona": {
       const pid = Number(btn.dataset.id);
+      if (btn.classList.contains("visor-face-box") && S.visorCarasSel.size > 0 && pid) {
+        if (S.visorCarasSel.has(pid)) S.visorCarasSel.delete(pid);
+        else S.visorCarasSel.add(pid);
+        _pintaSelCarasVisor();
+        return;
+      }
       const nom = (btn.dataset.v || "").trim() || `Persona ${pid}`;
       cerrarVisor();
       S.pers.abierta = {id: pid, nombre: nom};
@@ -5954,7 +7835,7 @@ function instalarArrastreSeleccion() {
     if (S.vista === "galeria" || S.vista === "papelera") return "fotos";
     if (S.vista === "carpetas") return S.carp.abierta ? "fotos" : "carpetas";
     if (S.vista === "personas") return S.pers.abierta ? "fotos" : "personas";
-    if (S.vista === "albumes") return "albumes";
+    if (S.vista === "albumes") return S.alb.abierto ? "fotos" : "albumes";
     return null;
   };
 
@@ -5962,7 +7843,15 @@ function instalarArrastreSeleccion() {
     if (modo === "carpetas") return _carpetasFiltradasOrdenadas().map(c => c.ruta);
     if (modo === "personas") return $$("#v-personas .card-t[data-id]").map(el => Number(el.dataset.id));
     if (modo === "albumes") return (S.alb.lista || []).map(a => Number(a.id));
+    const gridFoto = S.vista === "carpetas" && S.carp.abierta ? $("#grid-carpeta")
+      : (S.vista === "albumes" && S.alb.abierto ? $("#grid-album")
+        : (S.vista === "personas" && S.pers.abierta ? $("#grid-persona")
+          : (S.vista === "papelera" ? $("#grid-papelera") : $("#grid"))));
+    if (gridFoto && window.VisionAIScroll && window.VisionAIScroll.esScrollGrid(gridFoto)) {
+      return window.VisionAIScroll.ordenVisual(gridFoto) || [];
+    }
     if (S.vista === "carpetas" && S.carp.abierta) return (S.carp.items || []).map(x => Number(x.id));
+    if (S.vista === "albumes" && S.alb.abierto) return (S.alb.items || []).map(x => Number(x.id));
     if (S.vista === "personas" && S.pers.abierta) return (S.pers.items || []).map(x => Number(x.id));
     if (S.vista === "papelera") return (S.pap.items || []).map(x => Number(x.id));
     return (S.items || []).map(x => Number(x.id));
@@ -5975,7 +7864,7 @@ function instalarArrastreSeleccion() {
       return card ? (card.dataset.r || null) : null;
     }
     if (modo === "personas") {
-      const card = el.closest('#v-personas .card-t[data-accion="pers-sel"][data-id]');
+      const card = el.closest("#v-personas .card-t[data-id]");
       return card ? Number(card.dataset.id) : null;
     }
     if (modo === "albumes") {
@@ -6134,6 +8023,12 @@ function wireEventos() {
           // Al frenar el scroll, asegurar reciclado limpio de bloques fuera de pantalla
           const secAct = $("#v-" + S.vista);
           if (secAct && window.VisionAIVirtual) window.VisionAIVirtual.actualizarVista(secAct, true);
+          _asegurarSentinelNoPasado();
+          const cargandoFin = !!(paginaGaleria || paginaCarpeta || paginaAlbum || paginaPapelera || (typeof paginaPersona !== "undefined" && paginaPersona));
+          if (!cargandoFin && _huecoScrollSentinel() >= 0) {
+            catchupScrollRacha = 0;
+            dispararSentinelActual();
+          }
         }, 140);
       }
       if (scrollTickRaf) return;
@@ -6142,7 +8037,8 @@ function wireEventos() {
         if (btnTop) btnTop.hidden = midScroll.scrollTop < 360;
         const secAct = $("#v-" + S.vista);
         if (secAct && window.VisionAIVirtual) window.VisionAIVirtual.programarBarrido(secAct);
-        const cargandoYa = !!(paginaGaleria || paginaCarpeta || paginaPapelera || (typeof paginaPersona !== "undefined" && paginaPersona));
+        _asegurarSentinelNoPasado();
+        const cargandoYa = !!(paginaGaleria || paginaCarpeta || paginaAlbum || paginaPapelera || (typeof paginaPersona !== "undefined" && paginaPersona));
         if (!cargandoYa && _huecoScrollSentinel() >= 0) {
           catchupScrollRacha = 0;
           dispararSentinelActual();
@@ -6160,6 +8056,7 @@ function wireEventos() {
       resizeGaleriaT = null;
       if (S.vista === "galeria") refluirGaleria();
       if (S.vista === "carpetas") refluirCarpetas();
+      if (S.vista === "albumes") refluirAlbum();
       if (S.vista === "personas") refluirPersona();
       if (S.vista === "papelera") refluirPapelera();
       if (window.VisionAIVirtual && typeof window.VisionAIVirtual.reagruparVgrids === "function") {
@@ -6285,7 +8182,11 @@ function wireEventos() {
     if (escribiendo && !esEscape && !esCtrlK) return;
     if (esEscape) {
       if ($("#scrim").classList.contains("on")) { const c = $("#dlgCancel"); if (c) c.click(); else cerrarDialogo(); return; }
-      if ($("#visor").classList.contains("on")) { cerrarVisor(); return; }
+      if ($("#visor").classList.contains("on")) {
+        if (S.visorDibujandoRostro) { _actualizarModoDibujoRostro(false); return; }
+        cerrarVisor();
+        return;
+      }
       /* menú «Más» de la barra de selección: Escape lo cierra y devuelve el
          foco al disparador (después de diálogos y visor, que mandan) */
       if (menuSelAbierto()) { cierraMenuSel(true); return; }
@@ -6350,7 +8251,7 @@ function wireEventos() {
       if (ev.key === "ArrowRight") { ev.preventDefault(); visorPasar(1); }
       if (ev.key === "ArrowLeft") { ev.preventDefault(); visorPasar(-1); }
     }
-    if ((S.vista === "galeria" || (S.vista === "carpetas" && S.carp.abierta) || (S.vista === "personas" && S.pers.abierta)) && ev.key === "Delete" && S.sel.size) {
+    if ((S.vista === "galeria" || (S.vista === "carpetas" && S.carp.abierta) || (S.vista === "albumes" && S.alb.abierto) || (S.vista === "personas" && S.pers.abierta)) && ev.key === "Delete" && S.sel.size) {
       accionPapelera(idsSel());
     }
   });
@@ -6462,16 +8363,14 @@ async function boot() {
   }
   aplicarTema(est.ajustes.tema);
   aplicarModo(est.ajustes.modo);
-  aplicarTamThumb(est.ajustes.tam_thumb);
+  _cargarEstilosPorVista(est.ajustes.tam_thumb);
+  sincronizarEstiloVista("galeria");
   try {
     if (document.body && document.body.classList) {
       const col = window.localStorage ? localStorage.getItem("visionai_nav_colapsada") : null;
       document.body.classList.toggle("nav-colapsada", col !== "0");
       const rcol = window.localStorage ? localStorage.getItem("visionai_right_colapsada") : null;
       document.body.classList.toggle("right-colapsada", rcol !== "0");
-      const gp = window.localStorage ? localStorage.getItem("visionai.gridPerfecto") : null;
-      S.gridPerfecto = gp === "1";
-      document.body.classList.toggle("grid-perfecto", S.gridPerfecto);
     }
   } catch (_) {}
   sincronizarBtnRight();

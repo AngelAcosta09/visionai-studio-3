@@ -461,8 +461,18 @@ class ApiOrganizacionMixin:
             payload = corr.get("payload") or {}
             cambios = payload.get("cambios", [])
             if kind in ("face_assign", "face_reject"):
+                for pe in (payload.get("personas_eliminadas") or []):
+                    if isinstance(pe, dict) and pe.get("id") is not None:
+                        cat.con.execute(
+                            "INSERT OR IGNORE INTO persons(id, name, created_at) VALUES(?,?,?)",
+                            (int(pe["id"]), pe.get("nombre"), time.time()),
+                        )
                 for c in cambios:
-                    cat.set_link_person(c["link_id"], c["prev_person_id"], c["prev_state"])
+                    if c.get("manual_creado"):
+                        cat.con.execute("DELETE FROM face_links WHERE id = ?", (c["link_id"],))
+                    else:
+                        cat.set_link_person(c["link_id"], c["prev_person_id"], c["prev_state"])
+                cat.con.commit()
                 msg = "Corrección facial deshecha."
             elif kind == "tag_batch":
                 for c in cambios:

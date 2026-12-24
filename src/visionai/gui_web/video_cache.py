@@ -155,6 +155,29 @@ def _es_10bit(pix) -> bool:
     return any(t in p for t in ("10le", "10be", "12le", "12be", "p010", "p012"))
 
 
+def _es_pix_incompatible(pix) -> bool:
+    """¿Pix_fmt incompatible con los decodificadores nativos de WebView2?
+
+    Además de 10/12 bits, formatos 4:2:2, 4:4:4 o RGB planar suelen fallar
+    o dejar pantalla negra en Chromium/WebView2 en Windows.
+    """
+    p = (pix or "").lower()
+    return _es_10bit(p) or any(t in p for t in ("422p", "444p", "gbrp"))
+
+
+def _es_hevc_rango_completo(info) -> bool:
+    """Grabaciones de pantalla iOS/Android en HEVC con pix_fmt full-range (yuvj*).
+
+    En WebView2 sobre Windows, el decodificador MediaFoundation HEVC suele
+    reproducir el audio AAC sin error 3/4 pero sin entregar fotogramas de vídeo
+    (pantalla negra). Pasarlo directo a HLS por GPU evita el fallo silencioso.
+    """
+    if not info or info.get("video") != "hevc":
+        return False
+    p = (info.get("pix") or "").lower()
+    return p.startswith("yuvj") or (info.get("color_range") or "").lower() == "pc"
+
+
 #: Encoders H.264 de hardware candidatos, en orden de preferencia (Fase 4.2).
 #: El sondeo de `ffmpeg -encoders` ocurre UNA vez por instancia; el primero
 #: que figure en el listado gana. Si un encoder sondeado resulta
@@ -298,6 +321,7 @@ class CacheVideos:
                 info = {"video": v.get("codec_name"), "audio": a.get("codec_name"),
                         "w": v.get("width"), "h": v.get("height"),
                         "pix": v.get("pix_fmt"),
+                        "color_range": v.get("color_range"),
                         "duracion_ms": int(float(dur) * 1000) if dur else None}
         except Exception:
             _log.exception("ffprobe falló para %s", ruta)
@@ -308,16 +332,16 @@ class CacheVideos:
     def es_nativo_web(self, info) -> bool:
         """¿El navegador lo decodifica tal cual? (códec real, no extensión).
 
-        Fase 4.2: los pix_fmt de 10+ bits quedan excluidos — WebView2 no
-        los decodifica aunque el códec figure entre los nativos —; la
-        decisión se toma desde la sonda, sin esperar al fallo lento del
+        Fase 4.2: los pix_fmt de 10+ bits y 4:2:2/4:4:4 quedan excluidos —
+        WebView2 no los decodifica aunque el códec figure entre los nativos —;
+        la decisión se toma desde la sonda, sin esperar al fallo lento del
         navegador.
         """
         if not info:
             return False
         return info.get("video") in VIDEO_NATIVO \
             and info.get("audio") in AUDIO_NATIVO \
-            and not _es_10bit(info.get("pix"))
+            and not _es_pix_incompatible(info.get("pix"))
 
     def intentable_nativo(self, info, ext) -> bool:
         """¿Merece la pena INTENTAR el original en el <video> del navegador?
@@ -333,9 +357,9 @@ class CacheVideos:
             return False
         if info is None:
             return True
-        if _es_10bit(info.get("pix")):
-            # 10+ bits (Fase 4.2): ni siquiera merece el intento en el
-            # navegador; se transcodifica directamente.
+        if _es_pix_incompatible(info.get("pix")) or _es_hevc_rango_completo(info):
+            # 10+ bits, 4:2:2/4:4:4 o HEVC full-range (grabaciones de pantalla
+            # iOS): evitar el intento nativo que deja pantalla negra en WebView2.
             return False
         return info.get("video") in INTENTABLES_NATIVO \
             and info.get("audio") in AUDIO_NATIVO
@@ -394,18 +418,26 @@ class CacheVideos:
         """
         if not info or info.get("video") not in VIDEO_NATIVO:
             return False
-        return not _es_10bit(info.get("pix"))
+        return not _es_pix_incompatible(info.get("pix"))
 
     def _cmd_codificacion(self, ruta, part, enc, enc_args, info):
         """Comando de transcodificación a MP4 (H.264 + AAC), tope 1080p.
 
-        Fase 4.2: `-vf scale=-2:1080` solo si la fuente pasa de 1080p (el
-        ancho se ajusta a par para la croma submuestreada; nunca se escala
-        hacia arriba). Un 4K transcodificado a 1080p ahorra minutos de CPU
-        y gigas de caché.
+        Respeta la orientación: horizontal >1080p -> `scale=-2:1080`; vertical
+        (p. ej. 1180x2556 de móvil) -> `scale=1080:-2` (o `scale=-2:1920` si el
+        ancho ya cabe en 1080) para no reducir innecesariamente el ancho a 498px.
         """
+        ancho = (info or {}).get("w") or 0
         alto = (info or {}).get("h") or 0
-        vf = ["-vf", "scale=-2:1080"] if alto > 1080 else []
+        if ancho and alto and alto > ancho:
+            if ancho > 1080:
+                vf = ["-vf", "scale=1080:-2"]
+            elif alto > 1920:
+                vf = ["-vf", "scale=-2:1920"]
+            else:
+                vf = []
+        else:
+            vf = ["-vf", "scale=-2:1080"] if alto > 1080 else []
         return [self.ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error",
                 "-progress", "pipe:1", "-y", "-i", str(ruta),
                 "-map", "0:v:0", "-map", "0:a:0?",

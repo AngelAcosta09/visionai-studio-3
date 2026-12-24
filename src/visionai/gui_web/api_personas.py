@@ -27,37 +27,63 @@ def _face_gallery(cat, engine=None):
     return FaceGallery(cat, engine=engine)
 
 
+def _podar_personas_vacias(cat, candidatas) -> list[dict]:
+    """Elimina de `persons` cualquier persona candidata que se haya quedado con 0 archivos
+    activos (no rechazados y fuera de papelera). Devuelve `[{'id', 'nombre'}]` para poder
+    restaurarlas íntegras con «Deshacer»."""
+    pids = sorted({int(p) for p in (candidatas or []) if p is not None})
+    if not pids:
+        return []
+    eliminadas: list[dict] = []
+    for pid in pids:
+        row_p = cat.con.execute("SELECT id, name FROM persons WHERE id=?", (pid,)).fetchone()
+        if row_p is None:
+            continue
+        tiene_activo = cat.con.execute(
+            "SELECT 1 FROM face_links fl JOIN files f ON f.id = fl.file_id "
+            "WHERE fl.person_id = ? AND fl.state != 'rejected' AND f.in_trash = 0 LIMIT 1",
+            (pid,),
+        ).fetchone()
+        if tiene_activo is None:
+            # Limpiar cualquier enlace residual (p. ej. rechazado/en papelera) antes de borrar
+            cat.con.execute("UPDATE face_links SET person_id = NULL WHERE person_id = ?", (pid,))
+            cat.con.execute("DELETE FROM persons WHERE id = ?", (pid,))
+            eliminadas.append({"id": pid, "nombre": row_p["name"]})
+    if eliminadas:
+        cat.con.commit()
+    return eliminadas
+
+
+def _adjuntar_eliminadas_a_ultima_correccion(cat, kind: str, eliminadas: list[dict]) -> None:
+    """Guarda `personas_eliminadas` en el payload de la última corrección `kind`
+    para que un solo «Deshacer» restaure tanto los vínculos como las personas podadas."""
+    if not eliminadas:
+        return
+    row = cat.con.execute(
+        "SELECT id, payload FROM corrections WHERE kind = ? ORDER BY id DESC LIMIT 1",
+        (kind,),
+    ).fetchone()
+    if row is None:
+        return
+    payload = json.loads(row["payload"]) if row["payload"] else {}
+    prev = payload.get("personas_eliminadas") or []
+    vistos = {int(x["id"]) for x in prev if isinstance(x, dict) and x.get("id") is not None}
+    for e in eliminadas:
+        if int(e["id"]) not in vistos:
+            prev.append(e)
+            vistos.add(int(e["id"]))
+    payload["personas_eliminadas"] = prev
+    cat.con.execute(
+        "UPDATE corrections SET payload = ? WHERE id = ?",
+        (json.dumps(payload), int(row["id"])),
+    )
+    cat.con.commit()
+
+
 class ApiPersonasMixin:
     """Gestión de identidades, fusiones, rechazos y asociación de rostros."""
 
-    def personas_lista(self, _cat=None) -> list:
-        def _query(cat):
-            return cat.con.execute(
-                "SELECT p.id, p.name, p.cover_file_id, p.cover_bbox, "
-                "(SELECT 1 FROM files fc WHERE fc.id = p.cover_file_id AND fc.in_trash=0) AS cover_activa, "
-                "COUNT(fl.id) n, "
-                "COUNT(DISTINCT CASE WHEN f.id IS NOT NULL AND f.in_trash=0 THEN fl.file_id END) AS archivos, "
-                "COUNT(DISTINCT CASE WHEN f.id IS NOT NULL AND f.in_trash=0 AND f.is_video=0 THEN fl.file_id END) AS fotos, "
-                "COUNT(DISTINCT CASE WHEN f.id IS NOT NULL AND f.in_trash=0 AND f.is_video=1 THEN fl.file_id END) AS videos, "
-                "(SELECT fl2.file_id FROM face_links fl2 "
-                " JOIN files f2 ON f2.id = fl2.file_id "
-                " WHERE fl2.person_id=p.id AND fl2.state!='rejected' AND f2.in_trash=0 "
-                " ORDER BY f2.is_video ASC, fl2.id ASC LIMIT 1) AS portada, "
-                "(SELECT fl2.bbox FROM face_links fl2 "
-                " JOIN files f2 ON f2.id = fl2.file_id "
-                " WHERE fl2.person_id=p.id AND fl2.state!='rejected' AND f2.in_trash=0 "
-                " ORDER BY f2.is_video ASC, fl2.id ASC LIMIT 1) AS portada_bbox "
-                "FROM persons p "
-                "LEFT JOIN face_links fl ON fl.person_id=p.id AND fl.state!='rejected' "
-                "LEFT JOIN files f ON f.id=fl.file_id "
-                "GROUP BY p.id "
-                "HAVING p.name IS NOT NULL OR COUNT(fl.id) > 0 "
-                "ORDER BY archivos DESC, p.id ASC").fetchall()
-        if _cat is not None:
-            filas = _query(_cat)
-        else:
-            with self._cat() as cat:
-                filas = _query(cat)
+    def _formatear_filas_personas(self, filas) -> list:
         out = []
         for r in filas:
             usa_custom = bool(r["cover_file_id"] and r["cover_activa"])
@@ -75,6 +101,96 @@ class ApiPersonasMixin:
                 "portada_bbox": _parse_bbox(bbox_raw),
             })
         return out
+
+    def personas_lista(self, _cat=None) -> list:
+        """Lista todas las identidades en una sola pasada SQLite (CTE + ROW_NUMBER),
+        evitando subconsultas correlacionadas 2*N por persona."""
+        def _query(cat):
+            return cat.con.execute(
+                "WITH enlaces_activos AS ("
+                "  SELECT fl.id, fl.person_id, fl.file_id, fl.bbox, "
+                "         CASE WHEN f.id IS NOT NULL AND f.in_trash=0 THEN 1 ELSE 0 END AS activo, "
+                "         COALESCE(f.is_video, 0) AS is_video "
+                "  FROM face_links fl "
+                "  LEFT JOIN files f ON f.id = fl.file_id "
+                "  WHERE fl.person_id IS NOT NULL AND fl.state != 'rejected'"
+                "), agg AS ("
+                "  SELECT person_id, "
+                "         COUNT(id) AS n, "
+                "         COUNT(DISTINCT CASE WHEN activo=1 THEN file_id END) AS archivos, "
+                "         COUNT(DISTINCT CASE WHEN activo=1 AND is_video=0 THEN file_id END) AS fotos, "
+                "         COUNT(DISTINCT CASE WHEN activo=1 AND is_video=1 THEN file_id END) AS videos "
+                "  FROM enlaces_activos GROUP BY person_id"
+                "), portadas AS ("
+                "  SELECT person_id, file_id AS portada, bbox AS portada_bbox, "
+                "         ROW_NUMBER() OVER (PARTITION BY person_id ORDER BY is_video ASC, id ASC) AS rn "
+                "  FROM enlaces_activos WHERE activo=1"
+                ") "
+                "SELECT p.id, p.name, p.cover_file_id, p.cover_bbox, "
+                "       CASE WHEN fc.id IS NOT NULL AND fc.in_trash=0 THEN 1 ELSE 0 END AS cover_activa, "
+                "       COALESCE(a.n, 0) AS n, "
+                "       COALESCE(a.archivos, 0) AS archivos, "
+                "       COALESCE(a.fotos, 0) AS fotos, "
+                "       COALESCE(a.videos, 0) AS videos, "
+                "       pt.portada, pt.portada_bbox "
+                "FROM persons p "
+                "LEFT JOIN files fc ON fc.id = p.cover_file_id "
+                "LEFT JOIN agg a ON a.person_id = p.id "
+                "LEFT JOIN portadas pt ON pt.person_id = p.id AND pt.rn = 1 "
+                "WHERE p.name IS NOT NULL OR COALESCE(a.n, 0) > 0 "
+                "ORDER BY archivos DESC, p.id ASC"
+            ).fetchall()
+        if _cat is not None:
+            filas = _query(_cat)
+        else:
+            with self._cat() as cat:
+                filas = _query(cat)
+        return self._formatear_filas_personas(filas)
+
+    def personas_resumen(self, ids) -> list:
+        """Consulta quirúrgica de 1..N personas por ID (<0.5 ms) para actualizar
+        tarjetas en sitio sin re-serializar todo el catálogo de personas."""
+        pids = sorted({int(i) for i in (ids or []) if i is not None})
+        if not pids:
+            return []
+        ph = ",".join("?" * len(pids))
+        with self._cat() as cat:
+            filas = cat.con.execute(
+                f"WITH enlaces_activos AS ("
+                f"  SELECT fl.id, fl.person_id, fl.file_id, fl.bbox, "
+                f"         CASE WHEN f.id IS NOT NULL AND f.in_trash=0 THEN 1 ELSE 0 END AS activo, "
+                f"         COALESCE(f.is_video, 0) AS is_video "
+                f"  FROM face_links fl "
+                f"  LEFT JOIN files f ON f.id = fl.file_id "
+                f"  WHERE fl.person_id IN ({ph}) AND fl.state != 'rejected'"
+                f"), agg AS ("
+                f"  SELECT person_id, "
+                f"         COUNT(id) AS n, "
+                f"         COUNT(DISTINCT CASE WHEN activo=1 THEN file_id END) AS archivos, "
+                f"         COUNT(DISTINCT CASE WHEN activo=1 AND is_video=0 THEN file_id END) AS fotos, "
+                f"         COUNT(DISTINCT CASE WHEN activo=1 AND is_video=1 THEN file_id END) AS videos "
+                f"  FROM enlaces_activos GROUP BY person_id"
+                f"), portadas AS ("
+                f"  SELECT person_id, file_id AS portada, bbox AS portada_bbox, "
+                f"         ROW_NUMBER() OVER (PARTITION BY person_id ORDER BY is_video ASC, id ASC) AS rn "
+                f"  FROM enlaces_activos WHERE activo=1"
+                f") "
+                f"SELECT p.id, p.name, p.cover_file_id, p.cover_bbox, "
+                f"       CASE WHEN fc.id IS NOT NULL AND fc.in_trash=0 THEN 1 ELSE 0 END AS cover_activa, "
+                f"       COALESCE(a.n, 0) AS n, "
+                f"       COALESCE(a.archivos, 0) AS archivos, "
+                f"       COALESCE(a.fotos, 0) AS fotos, "
+                f"       COALESCE(a.videos, 0) AS videos, "
+                f"       pt.portada, pt.portada_bbox "
+                f"FROM persons p "
+                f"LEFT JOIN files fc ON fc.id = p.cover_file_id "
+                f"LEFT JOIN agg a ON a.person_id = p.id "
+                f"LEFT JOIN portadas pt ON pt.person_id = p.id AND pt.rn = 1 "
+                f"WHERE p.id IN ({ph}) AND (p.name IS NOT NULL OR COALESCE(a.n, 0) > 0) "
+                f"ORDER BY archivos DESC, p.id ASC",
+                (*pids, *pids),
+            ).fetchall()
+        return self._formatear_filas_personas(filas)
 
     def persona_portada(self, person_id, file_id) -> dict:
         """Elige explícitamente la foto de presentación de una persona."""
@@ -193,12 +309,15 @@ class ApiPersonasMixin:
         with self._cat() as cat:
             try:
                 cambios = cat.face_reject_personas(pid_ids)
+                eliminadas = _podar_personas_vacias(cat, pid_ids) if cambios else []
+                _adjuntar_eliminadas_a_ultima_correccion(cat, "face_reject", eliminadas)
             except Exception as exc:
                 return {"ok": False, "mensaje": f"No se pudieron marcar: {type(exc).__name__}: {exc}"}
         if not cambios:
-            return {"ok": True, "n": 0,
+            return {"ok": True, "n": 0, "personas_eliminadas": [],
                     "mensaje": "Esas personas no tenían rostros asignados que marcar."}
         return {"ok": True, "n": len(cambios),
+                "personas_eliminadas": [e["id"] for e in eliminadas],
                 "mensaje": (f"{len(cambios)} rostro(s) marcados como «no son personas». "
                             "Deshacible con un solo «Deshacer».")}
 
@@ -360,10 +479,511 @@ class ApiPersonasMixin:
         with self._cat() as cat:
             gal = _face_gallery(cat, engine=self._face_engine)
             cambios = gal.reject_from_person(ids, pid)
+            eliminadas = _podar_personas_vacias(cat, [pid]) if cambios else []
+            _adjuntar_eliminadas_a_ultima_correccion(cat, "face_reject", eliminadas)
+        elim_ids = [e["id"] for e in eliminadas]
+        suf_el = " Persona eliminada al quedarse sin archivos." if elim_ids else ""
         return {
             "ok": True,
             "directo": True,
             "cambios": len(cambios),
-            "mensaje": (f"Marcado como «no pertenece» ({len(cambios)} rostro(s)). Deshacible."
+            "personas_eliminadas": elim_ids,
+            "mensaje": (f"Marcado como «no pertenece» ({len(cambios)} rostro(s)).{suf_el} Deshacible."
                         if cambios else "Esta foto ya no estaba asignada a esa persona."),
+        }
+
+    def caras_rechazar_personas_de_archivo(self, file_id, person_ids) -> dict:
+        """Marca «no pertenecen» varias personas seleccionadas en un mismo archivo
+        (desde la lista Personas / Rostros del visor) en una sola transacción deshacible,
+        eliminando automáticamente las que queden sin archivos."""
+        try:
+            fid = int(file_id)
+        except (TypeError, ValueError):
+            return {"ok": False, "mensaje": "Archivo no válido."}
+        pids = sorted({int(p) for p in (person_ids or []) if str(p).strip()})
+        if not pids:
+            return {"ok": False, "mensaje": "Selecciona al menos una persona para quitar."}
+        pids_set = set(pids)
+        cambios = []
+        with self._cat() as cat:
+            for l in cat.links_for_file(fid):
+                lpid = int(l["person_id"]) if l["person_id"] is not None else None
+                if lpid is not None and lpid in pids_set and l["state"] != "rejected":
+                    lid = int(l["id"])
+                    cambios.append({
+                        "link_id": lid,
+                        "prev_person_id": lpid,
+                        "prev_state": l["state"],
+                    })
+                    cat.set_link_person(lid, None, "rejected")
+            eliminadas = _podar_personas_vacias(cat, pids) if cambios else []
+            if cambios:
+                cat.record_correction(
+                    "face_reject",
+                    file_id=fid,
+                    payload={"cambios": cambios, "personas_eliminadas": eliminadas},
+                )
+        elim_ids = [e["id"] for e in eliminadas]
+        suf_el = (f" {len(elim_ids)} persona(s) eliminada(s) al quedarse sin archivos."
+                  if elim_ids else "")
+        return {
+            "ok": True,
+            "directo": True,
+            "cambios": len(cambios),
+            "personas_afectadas": pids,
+            "personas_eliminadas": elim_ids,
+            "mensaje": (f"Quitadas {len(pids)} persona(s) de este archivo ({len(cambios)} rostro(s)).{suf_el} Deshacible."
+                        if cambios else "Esas personas ya no estaban asignadas a este archivo."),
+        }
+
+    def caras_reasignar(self, ids, origen_person_id, destino_person_id=None, nombre_destino=None) -> dict:
+        """Reasigna directamente los rostros de `origen_person_id` en `ids` hacia otra persona
+        (existente o recién creada), en una sola transacción deshacible (<5 ms)."""
+        lista = list(dict.fromkeys(int(i) for i in (ids or [])))
+        if not lista:
+            return {"ok": False, "mensaje": "Selecciona primero fotos o vídeos."}
+        try:
+            origen_pid = int(origen_person_id)
+        except (TypeError, ValueError):
+            return {"ok": False, "mensaje": "Persona de origen no válida."}
+
+        with self._cat() as cat:
+            dest_pid = None
+            dest_nombre = None
+            if destino_person_id is not None and str(destino_person_id).strip() != "":
+                try:
+                    dest_pid = int(destino_person_id)
+                except (TypeError, ValueError):
+                    return {"ok": False, "mensaje": "Persona destino no válida."}
+                row_d = cat.con.execute("SELECT id, name FROM persons WHERE id=?", (dest_pid,)).fetchone()
+                if row_d is None:
+                    return {"ok": False, "mensaje": "La persona destino ya no existe."}
+                dest_nombre = row_d["name"] or f"Persona {dest_pid}"
+            else:
+                nom = str(nombre_destino or "").strip()
+                if not nom:
+                    return {"ok": False, "mensaje": "Indica a qué persona quieres mover los rostros."}
+                existente = cat.get_person_by_name(nom)
+                if existente is not None:
+                    dest_pid = int(existente["id"])
+                    dest_nombre = existente["name"] or nom
+                else:
+                    dest_pid = cat.create_person(nom)
+                    dest_nombre = nom
+
+            if dest_pid == origen_pid:
+                return {"ok": False, "mensaje": "Ya pertenece a esa misma persona."}
+
+            cambios = []
+            for fid in lista:
+                links = cat.links_for_file(fid)
+                ya_en_dest = any(
+                    l["person_id"] == dest_pid and l["state"] != "rejected" for l in links
+                )
+                for l in links:
+                    if l["person_id"] == origen_pid and l["state"] != "rejected":
+                        lid = int(l["id"])
+                        cambios.append({
+                            "link_id": lid,
+                            "prev_person_id": origen_pid,
+                            "prev_state": l["state"],
+                        })
+                        if ya_en_dest:
+                            # Si la persona destino ya estaba en esta foto, retiramos el falso vínculo de origen
+                            cat.set_link_person(lid, None, "rejected")
+                        else:
+                            cat.set_link_person(lid, dest_pid, "accepted")
+            eliminadas = _podar_personas_vacias(cat, [origen_pid]) if cambios else []
+            if cambios:
+                cat.record_correction(
+                    "face_assign",
+                    person_id=dest_pid,
+                    payload={"cambios": cambios, "personas_eliminadas": eliminadas},
+                )
+            cat.mark_files_reviewed(lista, True)
+
+        elim_ids = [e["id"] for e in eliminadas]
+        suf_el = " Persona origen eliminada al quedarse sin archivos." if elim_ids else ""
+        return {
+            "ok": True,
+            "directo": True,
+            "cambios": len(cambios),
+            "origen_id": origen_pid,
+            "destino_id": dest_pid,
+            "destino_nombre": dest_nombre,
+            "personas_eliminadas": elim_ids,
+            "mensaje": (f"Cambiado a «{dest_nombre}» ({len(cambios)} rostro(s)).{suf_el} Deshacible."
+                        if cambios else "No había rostros de esa persona que cambiar."),
+        }
+
+    def cara_manual_asociar(self, file_id, bbox, person_id=None, nombre=None) -> dict:
+        """Crea un recuadro facial manual sobre una imagen y lo asocia a una persona
+        (existente o nueva). Acción inmediata, persistente y deshacible."""
+        try:
+            fid = int(file_id)
+        except (TypeError, ValueError):
+            return {"ok": False, "mensaje": "Archivo no válido."}
+        coords = _parse_bbox(bbox)
+        if coords is None:
+            return {"ok": False, "mensaje": "El recuadro trazado es demasiado pequeño o inválido."}
+        x1, y1, x2, y2 = coords
+
+        with self._cat() as cat:
+            fila = cat.con.execute(
+                "SELECT id, path, width, height, in_trash FROM files WHERE id=?", (fid,)
+            ).fetchone()
+            if fila is None or fila["in_trash"]:
+                return {"ok": False, "mensaje": "Ese archivo no está disponible en el catálogo."}
+            if fila["width"] and fila["height"]:
+                w_max, h_max = int(fila["width"]), int(fila["height"])
+                x1 = max(0, min(w_max - 1, x1))
+                y1 = max(0, min(h_max - 1, y1))
+                x2 = max(x1 + 1, min(w_max, x2))
+                y2 = max(y1 + 1, min(h_max, y2))
+            if (x2 - x1) < 2 or (y2 - y1) < 2:
+                return {"ok": False, "mensaje": "Traza un recuadro un poco más grande."}
+
+            dest_pid = None
+            dest_nombre = None
+            if person_id is not None and str(person_id).strip() != "":
+                try:
+                    dest_pid = int(person_id)
+                except (TypeError, ValueError):
+                    return {"ok": False, "mensaje": "Persona no válida."}
+                row_d = cat.con.execute("SELECT id, name FROM persons WHERE id=?", (dest_pid,)).fetchone()
+                if row_d is None:
+                    return {"ok": False, "mensaje": "Esa persona ya no existe."}
+                dest_nombre = row_d["name"] or f"Persona {dest_pid}"
+            else:
+                nom = str(nombre or "").strip()
+                if not nom:
+                    return {"ok": False, "mensaje": "Elige o escribe el nombre de la persona."}
+                existente = cat.get_person_by_name(nom)
+                if existente is not None:
+                    dest_pid = int(existente["id"])
+                    dest_nombre = existente["name"] or nom
+                else:
+                    dest_pid = cat.create_person(nom)
+                    dest_nombre = nom
+
+            bbox_json = json.dumps([x1, y1, x2, y2])
+            prev_row = cat.con.execute(
+                "SELECT id, person_id, state FROM face_links WHERE file_id=? AND bbox=? AND time_ms=-1",
+                (fid, bbox_json),
+            ).fetchone()
+            if prev_row is not None:
+                lid = int(prev_row["id"])
+                cambio = {
+                    "link_id": lid,
+                    "prev_person_id": prev_row["person_id"],
+                    "prev_state": prev_row["state"],
+                }
+                cat.set_link_person(lid, dest_pid, "accepted")
+            else:
+                lid = cat.add_face_link(fid, (x1, y1, x2, y2), person_id=dest_pid, state="accepted", time_ms=-1)
+                cambio = {
+                    "link_id": lid,
+                    "prev_person_id": None,
+                    "prev_state": "auto",
+                    "manual_creado": True,
+                }
+            cat.record_correction("face_assign", file_id=fid, person_id=dest_pid, payload={"cambios": [cambio]})
+            cat.mark_files_reviewed([fid], True)
+            # Asegurar huella vigente en library_analysis_state si el archivo existe en disco y no tenía registro
+            try:
+                st = Path(fila["path"]).stat()
+                tiene_las = cat.con.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='library_analysis_state'"
+                ).fetchone()
+                if tiene_las is not None:
+                    ya_las = cat.con.execute(
+                        "SELECT 1 FROM library_analysis_state WHERE file_id=? AND kind='faces'", (fid,)
+                    ).fetchone()
+                    if ya_las is None:
+                        cat.con.execute(
+                            "INSERT OR IGNORE INTO library_analysis_state(file_id, kind, mtime_ns, size, analyzed_at) "
+                            "VALUES(?, 'faces', ?, ?, strftime('%s','now'))",
+                            (fid, int(st.st_mtime_ns), int(st.st_size)),
+                        )
+                        cat.con.commit()
+            except OSError:
+                pass
+
+        return {
+            "ok": True,
+            "directo": True,
+            "link_id": lid,
+            "person_id": dest_pid,
+            "nombre": dest_nombre,
+            "bbox": [x1, y1, x2, y2],
+            "mensaje": f"Rostro marcado y asociado a «{dest_nombre}». Deshacible.",
+        }
+
+    def cara_link_asignar(self, link_id, person_id=None, nombre=None) -> dict:
+        """Asigna un recuadro facial concreto (por link_id) a una persona existente o nueva."""
+        try:
+            lid = int(link_id)
+        except (TypeError, ValueError):
+            return {"ok": False, "mensaje": "Rostro no válido."}
+        with self._cat() as cat:
+            fl = cat.con.execute(
+                "SELECT id, file_id, person_id, state FROM face_links WHERE id=?", (lid,)
+            ).fetchone()
+            if fl is None:
+                return {"ok": False, "mensaje": "Ese recuadro ya no existe."}
+            dest_pid = None
+            dest_nombre = None
+            if person_id is not None and str(person_id).strip() != "":
+                try:
+                    dest_pid = int(person_id)
+                except (TypeError, ValueError):
+                    return {"ok": False, "mensaje": "Persona no válida."}
+                row_d = cat.con.execute("SELECT id, name FROM persons WHERE id=?", (dest_pid,)).fetchone()
+                if row_d is None:
+                    return {"ok": False, "mensaje": "Esa persona ya no existe."}
+                dest_nombre = row_d["name"] or f"Persona {dest_pid}"
+            else:
+                nom = str(nombre or "").strip()
+                if not nom:
+                    return {"ok": False, "mensaje": "Elige o escribe el nombre de la persona."}
+                existente = cat.get_person_by_name(nom)
+                if existente is not None:
+                    dest_pid = int(existente["id"])
+                    dest_nombre = existente["name"] or nom
+                else:
+                    dest_pid = cat.create_person(nom)
+                    dest_nombre = nom
+            prev_pid = int(fl["person_id"]) if fl["person_id"] is not None else None
+            cambio = {
+                "link_id": lid,
+                "prev_person_id": fl["person_id"],
+                "prev_state": fl["state"],
+            }
+            cat.set_link_person(lid, dest_pid, "accepted")
+            eliminadas = _podar_personas_vacias(cat, [prev_pid]) if (prev_pid and prev_pid != dest_pid) else []
+            cat.record_correction(
+                "face_assign",
+                file_id=int(fl["file_id"]),
+                person_id=dest_pid,
+                payload={"cambios": [cambio], "personas_eliminadas": eliminadas},
+            )
+            cat.mark_files_reviewed([int(fl["file_id"])], True)
+        return {
+            "ok": True,
+            "directo": True,
+            "link_id": lid,
+            "person_id": dest_pid,
+            "nombre": dest_nombre,
+            "personas_eliminadas": [e["id"] for e in eliminadas],
+            "mensaje": f"Rostro asignado a «{dest_nombre}». Deshacible.",
+        }
+
+    def cara_link_rechazar(self, link_id) -> dict:
+        """Descarta un recuadro concreto como falso positivo (aunque estuviera sin asignar)."""
+        try:
+            lid = int(link_id)
+        except (TypeError, ValueError):
+            return {"ok": False, "mensaje": "Rostro no válido."}
+        with self._cat() as cat:
+            fl = cat.con.execute(
+                "SELECT id, file_id, person_id, state FROM face_links WHERE id=?", (lid,)
+            ).fetchone()
+            if fl is None:
+                return {"ok": False, "mensaje": "Ese recuadro ya no existe."}
+            prev_pid = int(fl["person_id"]) if fl["person_id"] is not None else None
+            cambio = {
+                "link_id": lid,
+                "prev_person_id": fl["person_id"],
+                "prev_state": fl["state"],
+            }
+            cat.set_link_person(lid, None, "rejected")
+            eliminadas = _podar_personas_vacias(cat, [prev_pid]) if prev_pid else []
+            cat.record_correction(
+                "face_reject",
+                file_id=int(fl["file_id"]),
+                person_id=fl["person_id"],
+                payload={"cambios": [cambio], "personas_eliminadas": eliminadas},
+            )
+        return {
+            "ok": True,
+            "directo": True,
+            "link_id": lid,
+            "personas_eliminadas": [e["id"] for e in eliminadas],
+            "mensaje": "Recuadro descartado como «no es rostro». Deshacible.",
+        }
+
+    def caras_fijar_personas(self, ids, person_ids=None, nombres_nuevos=None) -> dict:
+        """Fija de forma exclusiva qué persona(s) aparecen en uno o varios archivos:
+        - Garantiza que cada persona elegida quede asociada (`state='accepted'`).
+        - Rechaza (`person_id=NULL, state='rejected'`, anti-rescan) cualquier otra
+          persona o detección sobrante en esos archivos.
+        - Todo en una sola transacción atómica deshacible con «Deshacer» (<5 ms)."""
+        lista = list(dict.fromkeys(int(i) for i in (ids or [])))
+        if not lista:
+            return {"ok": False, "mensaje": "Selecciona primero fotos o vídeos."}
+
+        pids_raw = []
+        for x in (person_ids or []):
+            try:
+                v = int(x)
+            except (TypeError, ValueError):
+                continue
+            if v not in pids_raw:
+                pids_raw.append(v)
+        nombres_limpios = []
+        for nm in (nombres_nuevos or []):
+            s = str(nm or "").strip()
+            if s and s.lower() not in {n.lower() for n in nombres_limpios}:
+                nombres_limpios.append(s)
+
+        if not pids_raw and not nombres_limpios:
+            return {"ok": False, "mensaje": "Elige al menos una persona para fijar en los archivos."}
+
+        cambios = []
+        afectadas: set[int] = set()
+        dest_info: list[dict] = []
+        with self._cat() as cat:
+            target_pids: list[int] = []
+            for pid in pids_raw:
+                row_p = cat.con.execute("SELECT id, name FROM persons WHERE id=?", (pid,)).fetchone()
+                if row_p is not None and pid not in target_pids:
+                    target_pids.append(pid)
+                    dest_info.append({"id": pid, "nombre": row_p["name"] or f"Persona {pid}"})
+            for nom in nombres_limpios:
+                ex = cat.get_person_by_name(nom)
+                if ex is not None:
+                    pid = int(ex["id"])
+                    nom_real = ex["name"] or nom
+                else:
+                    pid = cat.create_person(nom)
+                    nom_real = nom
+                if pid not in target_pids:
+                    target_pids.append(pid)
+                    dest_info.append({"id": pid, "nombre": nom_real})
+
+            if not target_pids:
+                return {"ok": False, "mensaje": "Las personas elegidas ya no existen."}
+
+            target_set = set(target_pids)
+            afectadas.update(target_set)
+            tiene_las = cat.con.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='library_analysis_state'"
+            ).fetchone() is not None
+
+            for fid in lista:
+                row_f = cat.con.execute("SELECT id, path, in_trash FROM files WHERE id=?", (fid,)).fetchone()
+                if row_f is None or row_f["in_trash"]:
+                    continue
+                links = list(cat.links_for_file(fid))
+                activos = [l for l in links if l["state"] != "rejected"]
+                presentes: set[int] = set()
+                sobrantes = []
+
+                for l in activos:
+                    lpid = int(l["person_id"]) if l["person_id"] is not None else None
+                    if lpid is not None and lpid in target_set:
+                        presentes.add(lpid)
+                        if l["state"] != "accepted":
+                            lid = int(l["id"])
+                            cambios.append({
+                                "link_id": lid,
+                                "prev_person_id": lpid,
+                                "prev_state": l["state"],
+                            })
+                            cat.set_link_person(lid, lpid, "accepted")
+                    else:
+                        sobrantes.append(l)
+                        if lpid is not None:
+                            afectadas.add(lpid)
+
+                faltantes = [pid for pid in target_pids if pid not in presentes]
+
+                # Si falta exactamente 1 persona y había exactamente 1 recuadro real sobrante,
+                # reutilizamos ese recuadro para conservar la caja sobre la cara real.
+                if len(faltantes) == 1 and len(sobrantes) == 1 and not presentes:
+                    l = sobrantes.pop(0)
+                    lid = int(l["id"])
+                    pid = faltantes.pop(0)
+                    cambios.append({
+                        "link_id": lid,
+                        "prev_person_id": l["person_id"],
+                        "prev_state": l["state"],
+                    })
+                    cat.set_link_person(lid, pid, "accepted")
+
+                # Rechazar cualquier otra persona o falso positivo sobrante en este archivo
+                for l in sobrantes:
+                    lid = int(l["id"])
+                    cambios.append({
+                        "link_id": lid,
+                        "prev_person_id": l["person_id"],
+                        "prev_state": l["state"],
+                    })
+                    cat.set_link_person(lid, None, "rejected")
+
+                # Añadir vínculos manuales para las personas elegidas que aún no tenían enlace en el archivo
+                for idx_f, pid in enumerate(faltantes):
+                    # Usar bbox [0,0,0,0] con time_ms único negativo (-1, -2, ...) si hay >1 manual en un archivo
+                    # para respetar UNIQUE(file_id, bbox, time_ms) sin colisiones.
+                    t_manual = -(idx_f + 1)
+                    while cat.con.execute(
+                        "SELECT 1 FROM face_links WHERE file_id=? AND bbox='[0, 0, 0, 0]' AND time_ms=?",
+                        (fid, t_manual),
+                    ).fetchone() is not None:
+                        t_manual -= 1
+                    lid = cat.add_face_link(fid, (0, 0, 0, 0), person_id=pid, state="accepted", time_ms=t_manual)
+                    if lid > 0:
+                        cambios.append({
+                            "link_id": lid,
+                            "prev_person_id": None,
+                            "prev_state": "auto",
+                            "manual_creado": True,
+                        })
+
+                if tiene_las:
+                    try:
+                        st = Path(row_f["path"]).stat()
+                        ya_las = cat.con.execute(
+                            "SELECT 1 FROM library_analysis_state WHERE file_id=? AND kind='faces'", (fid,)
+                        ).fetchone()
+                        if ya_las is None:
+                            cat.con.execute(
+                                "INSERT OR IGNORE INTO library_analysis_state(file_id, kind, mtime_ns, size, analyzed_at) "
+                                "VALUES(?, 'faces', ?, ?, strftime('%s','now'))",
+                                (fid, int(st.st_mtime_ns), int(st.st_size)),
+                            )
+                    except OSError:
+                        pass
+
+            eliminadas = _podar_personas_vacias(cat, afectadas - target_set) if cambios else []
+            if cambios:
+                cat.record_correction(
+                    "face_assign",
+                    person_id=target_pids[0],
+                    payload={"cambios": cambios, "personas_eliminadas": eliminadas},
+                )
+            cat.mark_files_reviewed(lista, True)
+            cat.con.commit()
+
+        nombres_txt = ", ".join(p["nombre"] for p in dest_info[:3]) + (
+            f" y {len(dest_info) - 3} más" if len(dest_info) > 3 else ""
+        )
+        elim_ids = [e["id"] for e in eliminadas]
+        suf_el = (f" {len(elim_ids)} persona(s) eliminada(s) al quedarse sin archivos."
+                  if elim_ids else "")
+        msg = (
+            f"Fijado «solo {nombres_txt}» en {len(lista)} archivo(s) ({len(cambios)} cambio(s)).{suf_el} Deshacible."
+            if cambios
+            else f"Esos {len(lista)} archivo(s) ya tenían exactamente a {nombres_txt}."
+        )
+        return {
+            "ok": True,
+            "directo": True,
+            "archivos": len(lista),
+            "cambios": len(cambios),
+            "personas": dest_info,
+            "personas_ids": [p["id"] for p in dest_info],
+            "personas_afectadas": sorted(afectadas),
+            "personas_eliminadas": elim_ids,
+            "mensaje": msg,
         }

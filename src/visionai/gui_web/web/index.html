@@ -187,6 +187,7 @@
       <span class="sb-sep" aria-hidden="true"></span>
       <button class="mini" data-accion="sel-todo" aria-label="Seleccionar todo" title="Seleccionar todo"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg><span class="sb-t">Seleccionar todo</span></button>
       <button class="mini" data-accion="sel-mejorar" id="btnSelMejorar" aria-label="Cargar selección en Mejorar IA" title="Cargar la selección directamente en Mejorar IA"><svg class="ic" aria-hidden="true"><use href="#i-sparkles"/></svg><span class="sb-t" id="selMejTxt">Mejorar IA</span></button>
+      <button class="mini" data-accion="pers-foto-reasignar" id="btnSelCambiarPersona" aria-label="Cambiar estas fotos a otra persona" title="Mover los archivos seleccionados a otra persona (deshacible)" hidden><svg class="ic" aria-hidden="true"><use href="#i-people"/></svg><span class="sb-t">Cambiar persona</span></button>
       <button class="mini danger" data-accion="pers-foto-rechazar" id="btnSelNoPertenece" aria-label="Indicar que no pertenece a esta persona" title="Quitar de esta persona (no pertenece a este grupo; deshacible)" hidden><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg><span class="sb-t" id="selNoPertTxt">No pertenece</span></button>
       <button class="mini" data-accion="fav" aria-label="Marcar la selección como favorita" title="Marcar como favorita"><svg class="ic" aria-hidden="true"><use href="#i-heart"/></svg><span class="sb-t">Favorito</span></button>
       <button class="mini danger" data-accion="papelera" aria-label="Mover la selección a la papelera, recuperable durante 30 días" title="Mover a la papelera"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg><span class="sb-t">Papelera</span></button>
@@ -198,6 +199,7 @@
           <button class="dd-opt" role="menuitem" data-accion="tematica-asignar" aria-label="Mover la selección a una temática"><svg class="ic" aria-hidden="true"><use href="#i-sparkles"/></svg> Mover a temática</button>
           <button class="dd-opt" role="menuitem" data-accion="tematica-quitar" aria-label="Quitar la temática de la selección"><svg class="ic" aria-hidden="true"><use href="#i-minus"/></svg> Quitar temática</button>
           <span class="dd-grp" aria-hidden="true">Rostros</span>
+          <button class="dd-opt" role="menuitem" data-accion="cara-fijar-personas" aria-label="Indicar exactamente qué persona o personas aparecen en la selección y quitar las demás"><svg class="ic" aria-hidden="true"><use href="#i-people"/></svg> Solo estas personas…</button>
           <button class="dd-opt" role="menuitem" data-accion="cara-asignar" aria-label="Asignar los rostros de la selección a una persona"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg> Asignar a persona</button>
           <button class="dd-opt" role="menuitem" data-accion="cara-rechazar" aria-label="Marcar los rostros de la selección como que no pertenecen a una persona"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg> «No pertenece»</button>
         </div>
@@ -210,7 +212,7 @@
     <!-- barra de selección de personas (pestaña Personas, dic 2026) -->
     <div class="selbar glass" id="selbarPers" hidden>
       <span class="sb-n" id="selNPers">0</span>
-      <button class="mini" data-accion="pers-fusionar-lote" title="Fusionar las tarjetas seleccionadas en una sola identidad"><svg class="ic"><use href="#i-people"/></svg> Misma persona</button>
+      <button class="mini" data-accion="pers-fusionar-lote" title="Fusionar la(s) persona(s) seleccionada(s) con otra persona del catálogo"><svg class="ic"><use href="#i-people"/></svg> Fusionar con…</button>
       <button class="mini danger" data-accion="pers-rechazar-lote" title="Marcar sus rostros como «no son personas»"><svg class="ic"><use href="#i-x"/></svg> No son personas</button>
       <button class="mini" data-accion="deshacer" title="Deshacer la última corrección"><svg class="ic"><use href="#i-undo"/></svg></button>
       <button class="mini" data-accion="pers-sel-limpiar" title="Descartar selección"><svg class="ic"><use href="#i-x"/></svg></button>

@@ -75,7 +75,9 @@
     if (meta.tipo === "vgrid") {
       const n = (meta.items || []).length;
       const cols = Math.max(1, meta.vcols || _colsParaVgrid(meta.colW));
-      return Math.max(120, Math.ceil(n / cols) * 250);
+      const thumbW = Math.max(90, Number((global.S && global.S.tamThumb) || 220));
+      const rowH = Math.round(thumbW + 104);
+      return Math.max(120, Math.ceil(n / cols) * rowH);
     }
     const colW = meta.colW || 220;
     let h = 0;
@@ -291,6 +293,9 @@
 
   function limpiarContenedor(sec) {
     if (!sec || !sec.querySelectorAll) return;
+    if (global.VisionAIScroll && typeof global.VisionAIScroll.limpiarContenedor === "function") {
+      global.VisionAIScroll.limpiarContenedor(sec);
+    }
     const chunks = sec.querySelectorAll(".mcol-chunk[data-cid], .vgrid-chunk[data-cid]");
     for (let i = 0; i < chunks.length; i++) {
       const cid = chunks[i].dataset.cid;
@@ -311,6 +316,9 @@
 
   function actualizarVista(sec, inmediato = false) {
     if (!sec || !sec.querySelectorAll) return;
+    if (global.VisionAIScroll && typeof global.VisionAIScroll.actualizar === "function") {
+      global.VisionAIScroll.actualizar(sec, inmediato);
+    }
     observarVgrids(sec);
     _restaurarImgsHibernadas(sec);
     const mid = document.getElementById("mid");
@@ -371,6 +379,9 @@
 
   function hibernarVista(sec) {
     if (!sec || !sec.querySelectorAll) return;
+    if (global.VisionAIScroll && typeof global.VisionAIScroll.hibernar === "function") {
+      global.VisionAIScroll.hibernar(sec);
+    }
     const chunks = sec.querySelectorAll('.mcol-chunk[data-mounted="1"][data-cid], .vgrid-chunk[data-mounted="1"][data-cid]');
     if (chunks.length) {
       const lista = [];
@@ -447,6 +458,7 @@
   function filtrarChunks(sec, conservarFn, actualizarFn = null) {
     if (!sec || !sec.querySelectorAll || typeof conservarFn !== "function") return;
     const chunks = sec.querySelectorAll(".mcol-chunk[data-cid], .vgrid-chunk[data-cid]");
+    const vgridsAfectados = new Set();
     for (let i = 0; i < chunks.length; i++) {
       const el = chunks[i];
       const meta = _metaPorCid.get(el.dataset.cid);
@@ -458,6 +470,10 @@
           meta.items[j] = actualizarFn(meta.items[j]);
         }
       }
+      if (meta.items.length !== antes && meta.tipo === "vgrid") {
+        const wrap = el.closest && el.closest(".vgrid-wrap[data-vgrid]");
+        if (wrap) vgridsAfectados.add(wrap);
+      }
       if (!meta.items.length) {
         el.remove();
         _metaPorCid.delete(meta.cid);
@@ -465,6 +481,82 @@
         meta.lastH = Math.max(24, Math.round(meta.lastH * (meta.items.length / antes)));
         el.style.height = `${meta.lastH}px`;
       }
+    }
+    // Reempaquetar SIN destruir las tarjetas ya montadas (cero parpadeo de miniaturas):
+    // se reutilizan los nodos DOM existentes mediante appendChild al redistribuir bloques.
+    for (const w of vgridsAfectados) {
+      const gid = w.dataset && w.dataset.vgrid;
+      const cfg = gid && _vgridConfig.get(gid);
+      if (!cfg) continue;
+      const chs = Array.from(w.querySelectorAll(":scope > .vgrid-chunk[data-cid]"));
+      const todos = [];
+      const nodosExistentes = new Map();
+      for (let j = 0; j < chs.length; j++) {
+        const ch = chs[j];
+        const meta = _metaPorCid.get(ch.dataset.cid);
+        if (meta && meta.items) {
+          for (let k = 0; k < meta.items.length; k++) todos.push(meta.items[k]);
+        }
+        if (ch.dataset.mounted === "1") {
+          const cards = ch.querySelectorAll(":scope > [data-id], :scope > [data-r]");
+          for (let k = 0; k < cards.length; k++) {
+            const cEl = cards[k];
+            if (cEl.classList && cEl.classList.contains("card-saliendo")) continue;
+            const clave = cEl.dataset.id ? ("id:" + cEl.dataset.id) : (cEl.dataset.r ? ("r:" + cEl.dataset.r) : null);
+            if (clave) nodosExistentes.set(clave, cEl);
+          }
+        }
+      }
+      if (!todos.length || chs.length <= 1) continue;
+      const mid = document.getElementById("mid");
+      const prevY = mid ? mid.scrollTop : 0;
+      const cols = _colsParaVgrid(w.clientWidth || 0);
+      const tam = Math.max(cols * VGRID_FILAS_POR_CHUNK, cols * 2);
+      const rootThumb = w.closest(".vista") || sec;
+      limpiarGrid(gid);
+      _vgridConfig.set(String(gid), {cols, gridClase: cfg.gridClase, renderItem: cfg.renderItem});
+      w.dataset.vcols = String(cols);
+      w.style.setProperty("--vgrid-cols", String(cols));
+      const frag = document.createDocumentFragment();
+      const tmp = document.createElement("div");
+      for (let i = 0; i < todos.length; i += tam) {
+        const trozo = todos.slice(i, i + tam);
+        const cid = registrarChunk(gid, trozo, cfg.renderItem, w.clientWidth || 960, "vgrid", {vcols: cols, gridClase: cfg.gridClase});
+        const div = document.createElement("div");
+        div.className = `vgrid-chunk ${cfg.gridClase}`;
+        div.dataset.cid = cid;
+        const algunoMontado = trozo.some(it => {
+          const k = it && it.id != null ? ("id:" + it.id) : (it && it.ruta != null ? ("r:" + it.ruta) : null);
+          return k && nodosExistentes.has(k);
+        });
+        if (algunoMontado || i === 0) {
+          div.dataset.mounted = "1";
+          for (let k = 0; k < trozo.length; k++) {
+            const it = trozo[k];
+            const clave = it && it.id != null ? ("id:" + it.id) : (it && it.ruta != null ? ("r:" + it.ruta) : null);
+            const ex = clave ? nodosExistentes.get(clave) : null;
+            if (ex) {
+              div.appendChild(ex);
+            } else {
+              tmp.innerHTML = cfg.renderItem(it);
+              if (tmp.firstElementChild) div.appendChild(tmp.firstElementChild);
+            }
+          }
+        } else {
+          div.dataset.mounted = "0";
+          const metaNew = _metaPorCid.get(cid);
+          if (metaNew) {
+            metaNew.mounted = false;
+            metaNew.lastH = _estimarAltura(metaNew);
+            div.style.height = `${metaNew.lastH}px`;
+          }
+        }
+        frag.appendChild(div);
+      }
+      w.innerHTML = "";
+      w.appendChild(frag);
+      if (mid) mid.scrollTop = prevY;
+      actualizarVista(rootThumb, true);
     }
   }
 
@@ -545,6 +637,27 @@
     return resultado;
   }
 
+  function ubicarItem(sec, coincideFn) {
+    if (!sec || !sec.querySelectorAll || typeof coincideFn !== "function") return false;
+    const mid = document.getElementById("mid");
+    if (!mid) return false;
+    const chunks = sec.querySelectorAll(".mcol-chunk[data-cid], .vgrid-chunk[data-cid]");
+    for (let i = 0; i < chunks.length; i++) {
+      const el = chunks[i];
+      const meta = _metaPorCid.get(el.dataset.cid);
+      if (!meta || !meta.items) continue;
+      if (meta.items.some(coincideFn)) {
+        const mr = mid.getBoundingClientRect();
+        const r = el.getBoundingClientRect();
+        const objetivo = Math.max(0, mid.scrollTop + (r.top - mr.top) - 120);
+        mid.scrollTop = objetivo;
+        actualizarVista(sec, true);
+        return true;
+      }
+    }
+    return false;
+  }
+
   function estadisticas() {
     let totalChunks = 0, montados = 0, itemsTotales = 0, itemsMontados = 0;
     for (const meta of _metaPorCid.values()) {
@@ -577,7 +690,679 @@
     recalibrarAncho,
     quitarItems,
     filtrarChunks,
+    ubicarItem,
     ordenVisualGrid,
     estadisticas,
+  };
+
+  /* ==========================================================================
+     VisionAIScroll — Scroll virtual de acceso aleatorio real por páginas
+     - Altura real completa desde el primer milisegundo: la barra de scroll
+       NO se hace pequeña ni regresa hacia arriba al bajar.
+     - En proporción real usa filas justificadas estilo Google Photos: cada
+       página termina en una línea horizontal 100 % plana (CERO huecos).
+     - En Cuadrícula perfecta usa rejilla exacta con pageSize múltiplo de cols
+       (CERO filas incompletas entre páginas incluso tras cambiar de tamaño).
+     - Recorta automáticamente páginas vacías al final (imposible bajar más
+       allá de donde terminan las fotos) y garantiza llegada al top con subir-arriba.
+     ========================================================================== */
+  const _scrollGrids = new Map(); // gridId -> state
+  const MAX_CACHE_PAGINAS = 24;
+  const MAX_FETCH_CONCURRENTES = 2;
+  let _yendoArribaHasta = 0;
+
+  function _tamThumbActual() {
+    return Math.max(90, Math.min(520, Number((global.S && global.S.tamThumb) || 220)));
+  }
+
+  function _colsScroll(W) {
+    const tam = _tamThumbActual();
+    return Math.max(1, Math.floor((W + MCOL_GAP_V) / (tam + MCOL_GAP_V)));
+  }
+
+  function _colWScroll(W, cols) {
+    return (W - (cols - 1) * MCOL_GAP_V) / cols;
+  }
+
+  function _esGridPerfecto() {
+    return !!(global.S && global.S.gridPerfecto);
+  }
+
+  function _arItem(it) {
+    if (it && it.ancho > 0 && it.alto > 0) {
+      return Math.max(0.45, Math.min(2.4, it.ancho / it.alto));
+    }
+    return (it && it.video) ? (16 / 9) : (4 / 3);
+  }
+
+  function _renderJustificadoHtml(items, W, targetH, renderItem, esUltimaPagina) {
+    if (!items || !items.length) return "";
+    const filas = [];
+    let fila = [];
+    let sumAr = 0;
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      const ar = _arItem(it);
+      fila.push({it, ar});
+      sumAr += ar;
+      const anchoNat = sumAr * targetH + Math.max(0, fila.length - 1) * MCOL_GAP_V;
+      if (anchoNat >= W) {
+        const h = Math.max(68, Math.round((W - Math.max(0, fila.length - 1) * MCOL_GAP_V) / sumAr));
+        filas.push({items: fila, sumAr, h, completa: true});
+        fila = [];
+        sumAr = 0;
+      }
+    }
+    if (fila.length) {
+      const anchoNat = sumAr * targetH + Math.max(0, fila.length - 1) * MCOL_GAP_V;
+      if (!esUltimaPagina) {
+        // En páginas intermedias: si el resto es corto (< 52 % del ancho) se fusiona
+        // con la fila anterior para que el borde inferior sea 100 % plano sin huecos.
+        if (anchoNat < W * 0.52 && filas.length > 0) {
+          const prev = filas[filas.length - 1];
+          prev.items = prev.items.concat(fila);
+          prev.sumAr += sumAr;
+          prev.h = Math.max(68, Math.round((W - Math.max(0, prev.items.length - 1) * MCOL_GAP_V) / prev.sumAr));
+        } else {
+          const h = Math.max(68, Math.min(Math.round(targetH * 1.48), Math.round((W - Math.max(0, fila.length - 1) * MCOL_GAP_V) / sumAr)));
+          filas.push({items: fila, sumAr, h, completa: true});
+        }
+      } else {
+        // Última fila real de la biblioteca: alineada a la izquierda con altura natural
+        filas.push({items: fila, sumAr, h: Math.round(targetH), completa: false});
+      }
+    }
+    return filas.map(f => {
+      if (f.completa) {
+        return `<div class="jrow" style="height:${f.h}px">` +
+          f.items.map(({it, ar}) => {
+            const raw = renderItem(it);
+            return raw.replace('<figure ', `<figure style="flex:${ar.toFixed(4)} 1 0%" `);
+          }).join("") +
+          `</div>`;
+      }
+      return `<div class="jrow jrow-tail" style="height:${f.h}px">` +
+        f.items.map(({it, ar}) => {
+          const wPx = Math.max(60, Math.round(ar * f.h));
+          const raw = renderItem(it);
+          return raw.replace('<figure ', `<figure style="flex:0 0 ${wPx}px;width:${wPx}px" `);
+        }).join("") +
+        `</div>`;
+    }).join("");
+  }
+
+  function _renderPaginaHtml(st, items, p) {
+    if (!items || !items.length) return "";
+    if (st.gridPerfecto) {
+      return `<div class="vpage-grid" style="grid-template-columns:repeat(${st.cols},minmax(0,1fr))">${items.map(st.renderItem).join("")}</div>`;
+    }
+    const esUltima = p >= st.numPages - 1;
+    return _renderJustificadoHtml(items, st.W, st.tamThumb, st.renderItem, esUltima);
+  }
+
+  function _estAlturaPagina(st, p) {
+    const count = Math.max(0, Math.min(st.pageSize, st.total - p * st.pageSize));
+    if (!count) return 0;
+    if (st.gridPerfecto) {
+      const rows = Math.ceil(count / Math.max(1, st.cols));
+      return Math.max(60, Math.round(rows * (st.colW + MCOL_GAP_V) - MCOL_GAP_V));
+    }
+    if (st.pxPorItem > 0) {
+      return Math.max(60, Math.round(count * st.pxPorItem));
+    }
+    const itemsPorFila = Math.max(1, st.W / Math.max(90, st.tamThumb * st.avgAr + MCOL_GAP_V));
+    const rows = Math.max(1, Math.ceil(count / itemsPorFila));
+    return Math.max(60, Math.round(rows * (st.tamThumb + MCOL_GAP_V)));
+  }
+
+  function _calibrarAlturaDesdeMedicion(st, gridEl, p, hReal, nItems) {
+    if (!hReal || !nItems || st.gridPerfecto || p >= st.numPages - 1) return;
+    const med = hReal / nItems;
+    st.pxPorItem = st.pxPorItem > 0 ? (st.pxPorItem * 0.7 + med * 0.3) : med;
+    // Ajustar suavemente páginas no montadas por debajo de p para que el fondo real coincida
+    const vpages = gridEl.children;
+    for (let i = p + 1; i < vpages.length; i++) {
+      const el = vpages[i];
+      const mp = st.pages.get(i);
+      if (mp && (mp.mounted || mp.lastH > 0)) continue;
+      el.style.height = `${_estAlturaPagina(st, i)}px`;
+    }
+  }
+
+  function _recortarPaginasFinales(st, gridEl, nuevoNumPages) {
+    const n = Math.max(0, Number(nuevoNumPages) || 0);
+    while (gridEl.children.length > n) {
+      const ult = gridEl.lastElementChild;
+      const pUlt = Number(ult.dataset.vpage);
+      st.pages.delete(pUlt);
+      ult.remove();
+    }
+    st.numPages = n;
+    st.total = Math.min(st.total, n * st.pageSize);
+  }
+
+  function _tocarLru(st, p) {
+    const idx = st.lru.indexOf(p);
+    if (idx >= 0) st.lru.splice(idx, 1);
+    st.lru.push(p);
+    while (st.lru.length > MAX_CACHE_PAGINAS) {
+      const viejo = st.lru[0];
+      const meta = st.pages.get(viejo);
+      if (meta && meta.mounted) {
+        st.lru.push(st.lru.shift());
+        break;
+      }
+      st.lru.shift();
+      if (meta && !meta.fetching) {
+        meta.items = null;
+      }
+    }
+  }
+
+  function _desmontarPagina(st, el, p, alturaMedida) {
+    const meta = st.pages.get(p);
+    if (!meta || !meta.mounted) return;
+    const h = (alturaMedida && alturaMedida > 0)
+      ? Math.round(alturaMedida)
+      : (el.offsetHeight || meta.lastH || _estAlturaPagina(st, p));
+    if (h > 0) {
+      meta.lastH = h;
+      el.style.height = `${h}px`;
+    }
+    const imgs = el.querySelectorAll("img");
+    for (let i = 0; i < imgs.length; i++) imgs[i].removeAttribute("src");
+    el.innerHTML = "";
+    el.classList.remove("vpage-cargando");
+    el.dataset.mounted = "0";
+    meta.mounted = false;
+  }
+
+  function _montarPagina(st, gridEl, el, p, sec, compensarArriba = false) {
+    const meta = st.pages.get(p);
+    if (!meta || !meta.items || meta.mounted) return;
+    if (!meta.items.length) {
+      el.classList.remove("vpage-cargando");
+      el.style.height = "0px";
+      el.innerHTML = "";
+      _recortarPaginasFinales(st, gridEl, p);
+      return;
+    }
+    const mid = document.getElementById("mid");
+    const puedeCompensar = compensarArriba && mid && Date.now() > _yendoArribaHasta;
+    let hAntes = 0;
+    let estabaArriba = false;
+    if (puedeCompensar) {
+      const mr = mid.getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      hAntes = r.height;
+      estabaArriba = r.bottom <= mr.top + 4;
+    }
+    el.classList.remove("vpage-cargando");
+    el.innerHTML = _renderPaginaHtml(st, meta.items, p);
+    el.style.height = "";
+    el.dataset.mounted = "1";
+    meta.mounted = true;
+    if (global.S && global.S.itemsPorId && typeof global.S.itemsPorId.set === "function") {
+      for (let i = 0; i < meta.items.length; i++) global.S.itemsPorId.set(meta.items[i].id, meta.items[i]);
+    }
+    const hDespues = el.offsetHeight || 0;
+    if (hDespues > 0) {
+      meta.lastH = hDespues;
+      _calibrarAlturaDesdeMedicion(st, gridEl, p, hDespues, meta.items.length);
+    }
+    if (estabaArriba && mid && hAntes > 0 && hDespues > 0) {
+      const delta = hDespues - hAntes;
+      if (Math.abs(delta) > 1) mid.scrollTop = Math.max(0, mid.scrollTop + delta);
+    }
+    _tocarLru(st, p);
+    if (typeof global.S === "object" && global.S && !global.S.thumbsBase && sec && typeof global.observarThumbs === "function") {
+      global.observarThumbs(el, sec);
+    }
+  }
+
+  function _crearHtmlScroll(opts) {
+    const {gridId, total, itemsIniciales, W, renderItem, fetchPage} = opts;
+    if (!total || !W || !itemsIniciales || !itemsIniciales.length) return null;
+    const tamThumb = _tamThumbActual();
+    const cols = _colsScroll(W);
+    const colW = _colWScroll(W, cols);
+    const gridPerfecto = _esGridPerfecto();
+    const pageSize = (itemsIniciales.length < total)
+      ? itemsIniciales.length
+      : Math.max(itemsIniciales.length, cols * 10);
+    const numPages = Math.max(1, Math.ceil(total / pageSize));
+
+    let sumAr = 0;
+    for (let i = 0; i < itemsIniciales.length; i++) sumAr += _arItem(itemsIniciales[i]);
+    const avgAr = Math.max(0.75, Math.min(1.6, sumAr / Math.max(1, itemsIniciales.length)));
+
+    const st = {
+      gridId: String(gridId),
+      total: Number(total),
+      W: Number(W),
+      tamThumb,
+      cols,
+      colW,
+      gridPerfecto,
+      pageSize,
+      numPages,
+      avgAr,
+      pxPorItem: 0,
+      renderItem,
+      fetchPage,
+      pages: new Map(),
+      lru: [0],
+      enVuelo: 0,
+      token: Date.now() + Math.random(),
+    };
+    st.pages.set(0, {items: itemsIniciales.slice(), mounted: true, lastH: 0, fetching: false});
+    _scrollGrids.set(st.gridId, st);
+
+    const trozos = [];
+    trozos.push(
+      `<div class="vpage" data-vpage="0" data-mounted="1">` +
+      _renderPaginaHtml(st, itemsIniciales, 0) +
+      `</div>`
+    );
+    for (let p = 1; p < numPages; p++) {
+      trozos.push(`<div class="vpage" data-vpage="${p}" data-mounted="0" style="height:${_estAlturaPagina(st, p)}px"></div>`);
+    }
+    return `<div class="vpage-list" id="${gridId}" data-vscroll="${gridId}">${trozos.join("")}</div>`;
+  }
+
+  function _pedirPagina(st, gridEl, el, p, sec) {
+    let meta = st.pages.get(p);
+    if (!meta) {
+      meta = {items: null, mounted: false, lastH: 0, fetching: false};
+      st.pages.set(p, meta);
+    }
+    if (meta.fetching || meta.items) return;
+    if (st.enVuelo >= MAX_FETCH_CONCURRENTES) return;
+    meta.fetching = true;
+    st.enVuelo += 1;
+    const tok = st.token;
+    const offset = p * st.pageSize;
+    Promise.resolve()
+      .then(() => st.fetchPage(offset, st.pageSize))
+      .then(items => {
+        meta.fetching = false;
+        st.enVuelo = Math.max(0, st.enVuelo - 1);
+        if (tok !== st.token || !gridEl.isConnected) return;
+        const arr = Array.isArray(items) ? items : [];
+        if (!arr.length) {
+          el.classList.remove("vpage-cargando");
+          el.style.height = "0px";
+          _recortarPaginasFinales(st, gridEl, p);
+          if (sec && sec.isConnected) _actualizarScroll(sec, false);
+          return;
+        }
+        if (arr.length < st.pageSize && p + 1 < st.numPages) {
+          _recortarPaginasFinales(st, gridEl, p + 1);
+          st.total = offset + arr.length;
+        }
+        meta.items = arr;
+        if (global.S && global.S.itemsPorId && typeof global.S.itemsPorId.set === "function") {
+          for (let i = 0; i < arr.length; i++) global.S.itemsPorId.set(arr[i].id, arr[i]);
+        }
+        _tocarLru(st, p);
+        const mid = document.getElementById("mid");
+        if (mid && el.isConnected && el.offsetParent !== null) {
+          const mr = mid.getBoundingClientRect();
+          const r = el.getBoundingClientRect();
+          if (r.bottom >= mr.top - 2200 && r.top <= mr.bottom + 2200) {
+            _montarPagina(st, gridEl, el, p, sec, true);
+          } else {
+            el.classList.remove("vpage-cargando");
+          }
+        }
+        if (sec && sec.isConnected) _actualizarScroll(sec, false);
+      })
+      .catch(() => {
+        meta.fetching = false;
+        st.enVuelo = Math.max(0, st.enVuelo - 1);
+        el.classList.remove("vpage-cargando");
+      });
+  }
+
+  function _actualizarScroll(sec, _inmediato = false) {
+    if (!sec || !sec.querySelectorAll) return;
+    const mid = document.getElementById("mid");
+    if (!mid) return;
+    const mr = mid.getBoundingClientRect();
+    if (mr.height <= 0) return;
+    const listas = sec.querySelectorAll(".vpage-list[data-vscroll]");
+    if (!listas.length) return;
+
+    const topMontar = mr.top - 1000;
+    const botMontar = mr.bottom + 1400;
+    const topDes = mr.top - 4200;
+    const botDes = mr.bottom + 4200;
+    const centroY = (mr.top + mr.bottom) / 2;
+
+    for (let li = 0; li < listas.length; li++) {
+      const gridEl = listas[li];
+      if (gridEl.offsetParent === null) continue;
+      const st = _scrollGrids.get(gridEl.dataset.vscroll);
+      if (!st) continue;
+      // Calibrar altura inicial con la página 0 real si aún no se midió
+      const el0 = gridEl.children[0];
+      const m0 = st.pages.get(0);
+      if (el0 && m0 && m0.mounted && !st.pxPorItem && el0.offsetHeight > 0 && m0.items && m0.items.length) {
+        m0.lastH = el0.offsetHeight;
+        _calibrarAlturaDesdeMedicion(st, gridEl, 0, el0.offsetHeight, m0.items.length);
+      }
+      const vpages = gridEl.children;
+      const porMontar = [];
+      const porDesmontar = [];
+
+      for (let i = 0; i < vpages.length; i++) {
+        const el = vpages[i];
+        const p = Number(el.dataset.vpage);
+        if (isNaN(p)) continue;
+        const r = el.getBoundingClientRect();
+        const meta = st.pages.get(p);
+        const montada = !!(meta && meta.mounted);
+        if (montada) {
+          if (r.bottom < topDes || r.top > botDes) {
+            porDesmontar.push([el, p, r.height]);
+          }
+        } else {
+          if (r.bottom >= topMontar && r.top <= botMontar) {
+            const dist = Math.abs((r.top + r.bottom) / 2 - centroY);
+            const enPantalla = r.bottom >= mr.top && r.top <= mr.bottom;
+            porMontar.push({el, p, dist, enPantalla});
+          } else if (el.classList && el.classList.contains("vpage-cargando")) {
+            el.classList.remove("vpage-cargando");
+          }
+        }
+      }
+
+      for (let i = 0; i < porDesmontar.length; i++) {
+        const [el, p, h] = porDesmontar[i];
+        _desmontarPagina(st, el, p, h);
+      }
+
+      porMontar.sort((a, b) => a.dist - b.dist);
+      for (let i = 0; i < porMontar.length; i++) {
+        const {el, p, enPantalla} = porMontar[i];
+        const meta = st.pages.get(p);
+        if (meta && meta.items) {
+          _montarPagina(st, gridEl, el, p, sec, true);
+        } else {
+          if (enPantalla && el.classList) el.classList.add("vpage-cargando");
+          if (st.enVuelo < MAX_FETCH_CONCURRENTES) {
+            _pedirPagina(st, gridEl, el, p, sec);
+          }
+        }
+      }
+    }
+  }
+
+  function _hibernarScroll(sec) {
+    if (!sec || !sec.querySelectorAll) return;
+    const listas = sec.querySelectorAll(".vpage-list[data-vscroll]");
+    for (let li = 0; li < listas.length; li++) {
+      const gridEl = listas[li];
+      const st = _scrollGrids.get(gridEl.dataset.vscroll);
+      if (!st) continue;
+      const vpages = gridEl.children;
+      for (let i = 0; i < vpages.length; i++) {
+        const el = vpages[i];
+        const p = Number(el.dataset.vpage);
+        if (isNaN(p)) continue;
+        const meta = st.pages.get(p);
+        if (meta && meta.mounted) {
+          _desmontarPagina(st, el, p, el.offsetHeight || meta.lastH);
+        }
+      }
+    }
+  }
+
+  function _limpiarScrollContenedor(sec) {
+    if (!sec || !sec.querySelectorAll) return;
+    const listas = sec.querySelectorAll(".vpage-list[data-vscroll]");
+    for (let li = 0; li < listas.length; li++) {
+      const gid = listas[li].dataset.vscroll;
+      const st = _scrollGrids.get(gid);
+      if (st) st.token = -1;
+      _scrollGrids.delete(gid);
+    }
+  }
+
+  function _refluirScroll(gridEl) {
+    if (!gridEl || !gridEl.dataset || !gridEl.dataset.vscroll) return false;
+    const st = _scrollGrids.get(gridEl.dataset.vscroll);
+    if (!st) return false;
+    const W = gridEl.clientWidth || 0;
+    if (!W) return true;
+    const nuevoTam = _tamThumbActual();
+    const nuevasCols = _colsScroll(W);
+    const nuevoColW = _colWScroll(W, nuevasCols);
+    const nuevoGP = _esGridPerfecto();
+    const cambiaAlgo = (nuevasCols !== st.cols)
+      || (nuevoGP !== st.gridPerfecto)
+      || (Math.abs(nuevoTam - st.tamThumb) >= 1)
+      || (Math.abs(W - st.W) >= 2);
+    if (!cambiaAlgo) return true;
+
+    const mid = document.getElementById("mid");
+    let anclaIdx = 0;
+    let estabaEnCabecera = !mid || mid.scrollTop <= 20;
+    if (mid && !estabaEnCabecera) {
+      const mr = mid.getBoundingClientRect();
+      for (let i = 0; i < gridEl.children.length; i++) {
+        const el = gridEl.children[i];
+        const r = el.getBoundingClientRect();
+        if (r.bottom >= mr.top) {
+          if (r.top >= mr.top) {
+            estabaEnCabecera = true;
+          } else {
+            const p = Number(el.dataset.vpage) || 0;
+            const frac = r.height > 0 ? Math.max(0, Math.min(1, (mr.top - r.top) / r.height)) : 0;
+            anclaIdx = Math.min(st.total - 1, Math.floor((p + frac) * st.pageSize));
+          }
+          break;
+        }
+      }
+    }
+
+    const restaurarAncla = () => {
+      if (!mid || estabaEnCabecera || st.total <= 0) return;
+      const pDest = Math.min(st.numPages - 1, Math.floor(anclaIdx / st.pageSize));
+      const targetEl = gridEl.children[pDest];
+      if (!targetEl) return;
+      const mr = mid.getBoundingClientRect();
+      const tr = targetEl.getBoundingClientRect();
+      const fracP = (anclaIdx - pDest * st.pageSize) / Math.max(1, st.pageSize);
+      mid.scrollTop = Math.max(0, mid.scrollTop + (tr.top - mr.top) + Math.round(fracP * tr.height));
+    };
+
+    st.W = W;
+    st.tamThumb = nuevoTam;
+    st.cols = nuevasCols;
+    st.colW = nuevoColW;
+    st.gridPerfecto = nuevoGP;
+    st.pxPorItem = 0;
+
+    const sec = gridEl.closest(".vista") || gridEl.parentElement;
+    // En Cuadrícula perfecta, garantizar que pageSize sea múltiplo EXACTO de nuevasCols
+    // para que NUNCA quede una fila a medias entre dos páginas.
+    if (nuevoGP && st.numPages > 1 && (st.pageSize % nuevasCols !== 0)) {
+      const nuevoPS = Math.max(60, Math.min(240, Math.ceil(Math.max(nuevasCols * 12, 120) / nuevasCols) * nuevasCols));
+      st.pageSize = nuevoPS;
+      st.numPages = Math.max(1, Math.ceil(st.total / nuevoPS));
+      st.pages.clear();
+      st.lru = [];
+      st.enVuelo = 0;
+      st.token = Date.now() + Math.random();
+      const trozos = [];
+      for (let p = 0; p < st.numPages; p++) {
+        trozos.push(`<div class="vpage" data-vpage="${p}" data-mounted="0" style="height:${_estAlturaPagina(st, p)}px"></div>`);
+      }
+      gridEl.innerHTML = trozos.join("");
+      restaurarAncla();
+      if (sec) _actualizarScroll(sec, true);
+      return true;
+    }
+
+    for (let i = 0; i < gridEl.children.length; i++) {
+      const el = gridEl.children[i];
+      const p = Number(el.dataset.vpage);
+      const meta = st.pages.get(p);
+      if (meta && meta.mounted && meta.items) {
+        el.innerHTML = _renderPaginaHtml(st, meta.items, p);
+        el.style.height = "";
+        const hReal = el.offsetHeight || _estAlturaPagina(st, p);
+        meta.lastH = hReal;
+        if (!st.pxPorItem && p < st.numPages - 1 && meta.items.length) {
+          st.pxPorItem = hReal / meta.items.length;
+        }
+        if (typeof global.S === "object" && global.S && !global.S.thumbsBase && sec && typeof global.observarThumbs === "function") {
+          global.observarThumbs(el, sec);
+        }
+      } else {
+        const est = _estAlturaPagina(st, p);
+        if (meta) meta.lastH = 0;
+        el.style.height = `${est}px`;
+      }
+    }
+    restaurarAncla();
+    if (sec) _actualizarScroll(sec, true);
+    return true;
+  }
+
+  function _quitarItemsScroll(gridEl, idSet) {
+    if (!gridEl || !gridEl.dataset || !gridEl.dataset.vscroll) return false;
+    const st = _scrollGrids.get(gridEl.dataset.vscroll);
+    if (!st) return false;
+    const sec = gridEl.closest(".vista") || gridEl.parentElement;
+    const mid = document.getElementById("mid");
+    const prevY = mid ? mid.scrollTop : 0;
+
+    let primeraAfectada = st.numPages;
+    for (const [p, meta] of st.pages.entries()) {
+      if (!meta || !meta.items) continue;
+      const antes = meta.items.length;
+      meta.items = meta.items.filter(it => !idSet.has(Number(it.id)));
+      if (meta.items.length !== antes && p < primeraAfectada) primeraAfectada = p;
+    }
+    st.total = Math.max(0, st.total - idSet.size);
+    const nuevoNumPages = Math.max(0, Math.ceil(st.total / st.pageSize));
+    st.token = Date.now() + Math.random();
+    st.enVuelo = 0;
+
+    _recortarPaginasFinales(st, gridEl, nuevoNumPages);
+
+    const desde = Math.min(primeraAfectada, nuevoNumPages);
+    for (let p = desde; p < nuevoNumPages; p++) {
+      const el = gridEl.children[p];
+      const meta = st.pages.get(p);
+      if (meta) {
+        if (meta.mounted && el) {
+          el.innerHTML = _renderPaginaHtml(st, meta.items || [], p);
+        }
+        meta.items = null;
+        meta.fetching = false;
+        meta.mounted = false;
+        if (el) {
+          const h = el.offsetHeight || _estAlturaPagina(st, p);
+          el.style.height = `${h}px`;
+          el.dataset.mounted = "0";
+        }
+      }
+    }
+    if (mid) mid.scrollTop = Math.min(prevY, Math.max(0, mid.scrollHeight - mid.clientHeight));
+    if (sec) _actualizarScroll(sec, true);
+    return true;
+  }
+
+  function _irArribaScroll(sec) {
+    const mid = document.getElementById("mid");
+    if (!mid) return;
+    _yendoArribaHasta = Date.now() + 900;
+    if (mid.scrollTop > 2200 || typeof mid.scrollTo !== "function") {
+      // Desde muy abajo: salto directo instantáneo a 0 (nunca se corta a mitad de camino)
+      mid.scrollTop = 0;
+      if (sec) _actualizarScroll(sec, true);
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => {
+          mid.scrollTop = 0;
+          if (sec) _actualizarScroll(sec, true);
+        });
+      }
+      return;
+    }
+    mid.scrollTo({top: 0, behavior: "smooth"});
+    setTimeout(() => {
+      if (mid.scrollTop > 2 && Date.now() <= _yendoArribaHasta + 200) {
+        mid.scrollTop = 0;
+        if (sec) _actualizarScroll(sec, true);
+      }
+    }, 650);
+  }
+
+  function _ordenVisualScroll(gridEl) {
+    if (!gridEl || !gridEl.dataset || !gridEl.dataset.vscroll) return null;
+    const st = _scrollGrids.get(gridEl.dataset.vscroll);
+    if (!st) return null;
+    const cargadas = [];
+    for (const [p, meta] of st.pages.entries()) {
+      if (meta && Array.isArray(meta.items) && meta.items.length) cargadas.push([p, meta.items]);
+    }
+    cargadas.sort((a, b) => a[0] - b[0]);
+    const ids = [];
+    for (let i = 0; i < cargadas.length; i++) {
+      const arr = cargadas[i][1];
+      for (let j = 0; j < arr.length; j++) ids.push(Number(arr[j].id));
+    }
+    return ids;
+  }
+
+  function _asegurarVecinaVisor(gridEl, visorId, paso = 1) {
+    if (!gridEl || !gridEl.dataset || !gridEl.dataset.vscroll) return null;
+    const st = _scrollGrids.get(gridEl.dataset.vscroll);
+    if (!st) return null;
+    let pagActual = -1;
+    for (const [p, meta] of st.pages.entries()) {
+      if (meta && Array.isArray(meta.items) && meta.items.some(it => Number(it.id) === Number(visorId))) {
+        pagActual = p;
+        break;
+      }
+    }
+    if (pagActual < 0) return null;
+    const pSig = pagActual + (paso >= 0 ? 1 : -1);
+    if (pSig < 0 || pSig >= st.numPages) return null;
+    const metaSig = st.pages.get(pSig);
+    if (metaSig && metaSig.items) return null;
+    const tok = st.token;
+    return Promise.resolve()
+      .then(() => st.fetchPage(pSig * st.pageSize, st.pageSize))
+      .then(items => {
+        if (tok !== st.token) return;
+        const arr = Array.isArray(items) ? items : [];
+        st.pages.set(pSig, {items: arr, mounted: false, lastH: _estAlturaPagina(st, pSig), fetching: false});
+        if (global.S && global.S.itemsPorId && typeof global.S.itemsPorId.set === "function") {
+          for (let i = 0; i < arr.length; i++) global.S.itemsPorId.set(arr[i].id, arr[i]);
+        }
+        _tocarLru(st, pSig);
+      })
+      .catch(() => {});
+  }
+
+  function _esScrollGrid(gridEl) {
+    return !!(gridEl && gridEl.dataset && gridEl.dataset.vscroll && _scrollGrids.has(gridEl.dataset.vscroll));
+  }
+
+  global.VisionAIScroll = {
+    crearHtml: _crearHtmlScroll,
+    actualizar: _actualizarScroll,
+    hibernar: _hibernarScroll,
+    limpiarContenedor: _limpiarScrollContenedor,
+    refluir: _refluirScroll,
+    quitarItems: _quitarItemsScroll,
+    irArriba: _irArribaScroll,
+    ordenVisual: _ordenVisualScroll,
+    asegurarVecinaVisor: _asegurarVecinaVisor,
+    esScrollGrid: _esScrollGrid,
   };
 })(typeof window !== "undefined" ? window : globalThis);

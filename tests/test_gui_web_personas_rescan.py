@@ -52,15 +52,17 @@ def test_rechazo_evita_repropuesta_tras_reagrupar(tmp_path):
     assert all(row['person_id'] is None and row['state'] == 'rejected' for row in rows.values())
 
     # reagrupar (simula re-indexar / «Agrupar rostros detectados» otra vez):
-    # los rostros rechazados NO se vuelven a proponer ni a asignar
+    # los rostros rechazados NO se vuelven a proponer ni a asignar y la persona vaciada se poda
     with Catalog(db) as cat:
         assert FaceGallery(cat, umbral=0.9).cluster() == {}
-        assert cat.con.execute('SELECT COUNT(*) FROM persons').fetchone()[0] == 1
+        assert cat.con.execute('SELECT COUNT(*) FROM persons').fetchone()[0] == 0
     rows = _links(db, (ids['l1'], ids['l2']))
     assert all(row['person_id'] is None and row['state'] == 'rejected' for row in rows.values())
 
-    # un único «Deshacer» restaura personas y estados previos
+    # un único «Deshacer» restaura la persona podada y los estados previos
     assert api.deshacer()['ok']
+    with Catalog(db) as cat:
+        assert cat.con.execute('SELECT COUNT(*) FROM persons').fetchone()[0] == 1
     rows = _links(db, (ids['l1'], ids['l2']))
     assert rows[ids['l1']]['person_id'] == pid and rows[ids['l1']]['state'] == 'auto'
     assert rows[ids['l2']]['person_id'] == pid and rows[ids['l2']]['state'] == 'auto'

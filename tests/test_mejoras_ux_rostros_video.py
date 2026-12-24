@@ -934,7 +934,7 @@ def test_miniaturas_cache_hit_libre_de_scan_y_scroll_rapido(tmp_path, monkeypatc
     # Restaurar pestaña Galería conserva galeriaLista=true para que el scroll infinito siga cargando
     assert 'if (v === "galeria") {\n    galeriaLista = false;' in js or 'if (v === "galeria") {\r\n    galeriaLista = false;' in js
     idx_rest = js.index("if (puedeRestaurar) {")
-    bloque_rest = js[idx_rest:idx_rest + 1800]
+    bloque_rest = js[idx_rest:idx_rest + 2200]
     assert 'if (vista === "galeria") {' in bloque_rest
     assert "galeriaLista = true;" in bloque_rest
     assert "if (_huecoScrollSentinel() >= 0) programarCatchupScroll();" in bloque_rest
@@ -1390,3 +1390,446 @@ def test_albumes_lote_duplicados_y_rostros_en_paralelo_y_vgrid_sin_huecos(tmp_pa
     assert 'ic("eye")' not in bloque_alb
     assert 'data-accion="album-abrir"' in bloque_alb
     assert 'data-accion="album-sel-toggle"' in bloque_alb
+
+
+def test_subcarp_colapsable_album_contenedor_personas_fusion_y_fix_renombrar():
+    """Verifica las 4 mejoras UX de la tanda actual:
+    1) Subcarpetas desvinculadas colapsables por defecto en Ajustes.
+    2) Álbumes con contenedor interno propio (#albIndiceVista / #albAbiertaVista), sin redirigir a Galería.
+    3) Tarjetas de Personas clicables completas (sin botón ojo) + fusión desde 1 persona con buscador.
+    4) Fix del doble diálogo al pulsar Enter renombrando dentro de una persona.
+    """
+    web_dir = Path(__file__).resolve().parent.parent / "src" / "visionai" / "gui_web" / "web"
+    app_js = (web_dir / "app.js").read_text(encoding="utf-8")
+    pers_js = (web_dir / "js" / "personas.js").read_text(encoding="utf-8")
+    css = (web_dir / "app.css").read_text(encoding="utf-8")
+    html = (web_dir / "index.html").read_text(encoding="utf-8")
+
+    # 1) Subcarpetas desvinculadas colapsables por defecto
+    assert 'data-accion="subcarp-excl-toggle"' in app_js
+    assert 'case "subcarp-excl-toggle":' in app_js
+    assert "exclAbierta: false" in app_js
+    assert ".subcarp-excl-toggle" in css and ".subcarp-excl-body[hidden]" in css
+
+    # 2) Álbumes con contenedor interno propio (sin go("galeria"))
+    assert 'id="albIndiceVista"' in app_js and 'id="albAbiertaVista"' in app_js
+    assert 'id="grid-album"' in app_js and 'data-accion="album-volver"' in app_js
+    assert "async function cargarMasAlbum()" in app_js
+    assert 'case "album-volver":' in app_js and 'case "album-quitar-sel":' in app_js
+    idx_aa = app_js.index('case "album-abrir":')
+    idx_av = app_js.index('case "album-volver":')
+    assert 'go("galeria"' not in app_js[idx_aa:idx_av]
+
+    # 3) Personas: tarjeta clicable completa (sin botón ojo), modo selección y fusión con 1+ personas
+    idx_tp = pers_js.index("function _tarjetaPersonaHtml(p)")
+    bloque_tp = pers_js[idx_tp:idx_tp + 1200]
+    assert 'data-accion="persona-fotos"' in bloque_tp
+    assert 'data-accion="pers-sel"' in bloque_tp
+    assert 'ic("eye")' not in bloque_tp
+    assert 'data-accion="pers-modo-sel"' in pers_js
+    assert 'case "pers-modo-sel":' in app_js
+    idx_fl = app_js.index('case "pers-fusionar-lote":')
+    idx_rl = app_js.index('case "pers-rechazar-lote":')
+    bloque_fl = app_js[idx_fl:idx_rl]
+    assert "ids.length < 2" not in bloque_fl
+    assert "permitirCrear: true" in bloque_fl
+    assert "Fusionar con…" in html
+
+    # 4) Fix del doble diálogo al pulsar Enter al renombrar una persona
+    idx_dp = app_js.index("function dlgPrompt(")
+    bloque_dp = app_js[idx_dp:idx_dp + 1600]
+    assert "e.preventDefault();" in bloque_dp and "e.stopPropagation();" in bloque_dp
+    idx_cd = app_js.index("function cerrarDialogo()")
+    bloque_cd = app_js[idx_cd:idx_cd + 600]
+    assert "setTimeout(() => _restaurarFoco(prev), 0)" in bloque_cd
+    idx_pr = app_js.index('case "persona-renombrar":')
+    idx_pb = app_js.index('case "persona-borrar":')
+    bloque_pr = app_js[idx_pr:idx_pb]
+    assert '$$("#persAbiertaVista [data-n]")' in bloque_pr
+
+
+def test_personas_scroll_borrado_visor_scroll_y_responsive():
+    """Verifica:
+    1) persona-borrar usa actualizarTarjetasPersonasEnSitio (no reaparece tras hibernar/volver).
+    2) _restaurarIndiceScroll + VisionAIVirtual.ubicarItem anclan la tarjeta al salir de una persona.
+    3) Visor con .visor-info-scroll desplazable + .visor-acc fija + filas agrupadas .visor-face-row.
+    4) Responsive: la barra lateral nunca desaparece (rail compacto <=820px) y el visor adapta a <=860px / <=680px alto.
+    """
+    web_dir = Path(__file__).resolve().parent.parent / "src" / "visionai" / "gui_web" / "web"
+    app_js = (web_dir / "app.js").read_text(encoding="utf-8")
+    vjs = (web_dir / "js" / "virtual_chunks.js").read_text(encoding="utf-8")
+    css = (web_dir / "app.css").read_text(encoding="utf-8")
+
+    # 1) Borrar persona sincroniza chunks virtuales (no reaparece al entrar/salir de otra persona)
+    idx_pb = app_js.index('case "persona-borrar":')
+    idx_pf = app_js.index('case "persona-fusionar":')
+    bloque_pb = app_js[idx_pb:idx_pf]
+    assert "actualizarTarjetasPersonasEnSitio([id], [], false)" in bloque_pb
+    assert "card.remove()" not in bloque_pb
+
+    # 2) Restauración de scroll anclada a la tarjeta pulsada
+    assert "function _restaurarIndiceScroll(" in app_js
+    assert "function ubicarItem(" in vjs and "ubicarItem," in vjs
+    idx_pv = app_js.index('case "pers-volver":')
+    bloque_pv = app_js[idx_pv:idx_pv + 1200]
+    assert "_restaurarIndiceScroll(" in bloque_pv
+
+    # 3) Visor: contenedor desplazable + pie fijo + rostros agrupados en filas ordenadas
+    assert 'class="visor-info-scroll"' in app_js
+    assert 'class="visor-face-list"' in app_js and 'class="visor-face-row' in app_js
+    assert 'class="visor-sec-acc"' in app_js
+    assert ".visor-info-scroll{" in css and "grid-template-rows:minmax(0,1fr)" in css
+    assert ".visor-face-row{" in css
+
+    # 4) Responsive en ventanas estrechas y bajas
+    assert ".col-side{display:none}" not in css
+    assert "@media (max-width: 860px)" in css
+    assert "@media (max-height: 680px)" in css
+
+
+def test_reasignar_persona_y_recuadro_rostro_manual_con_deshacer(tmp_path):
+    """Cambiar una foto de una persona a otra, descartar falsos positivos sueltos
+    y trazar un recuadro facial manual en el visor con soporte completo de Deshacer."""
+    cat_path = tmp_path / "manual_faces.db"
+    f1 = _crear_foto(tmp_path / "foto_a.jpg", (120, 80, 60))
+    f2 = _crear_foto(tmp_path / "foto_manual.jpg", (60, 120, 180))
+    with Catalog(cat_path) as cat:
+        fid1 = cat.add_file(f1, is_video=False, width=200, height=200, mtime=10.0, size=f1.stat().st_size)
+        fid2 = cat.add_file(f2, is_video=False, width=300, height=240, mtime=11.0, size=f2.stat().st_size)
+        p_ana = cat.create_person("Ana")
+        p_luis = cat.create_person("Luis")
+        lid_a = cat.add_face_link(fid1, (10, 10, 80, 80), person_id=p_ana, state="auto")
+        lid_fp = cat.add_face_link(fid2, (5, 5, 30, 30), person_id=None, state="auto")
+
+    api = Api(cat_path, salida=tmp_path / "out_mf")
+    try:
+        # 1) Reasignar foto_a de Ana -> Luis directamente
+        r_re = api.caras_reasignar([fid1], p_ana, p_luis)
+        assert r_re["ok"] is True and r_re["cambios"] == 1 and r_re["destino_id"] == p_luis
+        assert api.listar({"persona_id": p_ana})["total"] == 0
+        assert api.listar({"persona_id": p_luis})["total"] == 1
+        # Deshacer devuelve la foto a Ana
+        assert api.deshacer()["ok"] is True
+        assert api.listar({"persona_id": p_ana})["total"] == 1
+        assert api.listar({"persona_id": p_luis})["total"] == 0
+
+        # Reasignar creando una persona nueva sobre la marcha
+        r_new = api.caras_reasignar([fid1], p_ana, None, "Sofía")
+        assert r_new["ok"] is True and r_new["destino_nombre"] == "Sofía"
+        p_sofia = r_new["destino_id"]
+        assert api.listar({"persona_id": p_sofia})["total"] == 1
+
+        # 2) Descartar un falso positivo sin asignar (lid_fp) y luego trazar recuadro manual real
+        r_fp = api.cara_link_rechazar(lid_fp)
+        assert r_fp["ok"] is True
+        r_man = api.cara_manual_asociar(fid2, [80, 50, 190, 170], p_luis)
+        assert r_man["ok"] is True and r_man["bbox"] == [80, 50, 190, 170]
+        assert api.listar({"persona_id": p_luis})["total"] == 1
+
+        # El detalle devuelve el recuadro manual visible de inmediato (no ocultado por sin_huella)
+        det = api.detalle(fid2)
+        assert det["ok"] is True
+        activas = [c for c in det["caras"] if c["state"] != "rejected"]
+        assert len(activas) == 1
+        assert activas[0]["persona_id"] == p_luis
+        assert activas[0]["bbox"] == [80, 50, 190, 170]
+
+        # La portada manual recoge el recuadro exacto
+        rp = api.persona_portada(p_luis, fid2)
+        assert rp["ok"] is True and rp["portada_bbox"] == [80, 50, 190, 170]
+
+        # Deshacer elimina el recuadro creado manualmente sin dejar huérfanos
+        assert api.deshacer()["ok"] is True
+        assert api.listar({"persona_id": p_luis})["total"] == 0
+    finally:
+        api.cerrar()
+
+    # 3) Contratos UI
+    web_dir = Path(__file__).resolve().parent.parent / "src" / "visionai" / "gui_web" / "web"
+    app_js = (web_dir / "app.js").read_text(encoding="utf-8")
+    html = (web_dir / "index.html").read_text(encoding="utf-8")
+    css = (web_dir / "app.css").read_text(encoding="utf-8")
+    assert 'data-accion="visor-cara-reasignar"' in app_js and 'case "visor-cara-reasignar":' in app_js
+    assert 'data-accion="pers-foto-reasignar"' in html and 'case "pers-foto-reasignar":' in app_js
+    assert 'data-accion="visor-dibujar-rostro"' in app_js and "function _cablearDibujoRostro(" in app_js
+    assert 'data-accion="visor-link-rechazar"' in app_js and 'case "visor-link-rechazar":' in app_js
+    assert ".visor-face-draft" in css and ".visor-pic-wrap.dibujando-rostro" in css
+
+
+def test_rebalanceo_al_quitar_foco_dialogo_y_estilos_independientes_por_categoria():
+    """Verifica:
+    1) quitarItemsEnSitio reordena columnas automáticamente (_rebalancearGridTrasQuitar)
+       y filtrarChunks reempaqueta vgrid-wrap para eliminar huecos.
+    2) El diálogo de búsqueda evita recortes del foco con Tab y alinea el botón «Crear…».
+    3) El tamaño (tamPorVista) y el factor de forma (gridPorVista) son independientes por categoría.
+    """
+    web_dir = Path(__file__).resolve().parent.parent / "src" / "visionai" / "gui_web" / "web"
+    app_js = (web_dir / "app.js").read_text(encoding="utf-8")
+    vjs = (web_dir / "js" / "virtual_chunks.js").read_text(encoding="utf-8")
+    css = (web_dir / "app.css").read_text(encoding="utf-8")
+
+    # 1) Rebalanceo automático sin huecos al quitar archivos o tarjetas
+    assert "function _rebalancearGridTrasQuitar(" in app_js
+    idx_qi = app_js.index("function quitarItemsEnSitio(ids)")
+    idx_qc = app_js.index("function quitarCarpetasEnSitio(")
+    bloque_qi = app_js[idx_qi:idx_qc]
+    assert "_rebalancearGridTrasQuitar(" in bloque_qi
+    assert "vgridsAfectados" in vjs and "_reconstruirVgridWrap(w, gid, todos" in vjs
+
+    # 2) Foco limpio con Tab en .dlg-list y botón «+ Crear…» alineado
+    assert ".dlg-op:focus-visible{" in css
+    assert ".dlg-op > .ic:last-child{" in css
+    assert ".dlg-crear-btn b {" in css
+
+    # 3) Tamaño y cuadrícula independientes por categoría
+    assert "function claveEstiloVista(" in app_js
+    assert "function sincronizarEstiloVista(" in app_js
+    assert "TAM_POR_VISTA_KEY" in app_js and "GRID_POR_VISTA_KEY" in app_js
+    assert '"carpetas_abierta"' in app_js and '"personas_abierta"' in app_js and '"albumes_abierto"' in app_js
+
+    # 4) Bajar de golpe con la barra de scroll nunca cae en un vacío de 24 000 px en blanco
+    assert "function _asegurarSentinelNoPasado()" in app_js
+    assert "const PASO = 24000;" not in app_js
+    assert "catchupScrollRacha < 4" not in app_js
+
+
+def test_scroll_virtual_acceso_aleatorio_y_saltos_offset(tmp_path):
+    """Verifica el motor VisionAIScroll de acceso aleatorio real por páginas
+    (barra de tamaño fijo sin encogerse ni regresar) y saltos directos por OFFSET en SQLite."""
+    cat_path = tmp_path / "scroll_jump.db"
+    with Catalog(cat_path) as cat:
+        for i in range(60):
+            p = tmp_path / f"img_{i:03d}.jpg"
+            p.write_bytes(b"\xff\xd8\xff\xd9")
+            cat.add_file(p, is_video=False, width=400, height=300, mtime=1000.0 + i, size=100 + i)
+
+    api = Api(cat_path, salida=tmp_path / "out_sj")
+    try:
+        p0 = api.listar({"orden": "recientes", "limite": 12, "offset": 0})
+        assert p0["total"] == 60 and len(p0["items"]) == 12
+        # Salto directo al 50% (offset=30) y al final (offset=48) sin cargar las páginas intermedias
+        p_mid = api.listar({"orden": "recientes", "limite": 12, "offset": 30, "omitir_total": True})
+        p_end = api.listar({"orden": "recientes", "limite": 12, "offset": 48, "omitir_total": True})
+        assert len(p_mid["items"]) == 12 and len(p_end["items"]) == 12
+        ids_0 = {it["id"] for it in p0["items"]}
+        ids_mid = {it["id"] for it in p_mid["items"]}
+        ids_end = {it["id"] for it in p_end["items"]}
+        assert ids_0.isdisjoint(ids_mid) and ids_mid.isdisjoint(ids_end) and ids_0.isdisjoint(ids_end)
+        # El último bloque contiene los mtime más antiguos en orden recientes
+        assert p0["items"][0]["mtime"] > p_mid["items"][0]["mtime"] > p_end["items"][0]["mtime"]
+    finally:
+        api.cerrar()
+
+    web_dir = Path(__file__).resolve().parent.parent / "src" / "visionai" / "gui_web" / "web"
+    vjs = (web_dir / "js" / "virtual_chunks.js").read_text(encoding="utf-8")
+    app_js = (web_dir / "app.js").read_text(encoding="utf-8")
+    pers_js = (web_dir / "js" / "personas.js").read_text(encoding="utf-8")
+    css = (web_dir / "app.css").read_text(encoding="utf-8")
+    assert "global.VisionAIScroll = {" in vjs
+    assert "MAX_FETCH_CONCURRENTES" in vjs and "vpage-cargando" in vjs
+    assert "function _renderJustificadoHtml(" in vjs and "function _recortarPaginasFinales(" in vjs
+    assert "function _irArribaScroll(" in vjs and "irArriba: _irArribaScroll" in vjs
+    assert 'if (typeof window !== "undefined") window.S = S;' in app_js
+    assert "window.VisionAIScroll.irArriba(" in app_js
+    assert "function construirGridVirtual(" in app_js
+    assert 'construirGridVirtual(\n      "grid",' in app_js or 'construirGridVirtual(\r\n      "grid",' in app_js
+    assert '"grid-carpeta",' in app_js and '"grid-album",' in app_js and '"grid-papelera",' in app_js
+    assert '"grid-persona",' in pers_js
+    assert ".vpage-list {" in css and ".vpage.vpage-cargando {" in css and ".jrow {" in css
+
+
+def test_fijar_personas_exclusivas_en_archivo_o_lote_con_deshacer(tmp_path):
+    """Fijar «solo 1 persona» o «solo un grupo elegido» en uno o varios archivos
+    quita todas las demás personas (anti-rescan), conserva las elegidas y deshace todo en 1 paso."""
+    cat_path = tmp_path / "fijar_pers.db"
+    f1 = _crear_foto(tmp_path / "g1.jpg", (100, 90, 80))
+    f2 = _crear_foto(tmp_path / "g2.jpg", (80, 100, 120))
+    with Catalog(cat_path) as cat:
+        fid1 = cat.add_file(f1, is_video=False, width=300, height=200, mtime=10.0, size=f1.stat().st_size)
+        fid2 = cat.add_file(f2, is_video=False, width=300, height=200, mtime=11.0, size=f2.stat().st_size)
+        p_ana = cat.create_person("Ana")
+        p_luis = cat.create_person("Luis")
+        p_extra = cat.create_person("Extra")
+        # f1 tenía a Ana + Extra + un falso positivo sin asignar
+        cat.add_face_link(fid1, (10, 10, 80, 80), person_id=p_ana, state="auto")
+        cat.add_face_link(fid1, (120, 10, 180, 80), person_id=p_extra, state="auto")
+        cat.add_face_link(fid1, (200, 10, 250, 80), person_id=None, state="auto")
+        # f2 tenía solo a Extra
+        cat.add_face_link(fid2, (20, 20, 90, 90), person_id=p_extra, state="auto")
+
+    api = Api(cat_path, salida=tmp_path / "out_fp")
+    try:
+        # 1) Fijar «solo Ana y Luis» en ambos archivos (lote) + crear una persona nueva «Marta»
+        r = api.caras_fijar_personas([fid1, fid2], [p_ana, p_luis], ["Marta"])
+        assert r["ok"] is True and r["archivos"] == 2
+        assert len(r["personas"]) == 3
+        p_marta = next(p["id"] for p in r["personas"] if p["nombre"] == "Marta")
+
+        # Extra ya NO aparece en ninguno de los dos archivos
+        assert api.listar({"persona_id": p_extra})["total"] == 0
+        # Ana, Luis y Marta aparecen en ambos archivos
+        assert api.listar({"persona_id": p_ana})["total"] == 2
+        assert api.listar({"persona_id": p_luis})["total"] == 2
+        assert api.listar({"persona_id": p_marta})["total"] == 2
+
+        # En detalle(fid1) solo salen activas Ana, Luis y Marta (ni Extra ni el falso positivo)
+        det1 = api.detalle(fid1)
+        activas_ids = {c["persona_id"] for c in det1["caras"] if c["state"] != "rejected"}
+        assert activas_ids == {p_ana, p_luis, p_marta}
+
+        # 2) Deshacer revierte todo el lote de golpe: vuelve Extra y desaparecen los añadidos manuales
+        assert api.deshacer()["ok"] is True
+        assert api.listar({"persona_id": p_extra})["total"] == 2
+        assert api.listar({"persona_id": p_ana})["total"] == 1
+        assert api.listar({"persona_id": p_luis})["total"] == 0
+        assert api.listar({"persona_id": p_marta})["total"] == 0
+
+        # 3) Fijar «solo 1 persona» (Ana) en f2 (que tenía 1 recuadro real de Extra): reutiliza el recuadro
+        r1 = api.caras_fijar_personas([fid2], [p_ana], [])
+        assert r1["ok"] is True
+        det2 = api.detalle(fid2)
+        activas2 = [c for c in det2["caras"] if c["state"] != "rejected"]
+        assert len(activas2) == 1 and activas2[0]["persona_id"] == p_ana
+        assert activas2[0]["bbox"] == [20, 20, 90, 90]
+    finally:
+        api.cerrar()
+
+    # 4) Contratos UI
+    web_dir = Path(__file__).resolve().parent.parent / "src" / "visionai" / "gui_web" / "web"
+    app_js = (web_dir / "app.js").read_text(encoding="utf-8")
+    html = (web_dir / "index.html").read_text(encoding="utf-8")
+    css = (web_dir / "app.css").read_text(encoding="utf-8")
+    assert "function dlgPersonasExclusivas(" in app_js and "async function accionFijarPersonas(" in app_js
+    assert 'data-accion="visor-personas-fijar"' in app_js and 'case "visor-personas-fijar":' in app_js
+    assert 'data-accion="cara-fijar-personas"' in html and 'case "cara-fijar-personas":' in app_js
+    assert ".dlg-chips{" in css and ".dlg-op.sel{" in css
+
+
+def test_visor_rechazar_personas_en_lote_y_poda_automatica_sin_archivos(tmp_path):
+    """Seleccionar varias personas en el visor para marcar «No pertenecen» en un clic,
+    eliminación automática de personas que quedan con 0 archivos y restauración con Deshacer."""
+    cat_path = tmp_path / "poda_auto.db"
+    f1 = _crear_foto(tmp_path / "p1.jpg", (90, 90, 90))
+    f2 = _crear_foto(tmp_path / "p2.jpg", (120, 120, 120))
+    with Catalog(cat_path) as cat:
+        fid1 = cat.add_file(f1, is_video=False, width=300, height=200, mtime=10.0, size=f1.stat().st_size)
+        fid2 = cat.add_file(f2, is_video=False, width=300, height=200, mtime=11.0, size=f2.stat().st_size)
+        p_real = cat.create_person("Real")
+        p_solo1 = cat.create_person("Falsa1")
+        p_solo2 = cat.create_person(None)  # anónima solo en f1
+        cat.add_face_link(fid1, (10, 10, 60, 60), person_id=p_real, state="auto")
+        cat.add_face_link(fid2, (10, 10, 60, 60), person_id=p_real, state="auto")
+        cat.add_face_link(fid1, (90, 10, 140, 60), person_id=p_solo1, state="auto")
+        cat.add_face_link(fid1, (160, 10, 210, 60), person_id=p_solo2, state="auto")
+
+    api = Api(cat_path, salida=tmp_path / "out_pa")
+    try:
+        assert {p["id"] for p in api.personas_lista()} == {p_real, p_solo1, p_solo2}
+        # Rechazar en lote Falsa1 y anónima desde el visor sobre f1
+        r = api.caras_rechazar_personas_de_archivo(fid1, [p_solo1, p_solo2])
+        assert r["ok"] is True and r["cambios"] == 2
+        # Al quedarse sin archivos, ambas se eliminan automáticamente del catálogo
+        assert set(r["personas_eliminadas"]) == {p_solo1, p_solo2}
+        assert [p["id"] for p in api.personas_lista()] == [p_real]
+
+        # Deshacer restaura ambas personas (incluido su nombre) y sus vínculos
+        assert api.deshacer()["ok"] is True
+        por_id = {p["id"]: p["nombre"] for p in api.personas_lista()}
+        assert set(por_id.keys()) == {p_real, p_solo1, p_solo2}
+        assert por_id[p_solo1] == "Falsa1"
+
+        # También al rechazar la única foto de Falsa1 con caras_rechazar, se elimina automáticamente
+        r_uno = api.caras_rechazar([fid1], p_solo1)
+        assert r_uno["ok"] is True and r_uno["personas_eliminadas"] == [p_solo1]
+        assert p_solo1 not in {p["id"] for p in api.personas_lista()}
+
+        # Fusionar varias personas detectadas en el mismo archivo (mismo flujo que visor-caras-fusionar-lote)
+        assert api.deshacer()["ok"] is True
+        r_fus = api.personas_fusionar([p_real, p_solo1, p_solo2], p_real)
+        assert r_fus["ok"] is True and r_fus["n"] == 2
+        assert [p["id"] for p in api.personas_lista()] == [p_real]
+        with Catalog(cat_path) as cat:
+            caras_f1 = [c for c in cat.links_for_file(fid1) if c["state"] != "rejected"]
+        assert len(caras_f1) == 3 and all(c["person_id"] == p_real for c in caras_f1)
+        assert api.deshacer()["ok"] is True
+        assert {p["id"] for p in api.personas_lista()} == {p_real, p_solo1, p_solo2}
+    finally:
+        api.cerrar()
+
+    web_dir = Path(__file__).resolve().parent.parent / "src" / "visionai" / "gui_web" / "web"
+    app_js = (web_dir / "app.js").read_text(encoding="utf-8")
+    css = (web_dir / "app.css").read_text(encoding="utf-8")
+    assert 'data-accion="visor-cara-sel"' in app_js and 'case "visor-cara-sel":' in app_js
+    assert 'data-accion="visor-cara-no-persona"' in app_js and 'case "visor-cara-no-persona":' in app_js
+    assert 'data-accion="visor-caras-fusionar-lote"' in app_js and 'case "visor-caras-fusionar-lote":' in app_js
+    assert 'data-accion="visor-caras-no-personas-lote"' in app_js and 'case "visor-caras-no-personas-lote":' in app_js
+    assert 'data-accion="visor-caras-rechazar-lote"' in app_js and 'case "visor-caras-rechazar-lote":' in app_js
+    assert "function _cablearCarasVideo(" in app_js and "vp._enfocarCara" in app_js
+    assert "async function _aplicarPersonasEliminadasUI(" in app_js
+    assert ".vfr-chk{" in css and ".visor-face-batch{" in css and ".visor-face-box.sel" in css
+    assert ".vp-face-box.azul{" in css and ".vfr-ts.activa{" in css
+
+
+def test_hevc_yuvj420p_personas_resumen_y_cero_parpadeo(tmp_path):
+    """Verifica:
+    1) HEVC con pix_fmt full-range (yuvj420p / color_range=pc, grabaciones de pantalla iOS)
+       y formatos 4:2:2/4:4:4 evitan el intento nativo con pantalla negra en WebView2.
+    2) personas_lista() (CTE de una sola pasada) y personas_resumen(ids) devuelven
+       los mismos conteos/portadas con consulta O(k).
+    3) Contratos anti-parpadeo en JS: mismoVideoVivo, detectarSinImagen,
+       reempaquetado DOM-preserving en virtual_chunks y buscador instantáneo en Personas.
+    """
+    from visionai.gui_web.video_cache import CacheVideos
+
+    vc = CacheVideos(tmp_path / "vc", ffmpeg="ffmpeg", ffprobe=None, sondear=False)
+    # Grabación de pantalla iOS: HEVC Main yuvj420p (pc) + AAC en .mp4 -> directo a HLS/transcod
+    info_ios = {"video": "hevc", "audio": "aac", "w": 1180, "h": 2556, "pix": "yuvj420p", "color_range": "pc"}
+    assert vc.es_nativo_web(info_ios) is False
+    assert vc.intentable_nativo(info_ios, ".mp4") is False
+    # HEVC 8-bit estándar (yuv420p, tv) sigue siendo intentable nativo
+    info_hevc_tv = {"video": "hevc", "audio": "aac", "w": 1920, "h": 1080, "pix": "yuv420p", "color_range": "tv"}
+    assert vc.intentable_nativo(info_hevc_tv, ".mp4") is True
+    # H.264 4:4:4 tampoco se marca como nativo web
+    info_444 = {"video": "h264", "audio": "aac", "w": 1920, "h": 1080, "pix": "yuv444p"}
+    assert vc.es_nativo_web(info_444) is False
+
+    # personas_lista (CTE) y personas_resumen(ids) en catálogo temporal
+    cat_path = tmp_path / "perf_personas.db"
+    f1 = _crear_foto(tmp_path / "c1.jpg", (50, 80, 120))
+    f2 = _crear_foto(tmp_path / "c2.jpg", (90, 110, 60))
+    with Catalog(cat_path) as cat:
+        fid1 = cat.add_file(f1, is_video=False, width=200, height=200, mtime=10.0, size=f1.stat().st_size)
+        fid2 = cat.add_file(f2, is_video=True, width=200, height=200, mtime=11.0, size=f2.stat().st_size)
+        p1 = cat.create_person("Ana")
+        p2 = cat.create_person(None)
+        cat.add_face_link(fid1, (10, 10, 50, 50), person_id=p1, state="auto")
+        cat.add_face_link(fid2, (20, 20, 60, 60), person_id=p1, state="auto", time_ms=1000)
+        cat.add_face_link(fid1, (80, 10, 120, 50), person_id=p2, state="auto")
+
+    api = Api(cat_path, salida=tmp_path / "out_pp")
+    try:
+        todas = api.personas_lista()
+        assert len(todas) == 2
+        res_p1 = api.personas_resumen([p1])
+        assert len(res_p1) == 1
+        assert res_p1[0] == next(p for p in todas if p["id"] == p1)
+        assert res_p1[0]["fotos"] == 1 and res_p1[0]["videos"] == 1 and res_p1[0]["portada_id"] == fid1
+    finally:
+        api.cerrar()
+
+    web_dir = Path(__file__).resolve().parent.parent / "src" / "visionai" / "gui_web" / "web"
+    app_js = (web_dir / "app.js").read_text(encoding="utf-8")
+    pjs = (web_dir / "js" / "personas.js").read_text(encoding="utf-8")
+    vjs = (web_dir / "js" / "virtual_chunks.js").read_text(encoding="utf-8")
+    assert "const mismoVideoVivo =" in app_js and "detectarSinImagen" in app_js and "totalVideoFrames" in app_js
+    assert 'data-accion="visor-caras-sel-todas"' in app_js
+    assert "personas_resumen" in pjs and "persBusqInput" in pjs and 'data-accion="pers-abierta-no-persona"' in pjs
+    assert "nodosExistentes" in vjs and "div.appendChild(ex)" in vjs
+
+
+
+
+
+
+
+

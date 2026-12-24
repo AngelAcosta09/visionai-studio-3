@@ -1364,7 +1364,12 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
                               "requiere_revision": bool(links) and vigente is not True,
                               "motivo": motivo}
             caras = []
-            for l in links if vigente is True else []:
+            # Los vínculos automáticos requieren huella vigente; los aceptados manualmente
+            # se muestran siempre mientras el archivo exista sin haberse modificado.
+            links_visibles = links if vigente is True else (
+                [l for l in links if l["state"] == "accepted"] if vigente is not False else []
+            )
+            for l in links_visibles:
                 nombre_persona = None
                 if l["person_id"] is not None:
                     fila = cat.con.execute("SELECT name FROM persons WHERE id=?",

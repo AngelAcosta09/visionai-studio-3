@@ -79,17 +79,23 @@ function galeriaPreparada(h) {
 
 /* ---- ÁLBUM -------------------------------------------------------------- */
 
-test('la X del chip de un álbum borra el filtro y recupera toda la galería', async () => {
+test('abrir un álbum usa su contenedor interno sin redirigir a galería, y fil-limpiar-ctx limpia filtros en galería', async () => {
   const h = harness();
   const reqs = [];
-  h.sections.set('#v-albumes', root());
+  const albSec = root();
+  h.sections.set('#v-albumes', albSec);
   galeriaPreparada(h);
   h.api.albums_lista = () => [{id: 4, nombre: 'Playa', n: 2}];
   listarSimulado(h, reqs);
   h.run('S.vista = "albumes";');
-  // navegación desde Álbumes → galería filtrada por el álbum, con chip
-  h.context.btn = {dataset: {accion: 'album-abrir', id: '4'}};
+  // abrir álbum permanece en Álbumes (contenedor propio, igual que Carpetas)
+  h.context.btn = {dataset: {accion: 'album-abrir', id: '4', n: 'Playa'}};
   await h.run('manejarAccion(btn)');
+  assert.equal(h.run('S.vista'), 'albumes', 'abrir álbum no debe redirigir a la galería');
+  assert.equal(h.run('S.alb.abierto.id'), 4);
+  assert.equal(h.run('S.alb.abierto.nombre'), 'Playa');
+  // en galería, si existe un filtro contextual de álbum, la X del chip lo limpia
+  await h.run('go("galeria", {album_id: 4}, "Álbum: Playa")');
   assert.equal(h.run('S.filtros.album_id'), 4);
   assert.equal(h.run('S.ctxNombre'), 'Álbum: Playa');
   const gal = h.sections.get('#v-galeria');

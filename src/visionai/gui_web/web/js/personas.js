@@ -35,19 +35,60 @@ function _resaltarTarjetaPersona(card) {
 
 function _tarjetaPersonaHtml(p) {
   const sel = S.persSel.has(p.id) ? " sel" : "";
+  const ms = (S.pers.modoSel || S.persSel.size > 0) ? " modo-sel" : "";
   const conteoTxt = _conteoPersonaTxt(p);
   const imgAttrs = typeof attrsThumbFace === "function"
     ? attrsThumbFace(p.portada_id, p.portada_bbox)
     : attrsThumb(p.portada_id);
-  return `<div class="card-t glass${sel}" data-accion="pers-sel" data-id="${p.id}" title="Pulsa para seleccionarla: fusiona varias tarjetas en una identidad o márcalas «no son personas»">` +
-    `<div class="cover"><span class="cbx">${ic("check")}</span>${p.portada_id ? `<img ${imgAttrs} alt="">` : `<span class="ph-na">${ic("user")}</span>`}</div>` +
+  return `<div class="card-t glass pers-card${sel}${ms}" data-accion="persona-fotos" data-id="${p.id}" data-n="${esc(p.nombre)}" role="button" tabindex="0" title="Abrir archivos de ${esc(p.nombre)}">` +
+    `<div class="cover"><span class="cbx" data-accion="pers-sel" data-id="${p.id}" title="Seleccionar persona">${ic("check")}</span>${p.portada_id ? `<img ${imgAttrs} alt="">` : `<span class="ph-na">${ic("user")}</span>`}</div>` +
     `<div class="card-t-info"><b>${esc(p.nombre)}</b><span>${conteoTxt}</span></div>` +
     `<div class="card-t-acc">` +
-    `<button class="mini" data-accion="persona-fotos" data-id="${p.id}" data-n="${esc(p.nombre)}" title="Ver sus fotos aquí mismo">${ic("eye")}</button>` +
-    `<button class="mini" data-accion="persona-fusionar" data-id="${p.id}" data-n="${esc(p.nombre)}" title="Fusionar con otra persona (el mismo individuo en varias tarjetas)">${ic("people")}</button>` +
+    `<button class="mini" data-accion="persona-fusionar" data-id="${p.id}" data-n="${esc(p.nombre)}" title="Fusionar con otra persona (despliega buscador de personas)">${ic("people")}</button>` +
     `<button class="mini" data-accion="persona-renombrar" data-id="${p.id}" data-n="${esc(p.nombre)}" title="Renombrar">${ic("edit")}</button>` +
     `<button class="mini danger" data-accion="persona-borrar" data-id="${p.id}" data-n="${esc(p.nombre)}" title="Eliminar">${ic("trash")}</button>` +
     `</div></div>`;
+}
+
+function _filtrarListaPersonas(lista) {
+  const q = (S.pers.q || "").trim().toLowerCase();
+  const f = S.pers.filtro || "todas";
+  return (lista || []).filter(p => {
+    if (f === "con_nombre" && p.anonyma) return false;
+    if (f === "sin_nombre" && !p.anonyma) return false;
+    if (q && !(p.nombre || "").toLowerCase().includes(q)) return false;
+    return true;
+  });
+}
+
+function _aplicarFiltroPersonasEnSitio() {
+  const contInd = $("#persIndiceVista");
+  if (!contInd) return;
+  const base = Array.isArray(S.pers.listaCache) ? S.pers.listaCache : [];
+  const filtradas = _filtrarListaPersonas(base);
+  const zona = $("#persGridZona", contInd) || contInd.querySelector("#persGridZona");
+  if (!zona) return;
+  if (window.VisionAIVirtual) window.VisionAIVirtual.limpiarContenedor(zona);
+  const cuerpo = filtradas.length
+    ? (window.VisionAIVirtual
+        ? window.VisionAIVirtual.crearHtmlGridUniforme("personas-grid", filtradas, _tarjetaPersonaHtml, 36, "grid-cards")
+        : `<div class="grid-cards">${filtradas.map(_tarjetaPersonaHtml).join("")}</div>`)
+    : vacio("search", "Sin coincidencias",
+        "No hay personas que coincidan con ese filtro o búsqueda.",
+        `<button class="btn sm" data-accion="pers-filtro-limpiar">Mostrar todas</button>`);
+  zona.innerHTML = cuerpo;
+  const cntEl = $("#persFiltroCnt");
+  if (cntEl) {
+    cntEl.textContent = filtradas.length === base.length
+      ? `${num(base.length)} persona${base.length === 1 ? "" : "s"}`
+      : `${num(filtradas.length)} de ${num(base.length)}`;
+  }
+  contInd.querySelectorAll("[data-accion='pers-filtro-tipo']").forEach(b => {
+    b.classList.toggle("on", (b.dataset.v || "todas") === (S.pers.filtro || "todas"));
+  });
+  pintaSelPers();
+  if (window.VisionAIVirtual) window.VisionAIVirtual.actualizarVista(contInd, true);
+  observarThumbs(zona);
 }
 
 async function actualizarTarjetasPersonasEnSitio(idsEliminar = [], idsActualizar = [], resaltarDestino = false) {
@@ -61,8 +102,16 @@ async function actualizarTarjetasPersonasEnSitio(idsEliminar = [], idsActualizar
   }
   const actSet = new Set((idsActualizar || []).map(Number).filter(Boolean));
   let porId = null;
+  let nuevaPersonaCreada = false;
   if (actSet.size) {
-    const lista = await safe("personas_lista") || [];
+    // Consulta quirúrgica O(k) por ID (<0.5 ms) en lugar de serializar todo el catálogo de personas
+    let lista = null;
+    if (typeof API === "function" && API() && typeof API().personas_resumen === "function") {
+      lista = await safe("personas_resumen", Array.from(actSet));
+    }
+    if (!Array.isArray(lista)) {
+      lista = await safe("personas_lista") || [];
+    }
     porId = new Map(lista.map(p => [Number(p.id), p]));
     for (const pid of actSet) {
       const p = porId.get(pid);
@@ -71,7 +120,10 @@ async function actualizarTarjetasPersonasEnSitio(idsEliminar = [], idsActualizar
         S.persSel.delete(pid);
       }
       const card = contInd.querySelector(`.card-t[data-id="${pid}"]`);
-      if (!card) continue;
+      if (!card) {
+        if (p) nuevaPersonaCreada = true;
+        continue;
+      }
       if (!p) {
         _retirarTarjetaPersonaSuave(card);
         continue;
@@ -101,12 +153,34 @@ async function actualizarTarjetasPersonasEnSitio(idsEliminar = [], idsActualizar
       if (resaltarDestino) _resaltarTarjetaPersona(card);
     }
   }
+  if (Array.isArray(S.pers.listaCache)) {
+    let next = S.pers.listaCache.filter(p => !elimSet.has(Number(p.id)));
+    if (porId) {
+      const existentes = new Set(next.map(p => Number(p.id)));
+      next = next.map(p => porId.get(Number(p.id)) || p);
+      for (const [pid, p] of porId.entries()) {
+        if (!existentes.has(pid) && !elimSet.has(pid)) next.unshift(p);
+      }
+    }
+    S.pers.listaCache = next;
+    const cntEl = $("#persFiltroCnt");
+    if (cntEl) {
+      const nFilt = _filtrarListaPersonas(next).length;
+      cntEl.textContent = nFilt === next.length
+        ? `${num(next.length)} persona${next.length === 1 ? "" : "s"}`
+        : `${num(nFilt)} de ${num(next.length)}`;
+    }
+  }
   if (window.VisionAIVirtual && (elimSet.size || porId)) {
     window.VisionAIVirtual.filtrarChunks(
       contInd,
       p => !elimSet.has(Number(p.id)),
       porId ? (p => porId.get(Number(p.id)) || p) : null
     );
+  }
+  if (nuevaPersonaCreada && !S.pers.abierta && S.vista === "personas") {
+    _aplicarFiltroPersonasEnSitio();
+    return;
   }
   pintaSelPers();
 }
@@ -116,14 +190,15 @@ async function renderPersonas(vigente = () => S.vista === "personas") {
   if (!sec) return;
   if (S.pers.abierta) {
     const pAb = S.pers.abierta;
-    const pf = S.pers.filtros;
+    const pf = Object.assign({}, S.pers.filtros);
+    const persIdSnap = pAb.id;
     const r = await safe("listar", {
-      persona_id: pAb.id,
+      persona_id: persIdSnap,
       favorito: !!pf.favorito,
       video: !!pf.video,
       imagen: !!pf.imagen,
       orden: pf.orden || "recientes",
-      limite: 120,
+      limite: typeof loteInicialGrid === "function" ? loteInicialGrid("grid-persona") : 120,
       offset: 0,
     });
     if (!vigente()) return;
@@ -151,14 +226,35 @@ async function renderPersonas(vigente = () => S.vista === "personas") {
       ORDENES_PERS.map(([v, t]) => `<button class="dd-opt ${pf.orden === v ? "on" : ""}" data-accion="pers-orden-sel" data-v="${v}" role="option" aria-selected="${pf.orden === v}">${esc(t)}${pf.orden === v ? ic("check") : ""}</button>`).join("") +
       `</div></span>`;
     const W = anchoMedible("grid-persona");
+    const vHtmlPers = (S.pers.total > 0 && typeof construirGridVirtual === "function")
+      ? construirGridVirtual(
+          "grid-persona",
+          S.pers.items,
+          S.pers.total,
+          W,
+          figFoto,
+          (offset, limite) => safe("listar", {
+            persona_id: persIdSnap,
+            favorito: !!pf.favorito,
+            video: !!pf.video,
+            imagen: !!pf.imagen,
+            orden: pf.orden || "recientes",
+            limite,
+            offset,
+            omitir_total: true,
+          }).then(res => (res && res.items) || [])
+        )
+      : null;
     const cuerpo = S.pers.total === 0
       ? vacio("user", "Sin fotos con estos filtros",
           "Limpia los filtros o vuelve a todas las personas.")
-      : (construirMasonryPersona(S.pers.items, W) ||
-          `<div class="masonry" id="grid-persona">${S.pers.items.map(figFoto).join("")}</div>`) +
-        (S.pers.items.length < S.pers.total
-          ? sentinelHtml("persona", "pers-mas", S.pers.total - S.pers.items.length, "archivos")
-          : "");
+      : (vHtmlPers || (
+          (construirMasonryPersona(S.pers.items, W) ||
+            `<div class="masonry" id="grid-persona">${S.pers.items.map(figFoto).join("")}</div>`) +
+          (S.pers.items.length < S.pers.total
+            ? sentinelHtml("persona", "pers-mas", S.pers.total - S.pers.items.length, "archivos")
+            : "")
+        ));
     contAb.innerHTML =
       `<div class="greet carp-head"><div class="gtext">` +
       `<div class="carp-crumb"><button class="mini" data-accion="pers-volver">${ic("chevl")} Todas las personas</button>` +
@@ -168,7 +264,8 @@ async function renderPersonas(vigente = () => S.vista === "personas") {
       `<div class="row-der">` +
       `<button class="btn sm" data-accion="persona-renombrar" data-id="${pAb.id}" data-n="${esc(pAb.nombre)}">${ic("edit")} Renombrar</button>` +
       `<button class="btn sm" data-accion="persona-fusionar" data-id="${pAb.id}" data-n="${esc(pAb.nombre)}">${ic("people")} Fusionar</button>` +
-      `<button class="btn sm danger" data-accion="persona-borrar" data-id="${pAb.id}" data-n="${esc(pAb.nombre)}">${ic("trash")} Eliminar</button>` +
+      `<button class="btn sm danger" data-accion="pers-abierta-no-persona" data-id="${pAb.id}" data-n="${esc(pAb.nombre)}" title="Marcar todos sus rostros como «no es persona» (no volverá a aparecer al reagrupar) y eliminarla">${ic("x")} No es persona</button>` +
+      `<button class="btn sm danger" data-accion="persona-borrar" data-id="${pAb.id}" data-n="${esc(pAb.nombre)}" title="Quitar la identidad dejando sus rostros sin asignar">${ic("trash")} Eliminar</button>` +
       `</div></div>` +
       `<div class="filtros">` +
       `<button class="chip ${pf.favorito ? "on" : ""}" data-accion="pers-fil-fav">${ic("heart")} Favoritas</button>` +
@@ -182,39 +279,78 @@ async function renderPersonas(vigente = () => S.vista === "personas") {
     pintaSel();
     pintaSelPers();
     cablearSliderTam(contAb);
-    actualizarReservaScroll(contAb, "grid-persona", S.pers.items.length, S.pers.total, true);
+    if (!($("#grid-persona") && window.VisionAIScroll && window.VisionAIScroll.esScrollGrid($("#grid-persona")))) {
+      actualizarReservaScroll(contAb, "grid-persona", S.pers.items.length, S.pers.total, true);
+      observarScrollInfinito(contAb);
+    } else {
+      soltarScrollInfinito();
+      window.VisionAIScroll.actualizar(contAb, true);
+    }
     observarThumbs(contAb);
-    observarScrollInfinito(contAb);
     return;
   }
 
   const personas = await safe("personas_lista") || [];
   if (!vigente()) return;
+  S.pers.listaCache = personas;
   const vivos = new Set(personas.map(p => p.id));
   S.persSel = new Set(Array.from(S.persSel).filter(id => vivos.has(id)));
+  const filtradas = _filtrarListaPersonas(personas);
+  const nConNombre = personas.filter(p => !p.anonyma).length;
+  const nSinNombre = personas.length - nConNombre;
   const cuerpoPersonas = personas.length
-    ? (window.VisionAIVirtual
-        ? window.VisionAIVirtual.crearHtmlGridUniforme("personas-grid", personas, _tarjetaPersonaHtml, 36, "grid-cards")
-        : `<div class="grid-cards">${personas.map(_tarjetaPersonaHtml).join("")}</div>`)
+    ? (filtradas.length
+        ? (window.VisionAIVirtual
+            ? window.VisionAIVirtual.crearHtmlGridUniforme("personas-grid", filtradas, _tarjetaPersonaHtml, 36, "grid-cards")
+            : `<div class="grid-cards">${filtradas.map(_tarjetaPersonaHtml).join("")}</div>`)
+        : vacio("search", "Sin coincidencias",
+            "No hay personas que coincidan con ese filtro o búsqueda.",
+            `<button class="btn sm" data-accion="pers-filtro-limpiar">Mostrar todas</button>`))
     : vacio("people", "Sin personas todavía",
         "Pulsa «Detectar rostros» para analizar tus fotos localmente con buffalo_l y agrupar caras automáticamente.",
         `<button class="btn pri" data-accion="personas-detectar">${ic("search")} Detectar rostros ahora</button>`);
+  const filtroAct = S.pers.filtro || "todas";
+  const busqBarHtml = personas.length
+    ? `<div class="pers-busq-bar">` +
+      `<div class="pers-busq-inp">${ic("search")}<input id="persBusqInput" type="search" value="${esc(S.pers.q || "")}" placeholder="Buscar persona por nombre o número…" aria-label="Buscar persona"></div>` +
+      `<div class="pers-busq-chips">` +
+      `<button class="chip ${filtroAct === "todas" ? "on" : ""}" data-accion="pers-filtro-tipo" data-v="todas">Todas (${num(personas.length)})</button>` +
+      `<button class="chip ${filtroAct === "con_nombre" ? "on" : ""}" data-accion="pers-filtro-tipo" data-v="con_nombre">Con nombre (${num(nConNombre)})</button>` +
+      `<button class="chip ${filtroAct === "sin_nombre" ? "on" : ""}" data-accion="pers-filtro-tipo" data-v="sin_nombre">Sin nombre (${num(nSinNombre)})</button>` +
+      `<span class="mu pers-filtro-cnt" id="persFiltroCnt">${filtradas.length === personas.length ? `${num(personas.length)} persona${personas.length === 1 ? "" : "s"}` : `${num(filtradas.length)} de ${num(personas.length)}`}</span>` +
+      `</div></div>`
+    : "";
   sec.innerHTML =
     `<div id="persIndiceVista">` +
     `<div class="greet"><div class="gtext"><h1>Personas</h1>` +
-    `<p>Agrupa rostros detectados, asígnales un nombre y corrige con «No pertenece». Pulsa varias tarjetas para fusionarlas o marcarlas «no son personas».</p></div>` +
+    `<p>Haz clic en una persona para ver sus fotos y vídeos, o pulsa Seleccionar para fusionar o descartar en lote.</p></div>` +
     `<div class="row-der">` +
+    (personas.length ? `<button class="chip ${S.pers.modoSel ? "on" : ""}" data-accion="pers-modo-sel" title="Seleccionar una o varias personas para fusionar o marcar «no son personas»">${ic("check")} Seleccionar</button>` : "") +
     `<button class="btn" data-accion="deshacer" title="Deshacer la última corrección (fusión, «no son personas», etiqueta…)">` +
     `${ic("undo")} Deshacer</button>` +
-    `<button class="btn pri" data-accion="personas-detectar" title="Escanea tus fotos con buffalo_l en local y agrupa los rostros detectados automáticamente">${ic("search")} Detectar rostros</button>` +
-    `<button class="btn" data-accion="reorganizar-rostros" title="Separa intrusos en personas grandes, fusiona personas anónimas duplicadas y reagrupa sin tocar tus decisiones manuales">${ic("sparkles")} Reorganizar rostros</button>` +
-    `<button class="btn" data-accion="agrupar-rostros">${ic("people")} Agrupar pendientes</button>` +
-    `<button class="btn" data-accion="persona-nueva">${ic("plus")} Nueva persona</button></div></div>` +
+    `<button class="btn pri" data-accion="personas-detectar" title="Escanea fotos y vídeos con buffalo_l en local y agrupa los rostros nuevos">${ic("search")} Detectar rostros</button>` +
+    `<button class="btn" data-accion="persona-nueva">${ic("plus")} Nueva</button>` +
+    `<span class="dd"><button class="btn dd-btn" data-accion="dd-orden" aria-haspopup="menu" aria-expanded="false" title="Herramientas avanzadas de agrupación">${ic("sparkles")} Más ${ic("chev")}</button>` +
+    `<div class="dd-menu" role="menu" hidden>` +
+    `<button class="dd-opt" data-accion="reorganizar-rostros" role="menuitem" title="Separa intrusos en personas grandes y fusiona anónimas duplicadas sin tocar decisiones manuales">${ic("sparkles")} Reorganizar rostros</button>` +
+    `<button class="dd-opt" data-accion="agrupar-rostros" role="menuitem" title="Agrupa rostros detectados que aún no tienen persona asignada">${ic("people")} Agrupar pendientes</button>` +
+    `</div></span>` +
+    `</div></div>` +
+    busqBarHtml +
     (personas.length ? sliderTamHtml("Tamaño de las tarjetas de personas") : "") +
-    cuerpoPersonas +
+    `<div id="persGridZona">${cuerpoPersonas}</div>` +
     `</div>` +
     `<div id="persAbiertaVista" hidden></div>`;
   const contIndPers = $("#persIndiceVista");
+  const inpBusq = $("#persBusqInput");
+  if (inpBusq) {
+    let tBusq = null;
+    inpBusq.addEventListener("input", () => {
+      S.pers.q = inpBusq.value;
+      clearTimeout(tBusq);
+      tBusq = setTimeout(() => _aplicarFiltroPersonasEnSitio(), 90);
+    });
+  }
   cablearSliderTam(contIndPers);
   pintaSelPers();
   if (window.VisionAIVirtual && contIndPers) window.VisionAIVirtual.actualizarVista(contIndPers, true);
