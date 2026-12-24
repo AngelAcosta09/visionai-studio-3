@@ -18,7 +18,6 @@ Sin tocar nunca el catálogo del usuario:
 """
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
 import threading

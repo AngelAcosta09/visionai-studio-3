@@ -1,5 +1,8 @@
 # Auditoría técnica · VisionAI Studio 3
 
+> [!NOTE]
+> **Estado actualizado (23 de diciembre de 2026):** Todos los hallazgos listados en esta auditoría (**P01, P02, F01, F02, F03, R01, U01, C01 y C02**) fueron corregidos y cubiertos con pruebas automatizadas en `tests/test_auditoria_fixes.py`, `tests/test_rust_parity.py`, `tests/test_optimizaciones_rendimiento.py` y `tests/test_mejoras_ux_rostros_video.py`. Se conserva íntegro el informe original debajo como trazabilidad técnica.
+
 **22 de diciembre de 2026** · [Base `eb422cc`](https://github.com/AngelAcosta09/visionai-studio-3/tree/eb422ccc41eb5df07a03b0d9efc37d9361a0cfdc) · [Versión local en revisión](https://github.com/AngelAcosta09/visionai-studio-3/tree/revision/visionai-3)
 
 **Decisión recomendada: no integrar todavía la rama de revisión.** El borrado definitivo requiere una corrección también en la base. En la rama, la paginación por temática y varias acciones del visor no funcionan como en la versión anterior. Esta auditoría documenta los hallazgos; no cambia la aplicación ni rebaja los requisitos de las pruebas.

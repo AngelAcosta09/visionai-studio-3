@@ -3,7 +3,6 @@ lotes (T22d, ETQ-5/GUI-9) y correcciones de rostros (T22c, FAC-5/6), con alcance
 confirmado (GUI-5) y deshacer. Cero red; los originales nunca se tocan."""
 from __future__ import annotations
 
-import tkinter.filedialog as fd
 import tkinter.messagebox as mb
 
 import customtkinter as ctk

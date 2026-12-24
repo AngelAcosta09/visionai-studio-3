@@ -2,7 +2,6 @@
 import urllib.error
 import urllib.request
 
-import pytest
 from visionai.core.catalog import Catalog
 from visionai.gui_web.media_server import MediaServer
 from visionai.gui_web.api import Api

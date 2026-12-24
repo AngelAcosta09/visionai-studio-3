@@ -342,7 +342,7 @@ class Pipeline:
         # rostros buffalo_l (FAC-1/2) — solo imágenes; las detecciones débiles
         # (falsos positivos, FAC-7) no se cuentan ni etiquetan.
         # Fase 2.3: reutiliza la imagen ya decodificada (rostros_img).
-        n_faces, face_labels = 0, []
+        n_faces, face_labels, detected_faces = 0, [], None
         if not is_video:
             try:
                 fn_rostros = getattr(self.face_engine, "rostros_img", None)
@@ -350,6 +350,7 @@ class Pipeline:
                 rs = faces_mod.filtro_detecciones(detectados,
                                                   self.cfg.rostro_confianza, self.cfg.rostro_min_px)
                 n_faces = len(rs)
+                detected_faces = rs
                 if rs:
                     face_labels = faces_mod.cluster_faces(
                         [f.embedding for f in rs], self.cfg.similitud_facal)
@@ -361,12 +362,14 @@ class Pipeline:
         return self._persist(path, h, is_video, cat=cat, stat=stat, cancelar=cancelar, preparar=preparar, decision=decision,
                              reasons=reasons, category=category, top3=top3,
                              auto_tags=auto_tags, n_faces=n_faces, face_labels=face_labels,
-                             quality=q, width=ancho, height=alto, duration=dur, emb=emb, dino_emb=dino_emb)
+                             quality=q, width=ancho, height=alto, duration=dur, emb=emb, dino_emb=dino_emb,
+                             faces=detected_faces)
 
     def _persist(self, path, h, is_video, *, decision, reasons, category=None, top3=None,
                  auto_tags=None, n_faces=0, face_labels=None, quality=None,
                  error=None, cat=None, stat=None, width=None, height=None,
-                 duration=None, cancelar=None, preparar=False, emb=None, dino_emb=None):
+                 duration=None, cancelar=None, preparar=False, emb=None, dino_emb=None,
+                 faces=None):
         path = Path(path)
         cat = cat if cat is not None else self.catalog
         stat = stat if stat is not None else path.stat()
@@ -400,7 +403,8 @@ class Pipeline:
                                auto_tags=auto_tags or [], n_faces=n_faces,
                                face_labels=face_labels or [], quality=qd, error=error)
         datos = {"stat": stat, "width": ancho, "height": alto,
-                 "duration": duration, "embedding": emb, "dino_embedding": dino_emb}
+                 "duration": duration, "embedding": emb, "dino_embedding": dino_emb,
+                 "faces": faces}
         if preparar:
             return resultado, datos
         self._guardar_preparados(cat, [(resultado, datos)])
@@ -411,7 +415,14 @@ class Pipeline:
         if not preparados:
             return
         asignados = []
+        now = time.time()
         with cat.transaccion_indexado():
+            cat.con.execute(
+                "CREATE TABLE IF NOT EXISTS library_analysis_state ("
+                "file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE, "
+                "kind TEXT NOT NULL, signature TEXT NOT NULL, mtime_ns INTEGER NOT NULL, "
+                "size INTEGER NOT NULL, PRIMARY KEY(file_id, kind))"
+            )
             for resultado, datos in preparados:
                 stat = datos["stat"]
                 fid = cat.add_file(resultado.path, is_video=resultado.is_video,
@@ -427,6 +438,49 @@ class Pipeline:
                                    decision=resultado.decision, reasons=resultado.reasons,
                                    quality=resultado.quality, n_faces=resultado.n_faces,
                                    face_labels=resultado.face_labels)
+                faces_list = datos.get("faces")
+                if faces_list:
+                    tiene_links = cat.con.execute(
+                        "SELECT 1 FROM face_links WHERE file_id=? LIMIT 1", (fid,)
+                    ).fetchone()
+                    if not tiene_links:
+                        guardados = 0
+                        for f in faces_list:
+                            try:
+                                box = [int(v) for v in f.bbox]
+                                if len(box) != 4 or box[2] <= box[0] or box[3] <= box[1]:
+                                    continue
+                                emb_f = f.embedding
+                                if hasattr(emb_f, "detach"):
+                                    emb_f = emb_f.detach().cpu().numpy()
+                                emb_f = np.asarray(emb_f, dtype=np.float32).reshape(-1)
+                                norm = float(np.linalg.norm(emb_f))
+                                if not norm or not np.isfinite(norm):
+                                    continue
+                                emb_f = emb_f / norm
+                                lid = cat.con.execute(
+                                    "INSERT OR IGNORE INTO face_links"
+                                    "(file_id,bbox,time_ms,person_id,state,created_at) "
+                                    "VALUES(?,?,?,NULL,'auto',?)",
+                                    (fid, json.dumps(box), -1, now),
+                                ).lastrowid
+                                if lid:
+                                    cat.con.execute(
+                                        "INSERT OR REPLACE INTO embeddings(file_id,kind,blob) "
+                                        "VALUES(?,?,?)",
+                                        (fid, f"face:{lid}", emb_f.tobytes()),
+                                    )
+                                    guardados += 1
+                            except Exception:
+                                continue
+                        if guardados:
+                            cat.con.execute(
+                                "INSERT OR REPLACE INTO library_analysis_state "
+                                "VALUES(?,?,?,?,?)",
+                                (fid, "faces", "buffalo_l-v2",
+                                 int(getattr(stat, "st_mtime_ns", int(stat.st_mtime * 1e9))),
+                                 int(stat.st_size)),
+                            )
                 asignados.append((resultado, fid))
         for resultado, fid in asignados:
             resultado.file_id = fid
@@ -485,15 +539,18 @@ class Pipeline:
             except Exception as exc:
                 _log.warning("No se pudieron precargar los motores: %s", exc)
 
-        local = threading.local()
+        hilo_estado = threading.local()
         pend: list = []
         _lock_pend = threading.Lock()
+        _conns_hilos: list = []
 
         def conexion_hilo():
-            cat = getattr(local, "cat", None)
+            cat = getattr(hilo_estado, "cat", None)
             if cat is None:
                 cat = type(self.catalog)(self.catalog.ruta)
-                local.cat = cat
+                hilo_estado.cat = cat
+                with _lock_pend:
+                    _conns_hilos.append(cat)
             return cat
 
         def worker(p):
@@ -552,10 +609,16 @@ class Pipeline:
                         cat_main.close()
                 except Exception as exc:
                     _log.warning("No se pudo volcar el lote pendiente: %s", exc)
-            # Fix Windows: liberar explícitamente el hilo local (los workers
-            # ya murieron con el shutdown del pool) para no arrastrar handles
-            # SQLite pendientes hasta el siguiente ciclo del recolector.
-            del local
+            # Fix Windows (C02): cerrar explícitamente las conexiones creadas por
+            # los workers ya finalizados en vez de `del` sobre una variable de closure.
+            with _lock_pend:
+                conns_a_cerrar = _conns_hilos[:]
+                _conns_hilos.clear()
+            for cat_hilo in conns_a_cerrar:
+                try:
+                    cat_hilo.close()
+                except Exception:
+                    pass
             gc.collect()
         return results, cancelado
 

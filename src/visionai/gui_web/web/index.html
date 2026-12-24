@@ -26,12 +26,14 @@
     var md = window.localStorage && localStorage.getItem("visionai_modo");
     var cn = window.localStorage && localStorage.getItem("visionai_chrome_nativo");
     var col = window.localStorage && localStorage.getItem("visionai_nav_colapsada");
+    var rcol = window.localStorage && localStorage.getItem("visionai_right_colapsada");
     if (th) b.dataset.th = th;
     if (md === "claro") b.classList.add("light");
     if (cn === "1" || (cn === null && navigator.platform && navigator.platform.indexOf("Win") === 0)) {
       b.classList.add("chrome-nativo");
     }
-    if (col === "1") b.classList.add("nav-colapsada");
+    if (col !== "0") b.classList.add("nav-colapsada");
+    if (rcol !== "0") b.classList.add("right-colapsada");
   } catch (e) {}
 })();
 </script>
@@ -43,6 +45,7 @@
     <symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M4 12h16"/></symbol>
     <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></symbol>
     <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 0 4 22z"/><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M8.5 7.5h7"/></symbol>
     <symbol id="i-tag" viewBox="0 0 24 24"><path d="M20.6 13.4 12 22l-9-9V4a1 1 0 0 1 1-1h9l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.4"/></symbol>
     <symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="7.5" r="3.2"/><path d="M3.5 19.5c.7-3.3 2.9-5 5.5-5s4.8 1.7 5.5 5"/><circle cx="17" cy="8" r="2.3"/><path d="M16.5 14.8c2.4.2 4.1 1.9 4.7 4.7"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2"/><path d="M15.5 8.5v-2a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2"/></symbol>
@@ -81,6 +84,7 @@
     <symbol id="i-volx" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13L7.5 14.5H4z"/><path d="M16 9.8l5 4.4M21 9.8l-5 4.4"/></symbol>
     <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
     <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 5.8v5.4c0 4.4 2.9 7.6 7 9.3 4.1-1.7 7-4.9 7-9.3V5.8z"/><path d="M9 12l2.2 2.2L15.5 9.8"/></symbol>
+    <symbol id="i-panel-right" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol>
   </defs>
 </svg>
 
@@ -114,18 +118,18 @@
     </div>
     <nav id="nav" aria-label="Secciones">
       <a href="#" data-vista="galeria" class="on" title="Galería"><svg class="ic"><use href="#i-grid"/></svg> <span class="nav-lbl">Galería</span> <span class="cnt" id="cntGaleria"></span></a>
-      <a href="#" data-vista="indexar" title="Añadir carpeta / Indexar con IA"><svg class="ic"><use href="#i-scan"/></svg> <span class="nav-lbl">Indexar</span></a>
-      <a href="#" data-vista="mejorar" title="Mejorar fotos y vídeos con IA local"><svg class="ic"><use href="#i-sparkles"/></svg> <span class="nav-lbl">Mejorar IA</span> <span class="cnt" id="cntMejorar"></span></a>
-      <a href="#" data-vista="albumes" title="Álbumes"><svg class="ic"><use href="#i-folder"/></svg> <span class="nav-lbl">Álbumes</span> <span class="cnt" id="cntAlbumes"></span></a>
+      <a href="#" data-vista="carpetas" title="Ver fotos y vídeos por carpetas"><svg class="ic"><use href="#i-folder"/></svg> <span class="nav-lbl">Carpetas</span> <span class="cnt" id="cntCarpetas"></span></a>
+      <a href="#" data-vista="albumes" title="Álbumes"><svg class="ic"><use href="#i-book"/></svg> <span class="nav-lbl">Álbumes</span> <span class="cnt" id="cntAlbumes"></span></a>
       <a href="#" data-vista="personas" title="Personas"><svg class="ic"><use href="#i-people"/></svg> <span class="nav-lbl">Personas</span> <span class="cnt" id="cntPersonas"></span></a>
       <a href="#" data-vista="duplicados" title="Duplicados"><svg class="ic"><use href="#i-copy"/></svg> <span class="nav-lbl">Duplicados</span> <span class="badge" id="badgeDups" hidden></span></a>
+      <a href="#" data-vista="mejorar" title="Mejorar fotos y vídeos con IA local"><svg class="ic"><use href="#i-sparkles"/></svg> <span class="nav-lbl">Mejorar IA</span> <span class="cnt" id="cntMejorar"></span></a>
       <a href="#" data-vista="papelera" title="Papelera"><svg class="ic"><use href="#i-trash"/></svg> <span class="nav-lbl">Papelera</span> <span class="cnt" id="cntPapelera"></span></a>
       <a href="#" data-vista="informe" title="Informe"><svg class="ic"><use href="#i-chart"/></svg> <span class="nav-lbl">Informe</span></a>
-      <a href="#" data-vista="ajustes" title="Ajustes"><svg class="ic"><use href="#i-sliders"/></svg> <span class="nav-lbl">Ajustes</span></a>
+      <a href="#" data-vista="ajustes" title="Ajustes e indexado"><svg class="ic"><use href="#i-sliders"/></svg> <span class="nav-lbl">Ajustes</span></a>
     </nav>
     <div class="user" id="bloqueBiblioteca" title="Biblioteca local">
-      <svg class="ic" style="width:20px;height:20px;color:var(--ic)"><use href="#i-db"/></svg>
-      <div style="min-width:0"><b>Biblioteca local</b><span id="bibliotecaResumen">—</span></div>
+      <svg class="ic" style="width:20px;height:20px;color:var(--ic);flex:none"><use href="#i-db"/></svg>
+      <div style="min-width:0;flex:1"><b>Biblioteca local</b><span id="bibliotecaResumen">—</span><span id="bibliotecaPeso" class="bib-peso"></span></div>
     </div>
   </aside>
 
@@ -149,10 +153,15 @@
         <svg class="ic" id="icSol"><use href="#i-sun"/></svg>
         <svg class="ic" id="icLuna" hidden><use href="#i-moon"/></svg>
       </button>
+      <button class="icon-btn" id="btnRightColapsar" data-accion="colapsar-right" title="Mostrar panel derecho" aria-label="Mostrar u ocultar panel derecho" aria-controls="colRight" aria-expanded="false">
+        <svg class="ic"><use href="#i-panel-right"/></svg>
+        <span class="ndot" id="rightDot" hidden></span>
+      </button>
     </div>
 
     <div class="mid-scroll" id="mid">
       <section class="vista on" id="v-galeria" aria-label="Galería"></section>
+      <section class="vista" id="v-carpetas" aria-label="Carpetas"></section>
       <section class="vista" id="v-indexar" aria-label="Indexar"></section>
       <section class="vista" id="v-mejorar" aria-label="Mejorar IA"></section>
       <section class="vista" id="v-albumes" aria-label="Álbumes"></section>
@@ -163,6 +172,11 @@
       <section class="vista" id="v-ajustes" aria-label="Ajustes"></section>
     </div>
 
+    <!-- botón flotante para volver automáticamente arriba al bajar en cualquier sección -->
+    <button class="btn-top glass" id="btnSubirArriba" data-accion="subir-arriba" title="Volver arriba" aria-label="Volver arriba" hidden>
+      <svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg>
+    </button>
+
     <!-- barra de selección compacta (aparece con fotos marcadas): recuento,
          acciones primarias, menú «Más acciones» agrupado (etiquetas, organizar,
          rostros) y utilidades. Una sola línea a los anchos de trabajo; las
@@ -171,7 +185,9 @@
     <div class="selbar glass" id="selbar" hidden>
       <span class="sb-n"><b id="selN">0</b>&nbsp;<span id="selPal">seleccionados</span></span>
       <span class="sb-sep" aria-hidden="true"></span>
-      <button class="mini" data-accion="sel-todo" aria-label="Seleccionar todas las fotos visibles" title="Seleccionar todo lo visible"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg><span class="sb-t">Todo</span></button>
+      <button class="mini" data-accion="sel-todo" aria-label="Seleccionar todo" title="Seleccionar todo"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg><span class="sb-t">Seleccionar todo</span></button>
+      <button class="mini" data-accion="sel-mejorar" id="btnSelMejorar" aria-label="Cargar selección en Mejorar IA" title="Cargar la selección directamente en Mejorar IA"><svg class="ic" aria-hidden="true"><use href="#i-sparkles"/></svg><span class="sb-t" id="selMejTxt">Mejorar IA</span></button>
+      <button class="mini danger" data-accion="pers-foto-rechazar" id="btnSelNoPertenece" aria-label="Indicar que no pertenece a esta persona" title="Quitar de esta persona (no pertenece a este grupo; deshacible)" hidden><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg><span class="sb-t" id="selNoPertTxt">No pertenece</span></button>
       <button class="mini" data-accion="fav" aria-label="Marcar la selección como favorita" title="Marcar como favorita"><svg class="ic" aria-hidden="true"><use href="#i-heart"/></svg><span class="sb-t">Favorito</span></button>
       <button class="mini danger" data-accion="papelera" aria-label="Mover la selección a la papelera, recuperable durante 30 días" title="Mover a la papelera"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg><span class="sb-t">Papelera</span></button>
       <span class="dd">
@@ -199,6 +215,38 @@
       <button class="mini" data-accion="deshacer" title="Deshacer la última corrección"><svg class="ic"><use href="#i-undo"/></svg></button>
       <button class="mini" data-accion="pers-sel-limpiar" title="Descartar selección"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
+
+    <!-- barra de selección de carpetas (pestaña Carpetas) -->
+    <div class="selbar glass" id="selbarCarp" hidden>
+      <span class="sb-n"><b id="selNCarp">0</b>&nbsp;<span id="selPalCarp">carpetas</span></span>
+      <span class="sb-sep" aria-hidden="true"></span>
+      <button class="mini" data-accion="carp-sel-todo" aria-label="Seleccionar todas las carpetas" title="Seleccionar todas las carpetas visibles"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg><span class="sb-t">Seleccionar todo</span></button>
+      <button class="mini" data-accion="carp-desvincular-lote" aria-label="Desvincular las carpetas seleccionadas del catálogo" title="Dejar de leer estas carpetas en la app (no borra archivos del disco)"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg><span class="sb-t">Desvincular</span></button>
+      <button class="mini danger" data-accion="carp-papelera-lote" aria-label="Enviar a la papelera los archivos de las carpetas seleccionadas" title="Enviar todos los archivos de estas carpetas a la papelera (recuperables 30 días)"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg><span class="sb-t">Papelera</span></button>
+      <span class="sb-sep" aria-hidden="true"></span>
+      <button class="mini sb-ico" data-accion="carp-sel-limpiar" aria-label="Descartar selección de carpetas" title="Descartar selección"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+
+    <!-- barra de selección de álbumes (pestaña Álbumes) -->
+    <div class="selbar glass" id="selbarAlb" hidden>
+      <span class="sb-n"><b id="selNAlb">0</b>&nbsp;<span id="selPalAlb">álbumes</span></span>
+      <span class="sb-sep" aria-hidden="true"></span>
+      <button class="mini" data-accion="album-sel-todo" aria-label="Seleccionar todos los álbumes" title="Seleccionar todos los álbumes"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg><span class="sb-t">Seleccionar todo</span></button>
+      <button class="mini danger" data-accion="album-borrar-lote" aria-label="Eliminar los álbumes seleccionados" title="Disolver los álbumes seleccionados (las fotos no se borran)"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg><span class="sb-t">Eliminar álbumes</span></button>
+      <span class="sb-sep" aria-hidden="true"></span>
+      <button class="mini sb-ico" data-accion="album-sel-limpiar" aria-label="Descartar selección de álbumes" title="Descartar selección"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+
+    <!-- barra de selección de papelera (pestaña Papelera) -->
+    <div class="selbar glass" id="selbarPap" hidden>
+      <span class="sb-n"><b id="selNPap">0</b>&nbsp;<span id="selPalPap">seleccionados</span></span>
+      <span class="sb-sep" aria-hidden="true"></span>
+      <button class="mini" data-accion="pap-sel-todo" aria-label="Seleccionar todo en la papelera" title="Seleccionar todo en la papelera"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg><span class="sb-t">Seleccionar todo</span></button>
+      <button class="mini" data-accion="pap-restaurar-sel" aria-label="Restaurar la selección al catálogo" title="Devolver al catálogo (reversible)"><svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg><span class="sb-t">Restaurar</span></button>
+      <button class="mini danger" data-accion="pap-borrar-sel" aria-label="Borrar la selección permanentemente del disco" title="Borrar permanentemente del disco (irreversible)"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg><span class="sb-t">Borrar del disco</span></button>
+      <span class="sb-sep" aria-hidden="true"></span>
+      <button class="mini sb-ico" data-accion="sel-limpiar" aria-label="Descartar selección" title="Descartar selección"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
   </div>
 
   <!-- ============ COLUMNA DERECHA (contextual) ============ -->
@@ -211,20 +259,31 @@
 <!-- ============ DIÁLOGOS GENÉRICOS ============ -->
 <div class="scrim" id="scrim" role="dialog" aria-modal="true"></div>
 
-<!-- ============ PROGRESO FLOTANTE ============ -->
+<!-- ============ PROGRESO FLOTANTE (tira colapsable hacia la derecha) ============ -->
 <div class="prog glass" id="prog" hidden>
-  <div class="prog-head">
-    <b id="progTit">Trabajando…</b>
-    <button class="mini danger" id="progCancel"><svg class="ic"><use href="#i-x"/></svg> Cancelar</button>
+  <button type="button" class="prog-tab" id="progToggle" title="Retraer / desplegar progreso hacia el borde derecho" aria-label="Retraer o desplegar progreso" aria-expanded="true">
+    <svg class="ic prog-tab-ic" aria-hidden="true"><use href="#i-chevr"/></svg>
+    <span class="prog-tab-pct" id="progPct">0%</span>
+  </button>
+  <div class="prog-body">
+    <div class="prog-head">
+      <b id="progTit">Trabajando…</b>
+      <button class="mini danger" id="progCancel"><svg class="ic"><use href="#i-x"/></svg> Cancelar</button>
+    </div>
+    <div class="bar"><i id="progBar" style="width:0%"></i></div>
+    <span class="prog-msg" id="progMsg"></span>
   </div>
-  <div class="bar"><i id="progBar" style="width:0%"></i></div>
-  <span class="prog-msg" id="progMsg"></span>
 </div>
 
 <div id="toast" role="status"></div>
 <!-- Reproductor HLS local (hls.js 1.5.13, Apache-2.0): empaquetado en vendor/
      para no depender de la red (const. #5). Se carga antes que app.js. -->
 <script src="vendor/hls.min.js"></script>
+<script src="js/themes.js"></script>
+<script src="js/virtual_chunks.js"></script>
 <script src="app.js"></script>
+<script src="js/personas.js"></script>
+<script src="js/mejorar.js"></script>
+<script src="js/ajustes.js"></script>
 </body>
 </html>

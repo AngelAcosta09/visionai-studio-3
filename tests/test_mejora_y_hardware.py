@@ -3,7 +3,6 @@ destello de Aurora, animaciones suaves y retirada de Etiquetas en la UI."""
 from __future__ import annotations
 
 import hashlib
-import shutil
 import subprocess
 import time
 import urllib.request

@@ -50,3 +50,6 @@ def digest(path, expected, *, partial, cancelar=None):
         return (h.hexdigest() if signature(path.stat()) == expected else None), read
     except OSError:
         return None, read
+
+
+_DIGEST_NATIVO = digest

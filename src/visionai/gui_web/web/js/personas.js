@@ -1,0 +1,266 @@
+"use strict";
+/* ============================================================================
+   VisionAI Studio 3 — Vista Personas (web/js/personas.js)
+   Índice de identidades, vista interna de fotos por persona, selección múltiple
+   y actualizaciones quirúrgicas en sitio al fusionar o marcar «no son personas».
+   ==========================================================================*/
+
+var paginaPersona = false;
+
+function _conteoPersonaTxt(p) {
+  const nFotos = p.fotos != null ? Number(p.fotos) : Number(p.n || 0);
+  const nVids = Number(p.videos || 0);
+  const nRostros = Number(p.n || 0);
+  const nArchivos = nFotos + nVids;
+  return `${num(nFotos)} foto${nFotos === 1 ? "" : "s"}` +
+    (nVids ? ` · ${num(nVids)} vídeo${nVids === 1 ? "" : "s"}` : "") +
+    (nRostros > nArchivos ? ` · ${num(nRostros)} rostros` : "") +
+    (p.anonyma ? " · sin nombre" : "");
+}
+
+function _retirarTarjetaPersonaSuave(card) {
+  if (!card || !card.isConnected) return;
+  card.classList.remove("sel");
+  card.classList.add("card-saliendo");
+  setTimeout(() => { if (card.isConnected) card.remove(); }, 230);
+}
+
+function _resaltarTarjetaPersona(card) {
+  if (!card || !card.isConnected) return;
+  card.classList.remove("card-fusionada");
+  void card.offsetWidth;
+  card.classList.add("card-fusionada");
+  setTimeout(() => { if (card.isConnected) card.classList.remove("card-fusionada"); }, 950);
+}
+
+function _tarjetaPersonaHtml(p) {
+  const sel = S.persSel.has(p.id) ? " sel" : "";
+  const conteoTxt = _conteoPersonaTxt(p);
+  const imgAttrs = typeof attrsThumbFace === "function"
+    ? attrsThumbFace(p.portada_id, p.portada_bbox)
+    : attrsThumb(p.portada_id);
+  return `<div class="card-t glass${sel}" data-accion="pers-sel" data-id="${p.id}" title="Pulsa para seleccionarla: fusiona varias tarjetas en una identidad o márcalas «no son personas»">` +
+    `<div class="cover"><span class="cbx">${ic("check")}</span>${p.portada_id ? `<img ${imgAttrs} alt="">` : `<span class="ph-na">${ic("user")}</span>`}</div>` +
+    `<div class="card-t-info"><b>${esc(p.nombre)}</b><span>${conteoTxt}</span></div>` +
+    `<div class="card-t-acc">` +
+    `<button class="mini" data-accion="persona-fotos" data-id="${p.id}" data-n="${esc(p.nombre)}" title="Ver sus fotos aquí mismo">${ic("eye")}</button>` +
+    `<button class="mini" data-accion="persona-fusionar" data-id="${p.id}" data-n="${esc(p.nombre)}" title="Fusionar con otra persona (el mismo individuo en varias tarjetas)">${ic("people")}</button>` +
+    `<button class="mini" data-accion="persona-renombrar" data-id="${p.id}" data-n="${esc(p.nombre)}" title="Renombrar">${ic("edit")}</button>` +
+    `<button class="mini danger" data-accion="persona-borrar" data-id="${p.id}" data-n="${esc(p.nombre)}" title="Eliminar">${ic("trash")}</button>` +
+    `</div></div>`;
+}
+
+async function actualizarTarjetasPersonasEnSitio(idsEliminar = [], idsActualizar = [], resaltarDestino = false) {
+  const contInd = $("#persIndiceVista") || $("#v-personas");
+  if (!contInd) return;
+  const elimSet = new Set((idsEliminar || []).map(Number).filter(Boolean));
+  for (const pid of elimSet) {
+    const card = contInd.querySelector(`.card-t[data-id="${pid}"]`);
+    if (card) _retirarTarjetaPersonaSuave(card);
+    S.persSel.delete(pid);
+  }
+  const actSet = new Set((idsActualizar || []).map(Number).filter(Boolean));
+  let porId = null;
+  if (actSet.size) {
+    const lista = await safe("personas_lista") || [];
+    porId = new Map(lista.map(p => [Number(p.id), p]));
+    for (const pid of actSet) {
+      const p = porId.get(pid);
+      if (!p) {
+        elimSet.add(pid);
+        S.persSel.delete(pid);
+      }
+      const card = contInd.querySelector(`.card-t[data-id="${pid}"]`);
+      if (!card) continue;
+      if (!p) {
+        _retirarTarjetaPersonaSuave(card);
+        continue;
+      }
+      const b = card.querySelector(".card-t-info b");
+      if (b) b.textContent = p.nombre;
+      const sp = card.querySelector(".card-t-info span");
+      if (sp) sp.textContent = _conteoPersonaTxt(p);
+      card.querySelectorAll("[data-n]").forEach(el => { el.dataset.n = p.nombre; });
+      const cov = card.querySelector(".cover");
+      if (cov) {
+        const imgAct = cov.querySelector("img");
+        const naAct = cov.querySelector(".ph-na");
+        if (p.portada_id) {
+          const curId = imgAct && imgAct.dataset ? Number(imgAct.dataset.th || imgAct.dataset.thumb || 0) : 0;
+          if (!imgAct || curId !== Number(p.portada_id)) {
+            if (imgAct) imgAct.remove();
+            if (naAct) naAct.remove();
+            cov.insertAdjacentHTML("beforeend", `<img ${typeof attrsThumbFace === "function" ? attrsThumbFace(p.portada_id, p.portada_bbox) : attrsThumb(p.portada_id)} alt="">`);
+            observarThumbs(cov, $("#v-personas"));
+          }
+        } else {
+          if (imgAct) imgAct.remove();
+          if (!naAct) cov.insertAdjacentHTML("beforeend", `<span class="ph-na">${ic("user")}</span>`);
+        }
+      }
+      if (resaltarDestino) _resaltarTarjetaPersona(card);
+    }
+  }
+  if (window.VisionAIVirtual && (elimSet.size || porId)) {
+    window.VisionAIVirtual.filtrarChunks(
+      contInd,
+      p => !elimSet.has(Number(p.id)),
+      porId ? (p => porId.get(Number(p.id)) || p) : null
+    );
+  }
+  pintaSelPers();
+}
+
+async function renderPersonas(vigente = () => S.vista === "personas") {
+  const sec = $("#v-personas");
+  if (!sec) return;
+  if (S.pers.abierta) {
+    const pAb = S.pers.abierta;
+    const pf = S.pers.filtros;
+    const r = await safe("listar", {
+      persona_id: pAb.id,
+      favorito: !!pf.favorito,
+      video: !!pf.video,
+      imagen: !!pf.imagen,
+      orden: pf.orden || "recientes",
+      limite: 120,
+      offset: 0,
+    });
+    if (!vigente()) return;
+    let contAb = $("#persAbiertaVista");
+    let contInd = $("#persIndiceVista");
+    if (!contAb) {
+      sec.innerHTML = `<div id="persIndiceVista" hidden></div><div id="persAbiertaVista"></div>`;
+      contInd = $("#persIndiceVista");
+      contAb = $("#persAbiertaVista");
+    }
+    if (contInd) {
+      if (window.VisionAIVirtual && !contInd.hidden) window.VisionAIVirtual.hibernarVista(contInd);
+      contInd.hidden = true;
+    }
+    contAb.hidden = false;
+    if (!r) { contAb.innerHTML = vacio("alert", "No se pudieron cargar las fotos de esta persona"); return; }
+    S.pers.items = r.items || [];
+    S.pers.total = Number(r.total || 0);
+    S.itemsPorId = new Map(S.pers.items.map(it => [it.id, it]));
+    persCols = null;
+    const ORDENES_PERS = [["recientes", "Recientes"], ["anadidos", "Añadidos"], ["nombre", "Nombre"], ["antiguas", "Antiguas"], ["peso", "Mayor peso"], ["peso_asc", "Menor peso"]];
+    const ordTxt = (ORDENES_PERS.find(([v]) => v === pf.orden) || ORDENES_PERS[0])[1];
+    const ordSel = `<span class="dd"><button class="chip dd-btn" data-accion="dd-orden" aria-haspopup="listbox" aria-expanded="false">${esc(ordTxt)} ${ic("chev")}</button>` +
+      `<div class="dd-menu" role="listbox" hidden>` +
+      ORDENES_PERS.map(([v, t]) => `<button class="dd-opt ${pf.orden === v ? "on" : ""}" data-accion="pers-orden-sel" data-v="${v}" role="option" aria-selected="${pf.orden === v}">${esc(t)}${pf.orden === v ? ic("check") : ""}</button>`).join("") +
+      `</div></span>`;
+    const W = anchoMedible("grid-persona");
+    const cuerpo = S.pers.total === 0
+      ? vacio("user", "Sin fotos con estos filtros",
+          "Limpia los filtros o vuelve a todas las personas.")
+      : (construirMasonryPersona(S.pers.items, W) ||
+          `<div class="masonry" id="grid-persona">${S.pers.items.map(figFoto).join("")}</div>`) +
+        (S.pers.items.length < S.pers.total
+          ? sentinelHtml("persona", "pers-mas", S.pers.total - S.pers.items.length, "archivos")
+          : "");
+    contAb.innerHTML =
+      `<div class="greet carp-head"><div class="gtext">` +
+      `<div class="carp-crumb"><button class="mini" data-accion="pers-volver">${ic("chevl")} Todas las personas</button>` +
+      `<span class="cnt-pill">${num(S.pers.total)} foto${S.pers.total === 1 ? "" : "s"} / vídeo${S.pers.total === 1 ? "" : "s"}</span></div>` +
+      `<h1>${esc(pAb.nombre)}</h1>` +
+      `<p>Fotos y vídeos donde aparece esta persona, sin salir de la pestaña Personas.</p></div>` +
+      `<div class="row-der">` +
+      `<button class="btn sm" data-accion="persona-renombrar" data-id="${pAb.id}" data-n="${esc(pAb.nombre)}">${ic("edit")} Renombrar</button>` +
+      `<button class="btn sm" data-accion="persona-fusionar" data-id="${pAb.id}" data-n="${esc(pAb.nombre)}">${ic("people")} Fusionar</button>` +
+      `<button class="btn sm danger" data-accion="persona-borrar" data-id="${pAb.id}" data-n="${esc(pAb.nombre)}">${ic("trash")} Eliminar</button>` +
+      `</div></div>` +
+      `<div class="filtros">` +
+      `<button class="chip ${pf.favorito ? "on" : ""}" data-accion="pers-fil-fav">${ic("heart")} Favoritas</button>` +
+      `<button class="chip ${pf.video ? "on" : ""}" data-accion="pers-fil-video">${ic("film")} Vídeos</button>` +
+      `<button class="chip ${pf.imagen ? "on" : ""}" data-accion="pers-fil-imagen">${ic("image")} Imágenes</button>` +
+      ordSel +
+      `<button class="chip ${S.modoSel ? "on" : ""}" data-accion="modo-sel" title="Seleccionar fotos o vídeos">${ic("check")} Seleccionar</button>` +
+      `</div>` +
+      (S.pers.total > 0 ? sliderTamHtml("Tamaño de las miniaturas", true) : "") +
+      cuerpo;
+    pintaSel();
+    pintaSelPers();
+    cablearSliderTam(contAb);
+    actualizarReservaScroll(contAb, "grid-persona", S.pers.items.length, S.pers.total, true);
+    observarThumbs(contAb);
+    observarScrollInfinito(contAb);
+    return;
+  }
+
+  const personas = await safe("personas_lista") || [];
+  if (!vigente()) return;
+  const vivos = new Set(personas.map(p => p.id));
+  S.persSel = new Set(Array.from(S.persSel).filter(id => vivos.has(id)));
+  const cuerpoPersonas = personas.length
+    ? (window.VisionAIVirtual
+        ? window.VisionAIVirtual.crearHtmlGridUniforme("personas-grid", personas, _tarjetaPersonaHtml, 36, "grid-cards")
+        : `<div class="grid-cards">${personas.map(_tarjetaPersonaHtml).join("")}</div>`)
+    : vacio("people", "Sin personas todavía",
+        "Pulsa «Detectar rostros» para analizar tus fotos localmente con buffalo_l y agrupar caras automáticamente.",
+        `<button class="btn pri" data-accion="personas-detectar">${ic("search")} Detectar rostros ahora</button>`);
+  sec.innerHTML =
+    `<div id="persIndiceVista">` +
+    `<div class="greet"><div class="gtext"><h1>Personas</h1>` +
+    `<p>Agrupa rostros detectados, asígnales un nombre y corrige con «No pertenece». Pulsa varias tarjetas para fusionarlas o marcarlas «no son personas».</p></div>` +
+    `<div class="row-der">` +
+    `<button class="btn" data-accion="deshacer" title="Deshacer la última corrección (fusión, «no son personas», etiqueta…)">` +
+    `${ic("undo")} Deshacer</button>` +
+    `<button class="btn pri" data-accion="personas-detectar" title="Escanea tus fotos con buffalo_l en local y agrupa los rostros detectados automáticamente">${ic("search")} Detectar rostros</button>` +
+    `<button class="btn" data-accion="reorganizar-rostros" title="Separa intrusos en personas grandes, fusiona personas anónimas duplicadas y reagrupa sin tocar tus decisiones manuales">${ic("sparkles")} Reorganizar rostros</button>` +
+    `<button class="btn" data-accion="agrupar-rostros">${ic("people")} Agrupar pendientes</button>` +
+    `<button class="btn" data-accion="persona-nueva">${ic("plus")} Nueva persona</button></div></div>` +
+    (personas.length ? sliderTamHtml("Tamaño de las tarjetas de personas") : "") +
+    cuerpoPersonas +
+    `</div>` +
+    `<div id="persAbiertaVista" hidden></div>`;
+  const contIndPers = $("#persIndiceVista");
+  cablearSliderTam(contIndPers);
+  pintaSelPers();
+  if (window.VisionAIVirtual && contIndPers) window.VisionAIVirtual.actualizarVista(contIndPers, true);
+}
+
+async function cargarMasPersona() {
+  if (S.vista !== "personas" || !S.pers.abierta || paginaPersona || S.pers.items.length >= S.pers.total) return;
+  paginaPersona = true;
+  try {
+    const pf = S.pers.filtros;
+    const r = await safe("listar", {
+      persona_id: S.pers.abierta.id,
+      favorito: !!pf.favorito,
+      video: !!pf.video,
+      imagen: !!pf.imagen,
+      orden: pf.orden || "recientes",
+      limite: loteParaScroll(),
+      offset: S.pers.items.length,
+      omitir_total: true,
+      cursor: _cursorParaLista(S.pers.items, pf.orden),
+    });
+    if (!r || S.vista !== "personas" || !S.pers.abierta) return;
+    const nuevos = r.items || [];
+    const grid = $("#grid-persona");
+    if (!grid || !nuevos.length) return;
+    S.pers.items = S.pers.items.concat(nuevos);
+    for (const it of nuevos) S.itemsPorId.set(it.id, it);
+    const enColumnas = esModoColumnas(grid) && anadirAColumnasPersona(grid, nuevos);
+    if (!enColumnas) anadirBloqueLote(grid, nuevos);
+    const padre = grid.parentElement;
+    const viejo = padre && padre.querySelector && padre.querySelector(".row-c");
+    if (viejo && viejo.remove) viejo.remove();
+    const reserva = padre && padre.querySelector && padre.querySelector(":scope > .scroll-reserva");
+    if (S.pers.items.length < S.pers.total && padre) {
+      const resto = document.createElement("div");
+      resto.className = "row-c scroll-sentinel";
+      if (resto.dataset) resto.dataset.sentinel = "persona";
+      resto.innerHTML = `<button class="btn sm ghost" data-accion="pers-mas">Cargando más… (${num(S.pers.total - S.pers.items.length)} archivos restantes)</button>`;
+      if (reserva) padre.insertBefore(resto, reserva);
+      else padre.appendChild(resto);
+    }
+    const contAb = $("#persAbiertaVista") || $("#v-personas");
+    actualizarReservaScroll(contAb, "grid-persona", S.pers.items.length, S.pers.total, false);
+    observarScrollInfinito(contAb, true);
+    if (nuevos.length && S.pers.items.length < S.pers.total) programarCatchupScroll();
+  } finally {
+    paginaPersona = false;
+  }
+}

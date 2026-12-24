@@ -101,11 +101,11 @@ def test_fase5_3_y_5_5_contratos_ui_y_liquid_glass(tmp_path):
     assert "body[data-th=glass]" in css
     assert "body[data-th=glass].light" in css
 
-    # ORDENES con exactamente las 5 opciones aprobadas
+    # ORDENES incluye recientes, añadidos, nombre, antiguas, peso (mayor/menor) y temática
     m = re.search(r"const ORDENES\s*=\s*\[(.*?)\];", js, re.S)
     assert m, "no se encontró ORDENES en app.js"
-    claves = re.findall(r'\["([a-z]+)"', m.group(1))
-    assert claves == ["recientes", "anadidos", "nombre", "antiguas", "tematica"]
+    claves = re.findall(r'\["([a-z_]+)"', m.group(1))
+    assert claves == ["recientes", "anadidos", "nombre", "antiguas", "peso", "peso_asc", "tematica"]
 
     # Duplicados: botón masivo solo sobre exactos
     assert 'filter(g => g.tipo === "exacto")' in js

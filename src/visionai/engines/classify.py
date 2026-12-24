@@ -58,6 +58,37 @@ def sha256_file(path: Path, chunk: int = 1 << 20) -> str:
             h.update(block)
 
 
+def local_weights_file() -> Path:
+    """Localiza los pesos locales de SigLIP 2 SIN acceder nunca a la red (F03).
+
+    Verifica el checksum contra `config.SIGLIP2_CHECKSUM` cuando está fijado.
+    Si los pesos no existen en el equipo, lanza `FileNotFoundError` en vez de
+    iniciar una descarga silenciosa en tiempo de ejecución (constitución #5).
+    """
+    buscados: list[Path] = [weights_dir()]
+    encontrado_cfg = config.find_model(config.SIGLIP2_ARCH)
+    if encontrado_cfg is not None and encontrado_cfg not in buscados:
+        buscados.append(encontrado_cfg)
+    weights: Path | None = None
+    for directory in buscados:
+        try:
+            weights = _find_weights_file(directory)
+            break
+        except FileNotFoundError:
+            continue
+    if weights is None:
+        raise FileNotFoundError(
+            f"No se encontraron pesos locales de SigLIP 2 en {weights_dir()}. "
+            "Descárgalos explícitamente en el asistente de instalación o colócalos en models/."
+        )
+    if config.SIGLIP2_CHECKSUM is not None:
+        digest = sha256_file(weights)
+        if digest != config.SIGLIP2_CHECKSUM:
+            raise ValueError(
+                f"checksum SigLIP2 no coincide: {digest} != {config.SIGLIP2_CHECKSUM}")
+    return weights
+
+
 def download_weights(force: bool = False) -> Path:
     """Descarga ÚNICA de pesos (E1) a `models/<arch>/` + verificación.
 
@@ -166,7 +197,7 @@ class Classifier:
 
     @classmethod
     def load(cls, device: str | None = None) -> "Classifier":
-        weights = download_weights()  # verifica checksum si ya está fijado (E1)
+        weights = local_weights_file()  # 100 % offline + checksum (F03 / const. #5)
         device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         model, _, preprocess = open_clip.create_model_and_transforms(
             config.SIGLIP2_ARCH, pretrained=str(weights), device=device)

@@ -22,42 +22,43 @@ import json
 import logging
 import os
 import sqlite3
-import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
 
-import numpy as np
-
 from .. import config
 from .. import labels as etiquetas_mod
 from ..core.catalog import Catalog
-from ..core.report import build as build_informe
 from ..engines.similarity import order_by_similarity
-from ..gallery import FaceGallery
 from . import thumbs
-from . import chrome
 from . import video_cache
 from .api_duplicados import ApiDuplicadosMixin
 from .api_media import ApiMediaMixin
 from .api_mejora import ApiMejoraMixin
 from .api_organizacion import ApiOrganizacionMixin
 from .api_personas import ApiPersonasMixin
-from .media_server import MediaServer
 
 _log = logging.getLogger("visionai.gui_web")
 
 MANIFESTO_NOMBRE = "ultimo_manifest.json"
-TEMAS_WEB = {"aurora": "Aurora", "vaporwave": "Vaporwave",
-             "neu": "Neumorphism", "hneu": "Horror Neo", "glass": "Liquid Glass"}
-TEMAS_WEB_INV = {v: k for k, v in TEMAS_WEB.items()}
+from .themes_registry import (
+    CUSTOM_THEMES_DIR,
+    TEMAS_WEB,
+    TEMAS_WEB_INV,
+    cargar_temas,
+    mapa_temas,
+    resolver_tema_id,
+)
+
 _TEMATICA_EXPR = "CASE WHEN o.file_id IS NOT NULL THEN o.tematica ELSE a.category END"
 _ORDENES = {
-    "recientes": "f.mtime DESC",
-    "antiguas": "f.mtime ASC",
-    "nombre": "f.path COLLATE NOCASE ASC",
-    "anadidos": "f.added_at DESC",
+    "recientes": "f.mtime DESC, f.id DESC",
+    "antiguas": "f.mtime ASC, f.id ASC",
+    "nombre": "f.path COLLATE NOCASE ASC, f.id ASC",
+    "anadidos": "f.added_at DESC, f.id DESC",
+    "peso": "COALESCE(f.size, 0) DESC, f.id DESC",
+    "peso_asc": "COALESCE(f.size, 0) ASC, f.id ASC",
     "tematica": (
         f"CASE WHEN ({_TEMATICA_EXPR}) IS NULL OR TRIM({_TEMATICA_EXPR})='' THEN 1 ELSE 0 END ASC, "
         f"({_TEMATICA_EXPR}) COLLATE NOCASE ASC, f.mtime DESC, f.id DESC"
@@ -109,12 +110,20 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
         self._lock = threading.Lock()
         self._tarea = self._tarea_nueva()
         self._dups = None            # caché {"fuente", "grupos"} del análisis en vivo
+        self._dups_global_backup = None  # respaldo para deseleccionar carpeta en Duplicados sin re-escanear
+        self._dups_filtrado_cache = None  # caché (clave, estado_filtrado, mapa_fid)
+        self._dups_calentando = False
+        self._hw_cache = None        # caché del estado de hardware (carga perezosa, nunca al arrancar)
         self._keeps = None           # caché {file_id} «conservar» (dup_keeps)
         self._keeps_hashes = None    # caché {hash} de dup_keeps (respaldo tras re-indexados)
         self._manifest_cache = None  # (mtime, dict|None)
         self._bytes_cache = None     # (ts, total|None)
         self._bytes_extra = {}       # stat() cacheado por ruta (filas heredadas sin size)
         self._sim_cache = None       # caché de la matriz CLIP para «similares»
+        self._sim_warming = False    # evita lanzar múltiples hilos de precarga CLIP
+        self._tematica_orden_cache = None  # R01: (clave_estado, [file_id, ...]) para paginar «Temática»
+        self._facetas_cache = None   # caché (clave_estado, facetas) para bibliotecas 100k+
+        self._carpetas_cache = None  # caché (clave_estado, carpetas) para vista Carpetas
         self._gen_emb = 0            # se incrementa al indexar/cambiar el catálogo
         self._media = None           # MediaServer perezoso (reproductor de vídeo)
         self._media_lock = threading.Lock()
@@ -147,6 +156,12 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
 
     def _ruta_manifiesto(self) -> Path:
         return self.salida / MANIFESTO_NOMBRE
+
+    def _ruta_informe_resumen(self) -> Path:
+        return self.salida / "ultimo_informe_resumen.json"
+
+    def _ruta_manifest_meta(self) -> Path:
+        return self.salida / "ultimo_manifest_meta.json"
 
     def _ruta_ajustes(self) -> Path:
         return self.salida / "gui_settings.json"
@@ -214,7 +229,7 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
     # «puntos muertos» del arrastre; las miniaturas se siguen pidiendo en
     # tamaños cuantizados (buckets de tamPedidoThumbs) para no multiplicar la
     # caché. TAM_THUMB_PASO queda definido por compatibilidad, sin uso.
-    TAM_THUMB_DEF, TAM_THUMB_MIN, TAM_THUMB_MAX, TAM_THUMB_PASO = 220, 160, 320, 20
+    TAM_THUMB_DEF, TAM_THUMB_MIN, TAM_THUMB_MAX, TAM_THUMB_PASO = 220, 90, 520, 10
 
     @classmethod
     def _tam_thumb(cls, v, por_defecto=None) -> int:
@@ -245,21 +260,45 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
     def _ajustes_web(self) -> dict:
         data = self._leer_ajustes()
         return {
-            "tema": TEMAS_WEB_INV.get(data.get("tema"), "aurora"),
+            "tema": resolver_tema_id(data.get("tema")),
             "modo": "claro" if data.get("modo") == "claro" else "oscuro",
             "ultima_carpeta": data.get("ultima_carpeta"),
             "etiquetas": data.get("etiquetas") or "",
             "tam_thumb": self._tam_thumb(data.get("tam_thumb")),
         }
 
+    def temas_lista(self) -> dict:
+        """Lista todos los temas disponibles (integrados + personalizados en themes/custom/)."""
+        return {
+            "ok": True,
+            "temas": cargar_temas(),
+            "carpeta_custom": str(CUSTOM_THEMES_DIR),
+        }
+
+    def temas_abrir_carpeta(self) -> dict:
+        """Abre la carpeta `web/themes/custom/` en el Explorador para añadir nuevos temas JSON."""
+        CUSTOM_THEMES_DIR.mkdir(parents=True, exist_ok=True)
+        try:
+            if sys.platform == "win32":
+                os.startfile(str(CUSTOM_THEMES_DIR))
+            else:
+                import subprocess
+                subprocess.Popen(["xdg-open", str(CUSTOM_THEMES_DIR)])
+            return {"ok": True, "ruta": str(CUSTOM_THEMES_DIR)}
+        except OSError as exc:
+            return {"ok": False, "mensaje": str(exc)}
+
     def guardar_ajustes(self, tema, modo, tam=None) -> dict:
-        t = TEMAS_WEB.get(str(tema), "aurora")
+        por_id, _ = mapa_temas()
+        clave_raw = str(tema or "").strip()
+        clave = clave_raw if clave_raw in por_id else (clave_raw.lower() if clave_raw.lower() in por_id else "aurora")
+        nombre = por_id.get(clave, "Aurora")
         m = "claro" if str(modo) == "claro" else "oscuro"
-        campos = {"tema": t, "modo": m}
+        campos = {"tema": nombre, "modo": m}
         if tam is not None:  # _escribir_ajustes mergea: tema/modo no se pisan
             campos["tam_thumb"] = self._tam_thumb(tam)
         self._escribir_ajustes(**campos)
-        return {"ok": True, "tema": tema if t == TEMAS_WEB.get(str(tema)) else "aurora", "modo": m}
+        return {"ok": True, "tema": clave, "modo": m}
 
     def usar_catalogo(self, ruta) -> dict:
         """Cambia el catálogo SQLite activo (D-1). La UI recarga después."""
@@ -275,8 +314,13 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
         self._bytes_cache = None
         self._bytes_extra = {}  # las rutas medidas eran del catálogo anterior
         self._dups = None
+        self._dups_global_backup = None
+        self._dups_filtrado_cache = None
         self._keeps = None  # las excepciones «conservar» eran del catálogo anterior
         self._keeps_hashes = None  # ídem: el respaldo por hash es del catálogo viejo
+        self._tematica_orden_cache = None
+        self._facetas_cache = None
+        self._carpetas_cache = None
         with self._media_lock:  # el servidor de medios apuntaba al catálogo viejo
             if self._media is not None:
                 self._media.stop()
@@ -301,34 +345,72 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
                        "ajustes": aj, "modelos": self._estado_modelos(),
                        "manifest": self._estado_manifest(), "duplicados": 0,
                        "bytes_total": None}
+        bytes_estado = None
         try:
             with self._cat() as cat:
                 q = cat.con.execute
-                datos["fotos"] = q("SELECT COUNT(*) n FROM files WHERE in_trash=0 AND is_video=0").fetchone()["n"]
-                datos["videos"] = q("SELECT COUNT(*) n FROM files WHERE in_trash=0 AND is_video=1").fetchone()["n"]
-                datos["papelera"] = q("SELECT COUNT(*) n FROM files WHERE in_trash=1").fetchone()["n"]
-                datos["favoritos"] = q("SELECT COUNT(*) n FROM files WHERE in_trash=0 AND favorite=1").fetchone()["n"]
-                datos["albumes"] = q("SELECT COUNT(*) n FROM albums").fetchone()["n"]
-                datos["etiquetas"] = q("SELECT COUNT(*) n FROM tags").fetchone()["n"]
-                datos["personas"] = q("SELECT COUNT(*) n FROM persons").fetchone()["n"]
+                # Una sola pasada sobre `files` en vez de 4 COUNT(*) + 1 SUM(size) separados.
+                rf = q(
+                    "SELECT "
+                    "COALESCE(SUM(CASE WHEN in_trash=0 AND is_video=0 THEN 1 ELSE 0 END), 0) AS fotos, "
+                    "COALESCE(SUM(CASE WHEN in_trash=0 AND is_video=1 THEN 1 ELSE 0 END), 0) AS videos, "
+                    "COALESCE(SUM(CASE WHEN in_trash=1 THEN 1 ELSE 0 END), 0) AS papelera, "
+                    "COALESCE(SUM(CASE WHEN in_trash=0 AND favorite=1 THEN 1 ELSE 0 END), 0) AS favoritos, "
+                    "SUM(CASE WHEN in_trash=0 THEN size END) AS bytes_sum, "
+                    "COALESCE(SUM(CASE WHEN in_trash=0 AND size IS NULL THEN 1 ELSE 0 END), 0) AS sin_size "
+                    "FROM files"
+                ).fetchone()
+                datos["fotos"] = int(rf["fotos"])
+                datos["videos"] = int(rf["videos"])
+                datos["papelera"] = int(rf["papelera"])
+                datos["favoritos"] = int(rf["favoritos"])
+                datos["albumes"] = int(q("SELECT COUNT(*) n FROM albums").fetchone()["n"])
+                datos["etiquetas"] = int(q("SELECT COUNT(*) n FROM tags").fetchone()["n"])
+                datos["personas"] = int(q(
+                    "SELECT COUNT(*) n FROM persons p "
+                    "WHERE p.name IS NOT NULL OR EXISTS("
+                    "SELECT 1 FROM face_links fl WHERE fl.person_id=p.id AND fl.state!='rejected')"
+                ).fetchone()["n"])
+                if rf["bytes_sum"] is not None and int(rf["sin_size"]) == 0:
+                    bytes_estado = int(rf["bytes_sum"])
+                    self._bytes_cache = (time.time(), bytes_estado)
         except sqlite3.Error:
             datos.update(fotos=0, videos=0, papelera=0, favoritos=0,
                          albumes=0, etiquetas=0, personas=0)
-        dups = self._dups_estado()
-        datos["duplicados"] = len(dups["grupos"]) if dups else 0
-        datos["bytes_total"] = self._bytes_total()
+        # Arranque ultrarrápido: NO bloquear `estado()` importando torch/ffmpeg
+        # ni parseando manifests/duplicados gigantes (>2 MB). Si son grandes se
+        # precalientan en un hilo de fondo mientras la galería ya pinta sus fotos.
+        dups_cache = self._dups_filtrado_cache
+        if dups_cache is not None:
+            datos["duplicados"] = len(dups_cache[1]["grupos"])
+        elif self._dups_es_pesado():
+            datos["duplicados"] = 0
+            self._calentar_dups_async()
+        else:
+            dups = self._dups_estado()
+            datos["duplicados"] = len(dups["grupos"]) if dups else 0
+        datos["bytes_total"] = bytes_estado if bytes_estado is not None else self._bytes_total()
         # Fase 3.2: URL base de miniaturas para la galería (servidor local;
         # "" si no está disponible y la UI usa el flujo por lotes)
         datos["thumbs_base"] = self.thumbs_base()
         # Chrome nativo de Windows: oculta la barra HTML duplicada y desactiva
         # bordes manuales para conservar Snap Layouts y comportamiento nativo.
         datos["chrome_nativo"] = (sys.platform == "win32")
-        try:
-            from ..engines.enhance import estado_hardware
-            datos["hardware"] = estado_hardware()
-        except Exception:
-            datos["hardware"] = None
+        # Hardware SOLO si ya se consultó antes (evita importar torch ~2-4 s en boot)
+        datos["hardware"] = self._hw_cache if self._hw_cache else None
+        # Registro extensible de temas (integrados + personalizados en web/themes/custom/)
+        datos["temas"] = cargar_temas()
         return datos
+
+    def hardware_info(self) -> dict:
+        """Consulta perezosa y cacheada del estado de GPU/NVENC (nunca al arrancar)."""
+        if self._hw_cache is None:
+            try:
+                from ..engines.enhance import estado_hardware
+                self._hw_cache = estado_hardware()
+            except Exception:
+                self._hw_cache = False
+        return {"ok": True, "hardware": self._hw_cache if self._hw_cache else None}
 
     def _liberar_memoria(self):
         """Fase 2.5: libera RAM y vacía la caché de CUDA tras una tarea pesada.
@@ -372,12 +454,116 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
         self._manifest_cache = (mtime, data if isinstance(data, dict) else None)
         return self._manifest_cache[1]
 
+    def _guardar_manifest_meta(self, st_m, estado_dict: dict) -> None:
+        """Guarda metadatos mínimos (~200 bytes) del último manifiesto para arranque instantáneo."""
+        ruta_meta = self._ruta_manifest_meta()
+        try:
+            payload = {
+                "manifest_mtime_ns": int(st_m.st_mtime_ns),
+                "manifest_size": int(st_m.st_size),
+                "estado": estado_dict,
+            }
+            tmp = ruta_meta.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, ruta_meta)
+        except OSError:
+            pass
+
+    def _cargar_manifest_meta(self):
+        """Lee `ultimo_manifest_meta.json` (<0,2 ms) si coincide con el manifiesto actual."""
+        ruta_m = self._ruta_manifiesto()
+        ruta_meta = self._ruta_manifest_meta()
+        try:
+            st_m = ruta_m.stat()
+            data = json.loads(ruta_meta.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if (
+            isinstance(data, dict)
+            and data.get("manifest_mtime_ns") == int(st_m.st_mtime_ns)
+            and data.get("manifest_size") == int(st_m.st_size)
+            and isinstance(data.get("estado"), dict)
+        ):
+            return data["estado"]
+        return None
+
+    def _cargar_informe_resumen(self):
+        """Lee `ultimo_informe_resumen.json` si coincide con el `ultimo_manifest.json` actual."""
+        ruta_m = self._ruta_manifiesto()
+        ruta_r = self._ruta_informe_resumen()
+        try:
+            st_m = ruta_m.stat()
+            data = json.loads(ruta_r.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if (
+            isinstance(data, dict)
+            and data.get("manifest_mtime_ns") == int(st_m.st_mtime_ns)
+            and data.get("manifest_size") == int(st_m.st_size)
+            and isinstance(data.get("informe"), dict)
+        ):
+            if isinstance(data.get("estado"), dict) and not self._ruta_manifest_meta().is_file():
+                self._guardar_manifest_meta(st_m, data["estado"])
+            return data
+        return None
+
+    def _guardar_informe_resumen(self, man: dict, informe_dict: dict) -> None:
+        """Persiste el resumen del informe y la cabecera mínima de arranque."""
+        ruta_m = self._ruta_manifiesto()
+        ruta_r = self._ruta_informe_resumen()
+        try:
+            st_m = ruta_m.stat()
+            estado_dict = {
+                "carpeta": man.get("folder"),
+                "total": man.get("total"),
+                "finished_at": man.get("finished_at"),
+                "duration_s": man.get("duration_s"),
+            }
+            self._guardar_manifest_meta(st_m, estado_dict)
+            payload = {
+                "manifest_mtime_ns": int(st_m.st_mtime_ns),
+                "manifest_size": int(st_m.st_size),
+                "estado": estado_dict,
+                "informe": informe_dict,
+            }
+            tmp = ruta_r.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, ruta_r)
+        except OSError:
+            pass
+
     def _estado_manifest(self):
+        # 1) Cabecera ultraligera (~200 bytes, <0.2 ms): evita parsear ficheros de decenas de MB
+        meta = self._cargar_manifest_meta()
+        if meta is not None:
+            return meta
+        # 2) Resumen ligero solo si pesa <512 KB (un resumen con listas gigantes de revisión puede pesar >50 MB)
+        ruta_r = self._ruta_informe_resumen()
+        try:
+            if ruta_r.is_file() and ruta_r.stat().st_size < 512 * 1024:
+                res = self._cargar_informe_resumen()
+                if res is not None and isinstance(res.get("estado"), dict):
+                    return res["estado"]
+        except OSError:
+            pass
+        # 3) Si el manifest pesa >=2 MB y aún no está en caché, no bloquear el arranque
+        ruta = self._ruta_manifiesto()
+        if self._manifest_cache is None:
+            try:
+                if ruta.stat().st_size >= 2 * 1024 * 1024:
+                    return None
+            except OSError:
+                return None
         man = self._manifest()
         if man is None:
             return None
-        return {"carpeta": man.get("folder"), "total": man.get("total"),
-                "finished_at": man.get("finished_at"), "duration_s": man.get("duration_s")}
+        est = {"carpeta": man.get("folder"), "total": man.get("total"),
+               "finished_at": man.get("finished_at"), "duration_s": man.get("duration_s")}
+        try:
+            self._guardar_manifest_meta(ruta.stat(), est)
+        except OSError:
+            pass
+        return est
 
     def _bytes_total(self):
         ahora = time.time()
@@ -518,6 +704,7 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
                 self._bytes_cache = None
                 self._bytes_extra = {}  # el reindex puede haber cambiado tamaños
                 self._sim_cache = None
+                self._tematica_orden_cache = None
                 with self._lock:
                     self._gen_emb += 1
                 self._escribir_ajustes(ultima_carpeta=str(carp), etiquetas=str(etiquetas or ""))
@@ -722,30 +909,80 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
             args += [like] * 6
         if f.get("categoria"):
             cat_val = str(f["categoria"])
-            where.append(
-                "(EXISTS(SELECT 1 FROM file_tematica_override o3 WHERE o3.file_id=f.id AND o3.tematica=?) "
-                "OR (NOT EXISTS(SELECT 1 FROM file_tematica_override o4 WHERE o4.file_id=f.id) "
-                "    AND EXISTS(SELECT 1 FROM analyses a3 WHERE a3.file_id=f.id AND a3.category=?)))"
-            )
-            args += [cat_val, cat_val]
+            if cat_val == "__sin_clasificar__":
+                where.append(
+                    "(EXISTS(SELECT 1 FROM file_tematica_override o3 WHERE o3.file_id=f.id "
+                    "  AND (o3.tematica IS NULL OR TRIM(o3.tematica)='')) "
+                    "OR (NOT EXISTS(SELECT 1 FROM file_tematica_override o4 WHERE o4.file_id=f.id) "
+                    "    AND NOT EXISTS(SELECT 1 FROM analyses a3 WHERE a3.file_id=f.id "
+                    "      AND a3.category IS NOT NULL AND TRIM(a3.category)!='')))"
+                )
+            else:
+                where.append(
+                    "(EXISTS(SELECT 1 FROM file_tematica_override o3 WHERE o3.file_id=f.id AND o3.tematica=?) "
+                    "OR (NOT EXISTS(SELECT 1 FROM file_tematica_override o4 WHERE o4.file_id=f.id) "
+                    "    AND EXISTS(SELECT 1 FROM analyses a3 WHERE a3.file_id=f.id AND a3.category=?)))"
+                )
+                args += [cat_val, cat_val]
         if f.get("etiqueta"):
             where.append("EXISTS(SELECT 1 FROM file_tags ft JOIN tags t ON t.id=ft.tag_id "
                          "WHERE ft.file_id=f.id AND t.name=?)")
             args.append(str(f["etiqueta"]))
         if f.get("album_id"):
-            where.append("EXISTS(SELECT 1 FROM album_files af WHERE af.file_id=f.id AND af.album_id=?)")
+            where.append("f.id IN (SELECT af.file_id FROM album_files af WHERE af.album_id=?)")
             args.append(int(f["album_id"]))
         if f.get("persona_id"):
-            where.append("EXISTS(SELECT 1 FROM face_links fl WHERE fl.file_id=f.id "
-                         "AND fl.person_id=? AND fl.state!='rejected')")
+            where.append(
+                "f.id IN (SELECT fl.file_id FROM face_links fl "
+                "WHERE fl.person_id=? AND fl.state!='rejected')"
+            )
             args.append(int(f["persona_id"]))
+        if f.get("solo_sin_revisar"):
+            # Modo etiquetar: oculta archivos ya confirmados, etiquetados manualmente
+            # en temática (override no vacío) o con rostro aceptado manualmente.
+            where.append(
+                "f.id NOT IN (SELECT r.file_id FROM file_revisado r) "
+                "AND f.id NOT IN (SELECT o5.file_id FROM file_tematica_override o5 WHERE o5.tematica IS NOT NULL AND TRIM(o5.tematica) != '') "
+                "AND f.id NOT IN (SELECT fl5.file_id FROM face_links fl5 WHERE fl5.state='accepted' AND fl5.person_id IS NOT NULL)"
+            )
         if f.get("favorito"):
             where.append("f.favorite=1")
         if f.get("video"):
             where.append("f.is_video=1")
         if f.get("imagen"):
             where.append("f.is_video=0")
+        if f.get("carpeta"):
+            carp_raw = str(f["carpeta"]).strip().rstrip("\\/")
+            if carp_raw:
+                d_norm = os.path.normcase(carp_raw)
+                if f.get("carpeta_recursiva"):
+                    esc_d = d_norm.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                    pref_bs = esc_d + "\\\\"
+                    pref_sl = esc_d + "/"
+                    where.append("(f.dir_path = ? OR f.dir_path LIKE ? ESCAPE '\\' OR f.dir_path LIKE ? ESCAPE '\\')")
+                    args += [d_norm, pref_bs + "%", pref_sl + "%"]
+                else:
+                    where.append("f.dir_path = ?")
+                    args.append(d_norm)
         return where, args
+
+    def listar_ids(self, filtros=None) -> dict:
+        """Devuelve TODOS los file_id activos que coinciden con `filtros`.
+
+        Permite que «Seleccionar todo» en la barra flotante seleccione todos
+        los elementos coincidentes del filtro actual, no solo los 120 visibles.
+        """
+        f = filtros or {}
+        where, args = self._construir_filtros_listar(f)
+        with self._cat() as cat:
+            if f.get("carpeta"):
+                cat.ensure_dir_paths()
+            rows = cat.con.execute(
+                f"SELECT f.id FROM files f WHERE {' AND '.join(where)}",
+                args,
+            ).fetchall()
+        ids = [int(r[0]) for r in rows]
+        return {"ok": True, "ids": ids, "total": len(ids)}
 
     def listar(self, filtros=None) -> dict:
         f = filtros or {}
@@ -759,60 +996,194 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
         count_sql = f"SELECT COUNT(*) n FROM files f WHERE {' AND '.join(where)}"
 
         if orden_clave == "tematica" and not f.get("papelera"):
-            # Fase 5.3: agrupa por temática efectiva (override > analyses.category)
+            # Fase 5.3 + R01: agrupa por temática efectiva (override > analyses.category)
             # y dentro de cada temática ordena fotos y vídeos juntos por similitud
-            # visual (DINOv2 -> CLIP -> mtime DESC).
-            sql_all = (
-                f"SELECT f.*, a.category, {_TEMATICA_EXPR} AS tematica, "
-                f"a.decision, a.reasons, a.top3, a.auto_tags, a.quality, a.n_faces, a.analyzed_at "
-                f"FROM files f "
-                f"LEFT JOIN analyses a ON a.file_id=f.id "
-                f"LEFT JOIN file_tematica_override o ON o.file_id=f.id "
-                f"WHERE {' AND '.join(where)} ORDER BY {orden}"
-            )
+            # visual (DINOv2 -> CLIP perezoso -> mtime DESC). El orden de ids se
+            # cachea por (filtros, huella del catálogo) para que las páginas 2..N
+            # cuesten O(página) en vez de reordenar todo el catálogo en cada clic.
+            filtros_key = tuple(sorted(
+                (k, v) for k, v in f.items() if k not in ("limite", "offset")
+            ))
             with self._cat() as cat:
-                rows_all = cat.con.execute(sql_all, args).fetchall()
-                total = len(rows_all)
+                st_files = cat.con.execute(
+                    f"SELECT COUNT(*) n, COALESCE(MAX(f.id), 0) mx FROM files f WHERE {' AND '.join(where)}",
+                    args,
+                ).fetchone()
+                total = int(st_files["n"])
                 if total == 0:
                     return {"items": [], "total": 0}
-                grupos: dict[str, list] = {}
-                orden_claves: list[str] = []
-                for r in rows_all:
-                    clave = (r["tematica"] or "").strip()
-                    if clave not in grupos:
-                        grupos[clave] = []
-                        orden_claves.append(clave)
-                    grupos[clave].append(r)
-                all_ids = [int(r["id"]) for r in rows_all]
-                emb_dino = cat.embedding_lote(all_ids, "dino")
-                emb_clip = cat.embedding_lote(all_ids, "clip")
-                filas_ordenadas = []
-                for clave in orden_claves:
-                    gr = grupos[clave]
-                    if len(gr) > 2:
-                        by_id = {int(r["id"]): r for r in gr}
-                        g_ids = [int(r["id"]) for r in gr]
-                        embs = {fid: emb_dino[fid] for fid in g_ids if fid in emb_dino}
-                        if len(embs) < 2:
-                            embs = {fid: emb_clip[fid] for fid in g_ids if fid in emb_clip}
-                        g_ord = order_by_similarity(g_ids, embs)
-                        filas_ordenadas.extend(by_id[fid] for fid in g_ord)
-                    else:
-                        filas_ordenadas.extend(gr)
-                pagina = filas_ordenadas[offset:offset + limite]
+                st_meta = cat.con.execute(
+                    "SELECT "
+                    "(SELECT COUNT(*) FROM file_tematica_override) n_ov, "
+                    "(SELECT COALESCE(MAX(updated_at), 0) FROM file_tematica_override) mx_ov, "
+                    "(SELECT COUNT(*) FROM analyses) n_an, "
+                    "(SELECT COALESCE(MAX(analyzed_at), 0) FROM analyses) mx_an, "
+                    "(SELECT COUNT(*) FROM embeddings WHERE kind IN ('dino','clip')) n_em"
+                ).fetchone()
+                cache_key = (
+                    filtros_key,
+                    total,
+                    int(st_files["mx"]),
+                    int(st_meta["n_ov"]),
+                    float(st_meta["mx_ov"]),
+                    int(st_meta["n_an"]),
+                    float(st_meta["mx_an"]),
+                    int(st_meta["n_em"]),
+                    self._gen_emb,
+                )
+                cached = self._tematica_orden_cache
+                if cached is not None and cached[0] == cache_key:
+                    ids_ordenados = cached[1]
+                else:
+                    # Solo id y temática efectiva para construir el orden (evita traer f.* de toda la biblioteca)
+                    sql_ids = (
+                        f"SELECT f.id, {_TEMATICA_EXPR} AS tematica "
+                        f"FROM files f "
+                        f"LEFT JOIN analyses a ON a.file_id=f.id "
+                        f"LEFT JOIN file_tematica_override o ON o.file_id=f.id "
+                        f"WHERE {' AND '.join(where)} ORDER BY {orden}"
+                    )
+                    rows_light = cat.con.execute(sql_ids, args).fetchall()
+                    grupos: dict[str, list[int]] = {}
+                    orden_claves: list[str] = []
+                    for r in rows_light:
+                        clave = (r["tematica"] or "").strip()
+                        if clave not in grupos:
+                            grupos[clave] = []
+                            orden_claves.append(clave)
+                        grupos[clave].append(int(r["id"]))
+                    # Solo ordenar por similitud O(N^2) en grupos pequeños/medianos (<= 400)
+                    # y acotar la carga total de embeddings (<= 6.000) para no colgar
+                    # bibliotecas de 100k+ archivos donde un tema puede tener 20.000+ fotos.
+                    _MAX_SIM_GRUPO = 400
+                    _MAX_SIM_TOTAL = 6000
+                    ids_sim: list[int] = []
+                    claves_sim: set[str] = set()
+                    for cl in orden_claves:
+                        g_ids = grupos[cl]
+                        if 2 < len(g_ids) <= _MAX_SIM_GRUPO and len(ids_sim) + len(g_ids) <= _MAX_SIM_TOTAL:
+                            ids_sim.extend(g_ids)
+                            claves_sim.add(cl)
+                    emb_dino = cat.embedding_lote(ids_sim, "dino") if ids_sim else {}
+                    # CLIP perezoso (R01): solo para grupos candidatos con <2 embeddings DINOv2
+                    ids_clip_nec = []
+                    for clave in orden_claves:
+                        if clave not in claves_sim:
+                            continue
+                        g_ids = grupos[clave]
+                        n_dino = sum(1 for fid in g_ids if fid in emb_dino)
+                        if n_dino < 2:
+                            ids_clip_nec.extend(g_ids)
+                    emb_clip = cat.embedding_lote(ids_clip_nec, "clip") if ids_clip_nec else {}
+                    ids_ordenados = []
+                    for clave in orden_claves:
+                        g_ids = grupos[clave]
+                        if clave in claves_sim:
+                            embs = {fid: emb_dino[fid] for fid in g_ids if fid in emb_dino}
+                            if len(embs) < 2:
+                                embs = {fid: emb_clip[fid] for fid in g_ids if fid in emb_clip}
+                            ids_ordenados.extend(order_by_similarity(g_ids, embs))
+                        else:
+                            ids_ordenados.extend(g_ids)
+                    self._tematica_orden_cache = (cache_key, ids_ordenados)
+
+                page_ids = ids_ordenados[offset:offset + limite]
+                if not page_ids:
+                    return {"items": [], "total": total}
+                ph = ",".join("?" * len(page_ids))
+                rows_page = cat.con.execute(
+                    f"SELECT f.*, a.category, {_TEMATICA_EXPR} AS tematica, "
+                    f"a.decision, a.reasons, a.top3, a.auto_tags, a.quality, a.n_faces, a.analyzed_at "
+                    f"FROM files f "
+                    f"LEFT JOIN analyses a ON a.file_id=f.id "
+                    f"LEFT JOIN file_tematica_override o ON o.file_id=f.id "
+                    f"WHERE f.id IN ({ph})",
+                    page_ids,
+                ).fetchall()
+                por_id = {int(r["id"]): r for r in rows_page}
+                pagina = [por_id[fid] for fid in page_ids if fid in por_id]
+                if self._media is not None:
+                    self._media.precalentar_filas(pagina)
                 items = [self._item(cat, r) for r in pagina]
                 self._anotar_lote(cat, items)
             return {"items": items, "total": total}
 
-        sql = (f"SELECT f.*, a.category, {_TEMATICA_EXPR} AS tematica, "
-               f"a.decision, a.reasons, a.top3, a.auto_tags, "
-               f"a.quality, a.n_faces, a.analyzed_at FROM files f "
-               f"LEFT JOIN analyses a ON a.file_id=f.id "
-               f"LEFT JOIN file_tematica_override o ON o.file_id=f.id "
-               f"WHERE {' AND '.join(where)} ORDER BY {orden} LIMIT ? OFFSET ?")
+        # Paginación por cursor keyset O(log N) cuando el frontend pasa el último
+        # elemento visto (constante ~3 ms incluso en la foto #60.000 en vez de
+        # recorrer y descartar 60.000 filas con OFFSET).
+        cursor = f.get("cursor") if isinstance(f.get("cursor"), dict) else None
+        where_page = list(where)
+        args_page = list(args)
+        usar_cursor = False
+        if (
+            cursor is not None
+            and offset > 0
+            and not f.get("papelera")
+            and cursor.get("id") is not None
+            and cursor.get("val") is not None
+        ):
+            cid = int(cursor["id"])
+            cval = cursor["val"]
+            if orden_clave == "recientes":
+                where_page.append("(f.mtime < ? OR (f.mtime = ? AND f.id < ?))")
+                args_page.extend([float(cval), float(cval), cid])
+                usar_cursor = True
+            elif orden_clave == "antiguas":
+                where_page.append("(f.mtime > ? OR (f.mtime = ? AND f.id > ?))")
+                args_page.extend([float(cval), float(cval), cid])
+                usar_cursor = True
+            elif orden_clave == "anadidos":
+                where_page.append("(f.added_at < ? OR (f.added_at = ? AND f.id < ?))")
+                args_page.extend([float(cval), float(cval), cid])
+                usar_cursor = True
+            elif orden_clave == "peso":
+                iv = int(cval)
+                where_page.append("(COALESCE(f.size, 0) < ? OR (COALESCE(f.size, 0) = ? AND f.id < ?))")
+                args_page.extend([iv, iv, cid])
+                usar_cursor = True
+            elif orden_clave == "peso_asc":
+                iv = int(cval)
+                where_page.append("(COALESCE(f.size, 0) > ? OR (COALESCE(f.size, 0) = ? AND f.id > ?))")
+                args_page.extend([iv, iv, cid])
+                usar_cursor = True
+
+        # Deferred join: paginar primero solo `f.id` sobre índices de `files` y
+        # luego unir `analyses` y `file_tematica_override` únicamente para los
+        # 120-240 ids de la página (evita unir decenas de miles de filas descartadas).
         with self._cat() as cat:
-            total = int(cat.con.execute(count_sql, args).fetchone()["n"])
-            rows = cat.con.execute(sql, args + [limite, offset]).fetchall()
+            if f.get("carpeta"):
+                cat.ensure_dir_paths()
+            if f.get("omitir_total") and offset > 0:
+                total = None
+            else:
+                total = int(cat.con.execute(count_sql, args).fetchone()["n"])
+            if usar_cursor:
+                id_rows = cat.con.execute(
+                    f"SELECT f.id FROM files f WHERE {' AND '.join(where_page)} ORDER BY {orden} LIMIT ?",
+                    args_page + [limite],
+                ).fetchall()
+            else:
+                id_rows = cat.con.execute(
+                    f"SELECT f.id FROM files f WHERE {' AND '.join(where)} ORDER BY {orden} LIMIT ? OFFSET ?",
+                    args + [limite, offset],
+                ).fetchall()
+            page_ids = [int(r["id"]) for r in id_rows]
+            if not page_ids:
+                return {"items": [], "total": 0 if total is None else total}
+            ph = ",".join("?" * len(page_ids))
+            rows_raw = cat.con.execute(
+                f"SELECT f.*, a.category, {_TEMATICA_EXPR} AS tematica, "
+                f"a.decision, a.reasons, a.top3, a.auto_tags, "
+                f"a.quality, a.n_faces, a.analyzed_at FROM files f "
+                f"LEFT JOIN analyses a ON a.file_id=f.id "
+                f"LEFT JOIN file_tematica_override o ON o.file_id=f.id "
+                f"WHERE f.id IN ({ph})",
+                page_ids,
+            ).fetchall()
+            por_id = {int(r["id"]): r for r in rows_raw}
+            rows = [por_id[fid] for fid in page_ids if fid in por_id]
+            if self._media is not None:
+                self._media.precalentar_filas(rows)
             items = [self._item(cat, r) for r in rows]
             self._anotar_lote(cat, items)
         return {"items": items, "total": total}
@@ -823,6 +1194,7 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
         return {
             "id": int(r["id"]), "nombre": Path(r["path"]).name, "ruta": r["path"],
             "mtime": r["mtime"], "trash_at": r["trash_at"], "added_at": r["added_at"],
+            "peso": int(r["size"]) if ("size" in claves and r["size"] is not None) else 0,
             "video": bool(r["is_video"]), "favorito": bool(r["favorite"]),
             "ancho": r["width"], "alto": r["height"],
             "categoria": cat_ef,
@@ -867,37 +1239,75 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
             it = por_id.get(fila["file_id"])
             if it is not None:
                 it["albums"].append({"id": fila["album_id"], "nombre": fila["name"]})
-        dups = self._dups_estado()
-        if dups:
-            mapa = {m["file_id"]: g for g in dups["grupos"] for m in g["miembros"] if m.get("file_id")}
+        mapa = self._dups_mapa(solo_cache=True)
+        if mapa:
             for it in items:
-                g = mapa.get(it["id"])
-                if g is not None:
-                    it["dup"] = {"grupo": g["grupo"],
-                                 "mejor": any(m.get("file_id") == it["id"] and m.get("mejor")
-                                              for m in g["miembros"])}
+                info_dup = mapa.get(it["id"])
+                if info_dup is not None:
+                    it["dup"] = info_dup
 
     def facetas(self) -> dict:
-        out = {"categorias": [], "etiquetas": [], "personas": []}
         with self._cat() as cat:
-            for r in cat.con.execute(
-                    f"SELECT {_TEMATICA_EXPR} AS c, COUNT(*) n "
-                    "FROM files f "
-                    "LEFT JOIN analyses a ON a.file_id=f.id "
-                    "LEFT JOIN file_tematica_override o ON o.file_id=f.id "
-                    f"WHERE f.in_trash=0 AND ({_TEMATICA_EXPR}) IS NOT NULL "
-                    f"AND TRIM({_TEMATICA_EXPR}) != '' "
-                    "GROUP BY c ORDER BY n DESC, c COLLATE NOCASE LIMIT 12"):
-                out["categorias"].append({"nombre": r["c"], "n": int(r["n"])})
-            for r in cat.con.execute(
-                    "SELECT t.id, t.name, t.kind, COUNT(f.id) n FROM tags t "
-                    "LEFT JOIN file_tags ft ON ft.tag_id=t.id "
-                    "LEFT JOIN files f ON f.id=ft.file_id AND f.in_trash=0 "
-                    "GROUP BY t.id ORDER BY n DESC, t.name COLLATE NOCASE LIMIT 12"):
-                out["etiquetas"].append({"id": int(r["id"]), "nombre": r["name"],
-                                         "tipo": r["kind"], "n": int(r["n"])})
-            out["personas"] = self.personas_lista()
-        return out
+            st = cat.con.execute(
+                "SELECT "
+                "(SELECT COUNT(*) FROM files) n_f, "
+                "(SELECT COALESCE(SUM(in_trash), 0) FROM files) n_tr, "
+                "(SELECT COALESCE(MAX(id), 0) FROM files) mx_f, "
+                "(SELECT COUNT(*) FROM analyses) n_an, "
+                "(SELECT COUNT(*) FROM file_tematica_override) n_ov, "
+                "(SELECT COALESCE(MAX(updated_at), 0) FROM file_tematica_override) mx_ov, "
+                "(SELECT COUNT(*) FROM tags) n_tg, "
+                "(SELECT COUNT(*) FROM persons) n_pe"
+            ).fetchone()
+            clave = (
+                int(st["n_f"]), int(st["n_tr"]), int(st["mx_f"]),
+                int(st["n_an"]), int(st["n_ov"]), float(st["mx_ov"]),
+                int(st["n_tg"]), int(st["n_pe"]),
+            )
+            cache = self._facetas_cache
+            if cache is not None and cache[0] == clave:
+                return cache[1]
+            out = {"categorias": [], "etiquetas": [], "personas": []}
+            # Consulta rápida sobre `analyses` + `file_tematica_override` en vez de
+            # escanear 120k+ filas de `files` con doble LEFT JOIN en cada refresco.
+            conteos: dict[str, int] = {}
+            if int(st["n_tr"]) == 0 and int(st["n_ov"]) == 0:
+                # Camino rápido solo-índice (idx_analyses_category): ~5 ms en 65k+ archivos
+                for r in cat.con.execute(
+                        "SELECT a.category AS c, COUNT(*) n FROM analyses a "
+                        "WHERE a.category IS NOT NULL AND a.category != '' "
+                        "GROUP BY a.category"):
+                    c_txt = (r["c"] or "").strip()
+                    if c_txt:
+                        conteos[c_txt] = conteos.get(c_txt, 0) + int(r["n"])
+            else:
+                for r in cat.con.execute(
+                        "SELECT o.tematica AS c, COUNT(*) n "
+                        "FROM file_tematica_override o JOIN files f ON f.id=o.file_id "
+                        "WHERE f.in_trash=0 AND o.tematica IS NOT NULL AND TRIM(o.tematica) != '' "
+                        "GROUP BY c"):
+                    conteos[r["c"]] = conteos.get(r["c"], 0) + int(r["n"])
+                for r in cat.con.execute(
+                        "SELECT a.category AS c, COUNT(*) n "
+                        "FROM analyses a JOIN files f ON f.id=a.file_id "
+                        "LEFT JOIN file_tematica_override o ON o.file_id=a.file_id "
+                        "WHERE f.in_trash=0 AND o.file_id IS NULL "
+                        "AND a.category IS NOT NULL AND TRIM(a.category) != '' "
+                        "GROUP BY c"):
+                    conteos[r["c"]] = conteos.get(r["c"], 0) + int(r["n"])
+            top_cats = sorted(conteos.items(), key=lambda kv: (-kv[1], kv[0].casefold()))[:12]
+            out["categorias"] = [{"nombre": c, "n": n} for c, n in top_cats]
+            if int(st["n_tg"]) > 0:
+                for r in cat.con.execute(
+                        "SELECT t.id, t.name, t.kind, COUNT(f.id) n FROM tags t "
+                        "LEFT JOIN file_tags ft ON ft.tag_id=t.id "
+                        "LEFT JOIN files f ON f.id=ft.file_id AND f.in_trash=0 "
+                        "GROUP BY t.id ORDER BY n DESC, t.name COLLATE NOCASE LIMIT 12"):
+                    out["etiquetas"].append({"id": int(r["id"]), "nombre": r["name"],
+                                             "tipo": r["kind"], "n": int(r["n"])})
+            out["personas"] = self.personas_lista(_cat=cat) if int(st["n_pe"]) > 0 else []
+            self._facetas_cache = (clave, out)
+            return out
 
     # --- detalle / miniaturas ------------------------------------------------------
     def detalle(self, file_id: int) -> dict:

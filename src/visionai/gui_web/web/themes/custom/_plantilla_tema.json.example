@@ -1,0 +1,47 @@
+{
+  "id": "cyber_amber",
+  "nombre": "Cyber Amber",
+  "descripcion": "Terminal retro ámbar y grafito",
+  "muestra": "linear-gradient(135deg, #FFB000, #FF5E00)",
+  "fondos": {
+    "oscuro": "#12100E",
+    "claro": "#F7F3EA"
+  },
+  "tokens": {
+    "oscuro": {
+      "--app-bg": "#12100E",
+      "--bg": "radial-gradient(900px 600px at 15% -10%, rgba(255,176,0,.16), transparent 60%), #12100E",
+      "--glass": "rgba(28, 24, 20, .82)",
+      "--glass-strong": "rgba(32, 27, 22, .94)",
+      "--glass-soft": "rgba(255, 196, 80, .06)",
+      "--tx": "#F6EFE2",
+      "--mu": "#AFA392",
+      "--acc1": "#FFB000",
+      "--acc2": "#FF6A00",
+      "--acc-ink": "#18120B",
+      "--link": "#FFC84A",
+      "--bd-soft": "rgba(255, 176, 0, .18)",
+      "--track": "rgba(255, 176, 0, .14)",
+      "--sb": "rgba(255, 176, 0, .28)",
+      "--sb-hi": "rgba(255, 176, 0, .55)"
+    },
+    "claro": {
+      "--app-bg": "#F7F3EA",
+      "--bg": "radial-gradient(900px 600px at 85% -10%, rgba(217,119,6,.12), transparent 60%), #F7F3EA",
+      "--glass": "rgba(255, 252, 246, .86)",
+      "--glass-strong": "rgba(255, 253, 249, .96)",
+      "--glass-soft": "rgba(180, 100, 0, .06)",
+      "--tx": "#231B12",
+      "--mu": "#6E5E4B",
+      "--acc1": "#C26D00",
+      "--acc2": "#9A3412",
+      "--acc-ink": "#FFFBF5",
+      "--link": "#B45309",
+      "--bd-soft": "rgba(120, 75, 20, .16)",
+      "--track": "rgba(120, 75, 20, .14)",
+      "--sb": "rgba(120, 75, 20, .26)",
+      "--sb-hi": "rgba(120, 75, 20, .50)"
+    }
+  },
+  "css_extra": "body[data-th=\"cyber_amber\"] .card-t:hover { box-shadow: 0 0 24px rgba(255,176,0,.18); }"
+}

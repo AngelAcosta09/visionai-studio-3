@@ -68,110 +68,47 @@ test('la barra superior de la galería queda reducida a los chips acordados', as
   assert.doesNotMatch(html, /data-accion="fil-cat"/);
 });
 
-test('el recuadro lateral de la galería trae etiquetas y categorías clicables', async () => {
+test('el recuadro lateral de la galería trae temáticas clicables', async () => {
   const h = harness();
   const cr = root();
   h.sections.set('#colRight', cr);
   h.run('S.vista = "galeria";' +
-    'S.facetas = {categorias: [{nombre: "Viajes", n: 5}], etiquetas: [{nombre: "gato", n: 3}, {nombre: "perro", n: 2}]}');
+    'S.facetas = {categorias: [{nombre: "Viajes", n: 5}], etiquetas: []}');
   h.run('renderRight()');
-  assert.match(cr.html, /<h3>Etiquetas<\/h3>/);
-  assert.match(cr.html, /data-accion="fil-etiqueta" data-v="gato"/);
-  assert.match(cr.html, /data-accion="fil-etiqueta" data-v="perro"/);
+  assert.match(cr.html, /<h3>Temáticas<\/h3>/);
   assert.match(cr.html, /data-accion="fil-cat" data-v="Viajes"/);
-  // Estado activo: la etiqueta filtrada y la categoría activa quedan marcadas
-  h.run('S.filtros.etiqueta = "gato"; S.filtros.categoria = "Viajes"; renderRight()');
-  assert.match(cr.html, /class="chip on" data-accion="fil-etiqueta" data-v="gato"/);
+  h.run('S.filtros.categoria = "Viajes"; renderRight()');
   assert.match(cr.html, /class="tag-row on" data-accion="fil-cat"/);
 });
 
-test('en la galería la etiqueta del lateral filtra en el sitio con toggle', async () => {
+test('cargarMas en orden Temática anexa las nuevas tarjetas a #grid-tematicas (F01)', async () => {
   const h = harness();
-  h.run('S.vista = "galeria"; renderVista = async () => {};');
-  h.context.btn = {dataset: {accion: 'fil-etiqueta', v: 'gato'}};
-  await h.run('manejarAccion(btn)');
-  assert.equal(h.run('S.filtros.etiqueta'), 'gato');
-  assert.equal(h.run('S.ctxNombre'), null, 'el filtro del lateral no pinta chip contextual');
-  // Clic de nuevo sobre la etiqueta activa: la quita
-  h.context.btn = {dataset: {accion: 'fil-etiqueta', v: 'gato'}};
-  await h.run('manejarAccion(btn)');
-  assert.equal(h.run('S.filtros.etiqueta'), null);
-});
-
-test('en la pestaña Etiquetas la etiqueta despliega en el sitio (toggle, sin navegar)', async () => {
-  const h = harness();
-  h.sections.set('#v-etiquetas', root());
-  h.run('S.vista = "etiquetas"; S.etaLim = 480; renderVista = async () => {};');
-  h.context.btn = {dataset: {accion: 'fil-etiqueta', v: 'gato'}};
-  await h.run('manejarAccion(btn)');
-  assert.equal(h.run('S.vista'), 'etiquetas', 'no navega a la galería');
-  assert.equal(h.run('S.etaAbierta'), 'gato');
-  assert.equal(h.run('S.etaLim'), 240, 'etiqueta nueva reinicia el límite');
-  assert.equal(h.run('S.ctxNombre'), null);
-  // clic de nuevo sobre la activa: contrae el despliegue
-  h.context.btn = {dataset: {accion: 'fil-etiqueta', v: 'gato'}};
-  await h.run('manejarAccion(btn)');
-  assert.equal(h.run('S.etaAbierta'), null);
-});
-
-test('desde pestañas ajenas a galería y etiquetas, la etiqueta navega a la galería', async () => {
-  const h = harness();
-  h.sections.set('#v-inicio', root());
-  h.sections.set('#v-galeria', root());
-  h.run('S.vista = "inicio"; renderVista = async () => {};');
-  h.context.btn = {dataset: {accion: 'fil-etiqueta', v: 'gato'}};
-  await h.run('manejarAccion(btn)');
-  assert.equal(h.run('S.vista'), 'galeria');
-  assert.equal(h.run('S.filtros.etiqueta'), 'gato');
-  assert.equal(h.run('S.ctxNombre'), 'Etiqueta: gato');
-});
-
-test('renderEtiquetas despliega los archivos de la etiqueta abierta en la propia pestaña', async () => {
-  const h = harness();
-  const v = root();
-  h.sections.set('#v-etiquetas', v);
-  h.api.etiquetas_lista = () => [{nombre: 'gato', tipo: 'manual', n: 2}];
-  h.api.listar = req => { assert.equal(req.etiqueta, 'gato'); return {items: [item(1), item(2)], total: 2}; };
-  h.run('S.etaAbierta = "gato"');
-  await h.run('renderEtiquetas()');
-  assert.match(v.html, /class="masonry"/);
-  assert.match(v.html, /foto-1/);
-  assert.match(v.html, /data-accion="eta-cerrar"/);
-  assert.match(v.html, /class="tag-row on" data-accion="fil-etiqueta" data-v="gato"/);
-  assert.match(v.html, /class="eta-acc"/, 'acciones en columna');
-  // cerrar el despliegue
-  h.run('renderVista = async () => {};');
-  h.context.btn = {dataset: {accion: 'eta-cerrar'}};
-  await h.run('manejarAccion(btn)');
-  assert.equal(h.run('S.etaAbierta'), null);
-  // sin etiqueta abierta: ni masonry ni botón cerrar
-  await h.run('renderEtiquetas()');
-  assert.doesNotMatch(v.html, /class="masonry"/);
-  assert.doesNotMatch(v.html, /eta-cerrar/);
-});
-
-test('el despliegue expone S.etaIds para que el visor navegue sus archivos', async () => {
-  const h = harness();
-  const v = root();
-  h.sections.set('#v-etiquetas', v);
-  h.api.etiquetas_lista = () => [{nombre: 'gato', tipo: 'manual', n: 2}];
-  h.api.listar = () => ({items: [item(1), item(2)], total: 2});
-  h.run('S.etaAbierta = "gato"');
-  await h.run('renderEtiquetas()');
-  assert.equal(h.run('JSON.stringify(S.etaIds)'), '[1,2]', 'ids del despliegue');
-  h.run('S.etaAbierta = null');
-  await h.run('renderEtiquetas()');
-  assert.equal(h.run('S.etaIds'), null, 'al contraer, sin contexto');
-});
-
-test('eta-mas amplía el límite del despliegue (+240 por pulsación)', async () => {
-  const h = harness();
-  h.run('renderVista = async () => {}; S.etaLim = 240;');
-  h.context.btn = {dataset: {accion: 'eta-mas'}};
-  await h.run('manejarAccion(btn)');
-  assert.equal(h.run('S.etaLim'), 480);
-  await h.run('manejarAccion(btn)');
-  assert.equal(h.run('S.etaLim'), 720);
+  const gal = root();
+  const appended = [];
+  const secViajes = {
+    dataset: {temaSec: 'Viajes'},
+    lastElementChild: null,
+    firstElementChild: null,
+    querySelector: () => null,
+    insertAdjacentHTML(_where, html) { appended.push(['sec', html]); },
+  };
+  const gridTemas = {
+    parentElement: gal,
+    lastElementChild: secViajes,
+    firstElementChild: secViajes,
+    querySelectorAll: () => [secViajes],
+    insertAdjacentHTML(_where, html) { appended.push(['grid', html]); },
+  };
+  gal.querySelector = () => null;
+  gal.appendChild = () => {};
+  h.sections.set('#v-galeria', gal);
+  h.sections.set('#grid-tematicas', gridTemas);
+  h.run('S.vista = "galeria"; S.filtros.orden = "tematica"; S.items = [{id: 1, nombre: "a.jpg", tematica: "Viajes"}]; S.total = 3; galeriaLista = true;');
+  h.api.listar = () => ({items: [{id: 2, nombre: 'b.jpg', tematica: 'Viajes'}, {id: 3, nombre: 'c.jpg', tematica: 'Retratos'}], total: 3});
+  await h.run('cargarMas()');
+  assert.equal(h.run('S.items.length'), 3);
+  assert.ok(appended.some(([donde, html]) => donde === 'sec' && /b\.jpg/.test(html)), 'anexa a sección existente');
+  assert.ok(appended.some(([donde, html]) => donde === 'grid' && /Retratos/.test(html) && /c\.jpg/.test(html)), 'crea sección nueva');
 });
 
 test('Vídeos e Imágenes son excluyentes y «Todas» resetea imagen', async () => {
@@ -225,16 +162,18 @@ test('papelera-borrar: cancelado no llama; confirmado borra solo ese id', async 
   assert.equal(calls[0][0].join(','), '7', 'solo el id confirmado');
 });
 
-test('papelera-vaciar: doble confirmación y papelera_borrar sin ids (toda la papelera)', async () => {
+test('papelera-vaciar: usa instantánea en vivo con lista cerrada y firma (P02)', async () => {
   const h = harness();
   const calls = [];
   h.context.nConfirms = 0;
+  h.api.papelera_instantanea = () => ({ok: true, total: 2, ids: [1, 2], firma: 'sig-abc'});
   h.api.papelera_borrar = (...a) => { calls.push(a); return {ok: true, borrados: [1, 2], fallidos: [], mensaje: '2 archivo(s) borrados permanentemente del disco.'}; };
   h.run('dlgConfirm = async () => { nConfirms++; return true; }; toast = () => {}; ' +
-    'refrescar = async () => {}; renderVista = async () => {}; S.estado = {papelera: 2};');
+    'refrescar = async () => {}; renderVista = async () => {}; S.estado = {papelera: 99};');
   h.context.btn = {dataset: {accion: 'papelera-vaciar'}};
   await h.run('manejarAccion(btn)');
   assert.equal(h.run('nConfirms'), 2, 'doble confirmación antes del borrado físico');
   assert.equal(calls.length, 1);
-  assert.equal(calls[0][0], null, 'sin ids: toda la papelera');
+  assert.deepEqual(Array.from(calls[0][0]), [1, 2]);
+  assert.equal(calls[0][1], 'sig-abc');
 });

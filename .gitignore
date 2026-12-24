@@ -9,6 +9,7 @@ __pycache__/
 models/
 salida/
 gallery/
+backups/
 
 # Logs y temporales
 *.log

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import threading
 from pathlib import Path
 
@@ -21,9 +22,12 @@ class ApiMediaMixin:
         """Servidor local (127.0.0.1) de medios/miniaturas; se arranca al usarse."""
         with self._media_lock:
             if self._media is None:
-                self._media = MediaServer(self.ruta_catalogo,
-                                          cache_dir=self._vcache.dir,
-                                          thumbs_dir=self._dir_thumbs())
+                self._media = MediaServer(
+                    self.ruta_catalogo,
+                    cache_dir=self._vcache.dir,
+                    thumbs_dir=self._dir_thumbs(),
+                    mejpreview_dir=self.salida / "mejoradas" / ".previews",
+                )
                 self._media.start()
             return self._media
 
@@ -175,6 +179,11 @@ class ApiMediaMixin:
             ex, self._thumbs_ex = self._thumbs_ex, None
         if ex is not None:
             ex.shutdown(wait=False, cancel_futures=True)
+        try:
+            from ..engines import enhance
+            enhance.liberar_cache_mejora(detener_seedvr2=True)
+        except Exception:
+            pass
         return {"ok": True}
 
     def _hwnd(self) -> int:
@@ -272,27 +281,61 @@ class ApiMediaMixin:
         self._sim_cache = (clave, ids, mat)
         return ids, mat
 
+    def _calentar_sim_async(self) -> None:
+        if getattr(self, "_sim_warming", False):
+            return
+        self._sim_warming = True
+
+        def _run():
+            try:
+                with self._cat() as cat:
+                    self._matriz_clip(cat)
+            except Exception:
+                pass
+            finally:
+                self._sim_warming = False
+
+        threading.Thread(target=_run, daemon=True, name="sim-cache-warm").start()
+
     def _similares(self, cat: Catalog, fid: int, k: int = 6) -> list:
         emb = cat.get_embedding(fid, "clip")
         if emb is None:
             return []
+        # En catálogos grandes (>2.500 embeddings), no congelar la apertura del
+        # primer vídeo/foto esperando a leer toda la matriz CLIP de SQLite:
+        # devolver [] al instante y precargar la matriz en segundo plano.
+        if self._sim_cache is None:
+            n_emb = int(cat.con.execute(
+                "SELECT COUNT(*) n FROM embeddings WHERE kind='clip'"
+            ).fetchone()["n"])
+            if n_emb > 2500:
+                self._calentar_sim_async()
+                return []
         ids, mat = self._matriz_clip(cat)
-        if len(ids) == 0 or mat.shape[1] != emb.shape[0]:
+        if len(ids) <= 1 or mat.shape[1] != emb.shape[0]:
             return []
-        m = ids != fid
-        ids2, mat2 = ids[m], mat[m]
-        if len(ids2) == 0:
+        # Producto directo sin copiar la matriz completa (ahorra ~100 MB por apertura
+        # del visor en bibliotecas de 100k fotos); excluimos `fid` en el vector 1D.
+        puntuados = (mat @ emb.astype(np.float16)).astype(np.float32, copy=False)
+        propio = (ids == fid)
+        n_disp = int(len(ids) - np.count_nonzero(propio))
+        if n_disp <= 0:
             return []
-        puntuados = mat2 @ emb.astype(np.float16)
-        k = min(k, len(puntuados))
+        if np.any(propio):
+            puntuados = puntuados.copy()
+            puntuados[propio] = -np.inf
+        k = min(k, n_disp)
         top = np.argpartition(puntuados, -k)[-k:]
         top = top[np.argsort(puntuados[top])[::-1]]
-        out = []
-        for j in top:
-            row = cat.get_file(int(ids2[j]))
-            if row is not None:
-                out.append({"id": int(ids2[j]), "nombre": Path(row["path"]).name})
-        return out
+        top_ids = [int(ids[j]) for j in top if np.isfinite(puntuados[j])]
+        if not top_ids:
+            return []
+        ph = ",".join("?" * len(top_ids))
+        rutas = {
+            int(r["id"]): r["path"]
+            for r in cat.con.execute(f"SELECT id, path FROM files WHERE id IN ({ph})", top_ids)
+        }
+        return [{"id": tid, "nombre": Path(rutas[tid]).name} for tid in top_ids if tid in rutas]
 
     def miniaturas(self, ids, tam=320) -> dict:
         out: dict = {}
@@ -325,3 +368,58 @@ class ApiMediaMixin:
                 self._thumbs_ex = ThreadPoolExecutor(max_workers=8,
                                                      thread_name_prefix="thumbs")
             return self._thumbs_ex
+
+    def caches_tamano(self) -> dict:
+        """Devuelve el tamaño en disco de las cachés locales (vídeo, miniaturas y copias IA)."""
+        def _medir(d: Path) -> tuple[int, int]:
+            if not d.is_dir():
+                return 0, 0
+            tot, n = 0, 0
+            for root, _, files in os.walk(d):
+                for nom in files:
+                    n += 1
+                    try:
+                        tot += os.path.getsize(os.path.join(root, nom))
+                    except OSError:
+                        pass
+            return tot, n
+
+        vid_b = 0
+        try:
+            vc = getattr(self, "_vcache", None)
+            if vc is not None:
+                vid_b = int(vc.tamano_bytes())
+        except Exception:
+            vid_b, _ = _medir(self.salida / "video_cache")
+        th_b, th_n = _medir(self._dir_thumbs())
+        mej_b, mej_n = _medir(self.salida / "mejoradas")
+        return {
+            "ok": True,
+            "video_bytes": vid_b,
+            "thumbs_bytes": th_b,
+            "thumbs_archivos": th_n,
+            "mejoradas_bytes": mej_b,
+            "mejoradas_archivos": mej_n,
+        }
+
+    def thumbs_limpiar(self) -> dict:
+        """Limpia la caché de miniaturas (se regeneran bajo demanda; nunca toca originales)."""
+        d = self._dir_thumbs()
+        borrados = 0
+        liberado = 0
+        if d.is_dir():
+            for root, _, files in os.walk(d):
+                for nom in files:
+                    p = os.path.join(root, nom)
+                    try:
+                        sz = os.path.getsize(p)
+                        os.remove(p)
+                        borrados += 1
+                        liberado += sz
+                    except OSError:
+                        pass
+        return {
+            "ok": True,
+            "borrados": borrados,
+            "liberado_bytes": liberado,
+        }

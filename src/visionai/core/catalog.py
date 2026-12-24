@@ -10,14 +10,57 @@ Regla del plan: `core/` NO importa `gui/`. Solo stdlib + config + numpy.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from contextlib import contextmanager
 import sqlite3
+import threading
 import time
 from pathlib import Path
 
-import numpy as np
+_HASH_TRASH_MAX_BYTES = 4 * 1024 * 1024  # 4 MiB: huella instantánea para fotos al enviar a papelera
+_MIGRATED_DBS: set[tuple[str, int, int]] = set()
+_MIGRATED_LOCK = threading.Lock()
+
+
+def dir_path_de(ruta: str | Path) -> str:
+    """Carpeta padre normalizada de `ruta` para índices SQLite O(log N)."""
+    d = os.path.dirname(str(ruta))
+    if not d:
+        return ""
+    limpia = d.rstrip("\\/")
+    if not limpia:
+        limpia = d
+    elif len(limpia) == 2 and limpia[1] == ":":
+        # Unidad raíz de Windows (p. ej. "F:"): mantener consistente
+        limpia = limpia
+    return os.path.normcase(limpia)
+
+
+def _huella_disco_archivo(ruta: str, hash_existente: str | None = None) -> tuple[int | None, int | None, str | None]:
+    """Captura (mtime_ns, size, sha256) del archivo en disco al entrar en papelera.
+
+    Evita bloqueos en vídeos grandes: si el archivo ya tiene hash en catálogo se
+    reutiliza; si no y pesa ≤ 4 MiB se calcula SHA-256 al vuelo (<2 ms).
+    """
+    try:
+        st = os.stat(ruta)
+    except OSError:
+        return None, None, (hash_existente.strip() if isinstance(hash_existente, str) and hash_existente.strip() else None)
+    mtime_ns = int(st.st_mtime_ns)
+    size = int(st.st_size)
+    digest = hash_existente.strip() if isinstance(hash_existente, str) and hash_existente.strip() else None
+    if digest is None and size <= _HASH_TRASH_MAX_BYTES:
+        try:
+            h = hashlib.sha256()
+            with open(ruta, "rb") as fh:
+                for bloque in iter(lambda: fh.read(1 << 16), b""):
+                    h.update(bloque)
+            digest = h.hexdigest()
+        except OSError:
+            digest = None
+    return mtime_ns, size, digest
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS files (
@@ -121,11 +164,19 @@ CREATE TABLE IF NOT EXISTS linked_folders (
     path TEXT PRIMARY KEY,
     added_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS excluded_folders (
+    path TEXT PRIMARY KEY,
+    excluded_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS enhanced_links (
     file_id INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
     parent_file_id INTEGER REFERENCES files(id) ON DELETE SET NULL,
     profile TEXT NOT NULL,
     created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS file_revisado (
+    file_id INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
+    reviewed_at REAL NOT NULL
 );
 """
 
@@ -150,14 +201,35 @@ class Catalog:
             # NORMAL es el pragma recomendado con WAL: commits rápidos sin
             # riesgo real (la durabilidad ante caída del SO la da el WAL).
             self.con.execute("PRAGMA synchronous = NORMAL")
-            # Fase 1: 32 MB de caché de páginas y temporales en RAM.
+            # Fase 1: 32 MB de caché de páginas, temporales en RAM y lectura mmap.
             self.con.execute("PRAGMA cache_size = -32000")
             self.con.execute("PRAGMA temp_store = MEMORY")
+            self.con.execute("PRAGMA mmap_size = 134217728")
         except sqlite3.DatabaseError:
             pass  # p. ej. fichero en red sin soporte WAL: seguimos en modo actual
-        self.con.executescript(_SCHEMA)
-        self._migrar()
-        self.con.commit()
+        # Evitar re-ejecutar executescript(_SCHEMA) + _migrar() en cada apertura
+        # de conexión del mismo archivo físico de BD (acelera arranque y peticiones).
+        db_key = None
+        try:
+            st = os.stat(self.ruta)
+            if st.st_size > 0:
+                db_key = (os.path.abspath(self.ruta), int(st.st_ino), int(st.st_ctime_ns))
+        except OSError:
+            db_key = None
+        with _MIGRATED_LOCK:
+            ya_migrada = db_key is not None and db_key in _MIGRATED_DBS
+        if not ya_migrada:
+            self.con.executescript(_SCHEMA)
+            self._migrar()
+            self.con.commit()
+            try:
+                st2 = os.stat(self.ruta)
+                if st2.st_size > 0:
+                    key2 = (os.path.abspath(self.ruta), int(st2.st_ino), int(st2.st_ctime_ns))
+                    with _MIGRATED_LOCK:
+                        _MIGRATED_DBS.add(key2)
+            except OSError:
+                pass
 
     def _migrar(self) -> None:
         """Migraciones idempotentes de esquema (v3 -> v3.2).
@@ -173,6 +245,18 @@ class Catalog:
             self.con.commit()
         if "duration" not in cols:
             self.con.execute("ALTER TABLE files ADD COLUMN duration REAL")
+            self.con.commit()
+        if "trash_mtime_ns" not in cols:
+            self.con.execute("ALTER TABLE files ADD COLUMN trash_mtime_ns INTEGER")
+            self.con.commit()
+        if "trash_size" not in cols:
+            self.con.execute("ALTER TABLE files ADD COLUMN trash_size INTEGER")
+            self.con.commit()
+        if "trash_hash" not in cols:
+            self.con.execute("ALTER TABLE files ADD COLUMN trash_hash TEXT")
+            self.con.commit()
+        if "dir_path" not in cols:
+            self.con.execute("ALTER TABLE files ADD COLUMN dir_path TEXT")
             self.con.commit()
         cols_fl = {r[1] for r in self.con.execute("PRAGMA table_info(face_links)")}
         if "time_ms" not in cols_fl:
@@ -202,12 +286,29 @@ class Catalog:
             except BaseException:
                 self.con.rollback()
                 raise
+        cols_p = {r[1] for r in self.con.execute("PRAGMA table_info(persons)")}
+        if "cover_file_id" not in cols_p:
+            self.con.execute("ALTER TABLE persons ADD COLUMN cover_file_id INTEGER")
+            self.con.commit()
+        if "cover_bbox" not in cols_p:
+            self.con.execute("ALTER TABLE persons ADD COLUMN cover_bbox TEXT")
+            self.con.commit()
+        self.con.execute(
+            "CREATE TABLE IF NOT EXISTS file_revisado ("
+            "file_id INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE, "
+            "reviewed_at REAL NOT NULL)"
+        )
         for ddl in (
             "CREATE INDEX IF NOT EXISTS idx_files_trash_mtime ON files(in_trash, mtime)",
+            "CREATE INDEX IF NOT EXISTS idx_files_trash_mtime_id ON files(in_trash, mtime, id)",
             "CREATE INDEX IF NOT EXISTS idx_files_trash_added ON files(in_trash, added_at)",
             "CREATE INDEX IF NOT EXISTS idx_files_trash_size ON files(in_trash, size)",
+            "CREATE INDEX IF NOT EXISTS idx_files_trash_size_id ON files(in_trash, size, id)",
             # Fase 1: índices para las consultas frecuentes de caras/álbumes.
             "CREATE INDEX IF NOT EXISTS idx_face_links_person ON face_links(person_id)",
+            "CREATE INDEX IF NOT EXISTS idx_face_links_person_state ON face_links(person_id, state, id)",
+            "CREATE INDEX IF NOT EXISTS idx_face_links_person_file ON face_links(person_id, state, file_id)",
+            "CREATE INDEX IF NOT EXISTS idx_face_links_state_file ON face_links(state, file_id)",
             "CREATE INDEX IF NOT EXISTS idx_file_tags_tag ON file_tags(tag_id)",
             "CREATE INDEX IF NOT EXISTS idx_album_files_file ON album_files(file_id)",
             "CREATE INDEX IF NOT EXISTS idx_corrections_kind_file ON corrections(kind, file_id)",
@@ -215,6 +316,12 @@ class Catalog:
             # Fase 5.3: índices para orden «Temática» y overrides anti-rescan.
             "CREATE INDEX IF NOT EXISTS idx_analyses_category ON analyses(category)",
             "CREATE INDEX IF NOT EXISTS idx_override_tematica ON file_tematica_override(tematica)",
+            # Optimización de filtros frecuentes de galería, papelera y embeddings por tipo.
+            "CREATE INDEX IF NOT EXISTS idx_files_trash_video_mtime ON files(in_trash, is_video, mtime)",
+            "CREATE INDEX IF NOT EXISTS idx_files_trash_fav_mtime ON files(in_trash, favorite, mtime)",
+            "CREATE INDEX IF NOT EXISTS idx_files_trash_at ON files(in_trash, trash_at)",
+            "CREATE INDEX IF NOT EXISTS idx_files_trash_dir_mtime ON files(in_trash, dir_path, mtime)",
+            "CREATE INDEX IF NOT EXISTS idx_embeddings_kind_file ON embeddings(kind, file_id)",
         ):
             try:
                 self.con.execute(ddl)
@@ -262,25 +369,43 @@ class Catalog:
         if not self._indexando:
             self.con.commit()
 
+    def ensure_dir_paths(self) -> int:
+        """Rellena `dir_path` una sola vez para filas heredadas sin él (O(1) si ya está completo)."""
+        falta = self.con.execute("SELECT 1 FROM files WHERE dir_path IS NULL LIMIT 1").fetchone()
+        if falta is None:
+            return 0
+        total = 0
+        cur = self.con.execute("SELECT id, path FROM files WHERE dir_path IS NULL")
+        while True:
+            lote = cur.fetchmany(4000)
+            if not lote:
+                break
+            datos = [(dir_path_de(r["path"]), int(r["id"])) for r in lote]
+            with self.con:
+                self.con.executemany("UPDATE files SET dir_path = ? WHERE id = ?", datos)
+            total += len(datos)
+        return total
+
     # --- archivos ------------------------------------------------------------
     def add_file(self, ruta: str | Path, *, is_video: bool = False, width: int | None = None,
                  height: int | None = None, mtime: float | None = None, hash: str | None = None,
                  size: int | None = None, duration: float | None = None) -> int:
         """Inserta o actualiza (por ruta) un archivo; devuelve su id."""
         ruta = str(Path(ruta))
+        dpath = dir_path_de(ruta)
         row = self.con.execute("SELECT id FROM files WHERE path = ?", (ruta,)).fetchone()
         if row:
             fid = row["id"]
             self.con.execute(
                 "UPDATE files SET is_video=?, width=?, height=?, mtime=?, size=COALESCE(?, size), "
-                "hash=COALESCE(?, hash), duration=COALESCE(?, duration) WHERE id=?",
-                (int(is_video), width, height, mtime, size, hash, duration, fid))
+                "hash=COALESCE(?, hash), duration=COALESCE(?, duration), dir_path=COALESCE(dir_path, ?) WHERE id=?",
+                (int(is_video), width, height, mtime, size, hash, duration, dpath, fid))
             self._commit_indexado()
             return fid
         cur = self.con.execute(
-            "INSERT INTO files(path, hash, width, height, mtime, size, duration, added_at, is_video) "
-            "VALUES(?,?,?,?,?,?,?,?,?)",
-            (ruta, hash, width, height, mtime, size, duration, time.time(), int(is_video)))
+            "INSERT INTO files(path, hash, width, height, mtime, size, duration, added_at, is_video, dir_path) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (ruta, hash, width, height, mtime, size, duration, time.time(), int(is_video), dpath))
         self._commit_indexado()
         return int(cur.lastrowid)
 
@@ -302,17 +427,105 @@ class Catalog:
         self.con.execute("UPDATE files SET favorite = ? WHERE id = ?", (int(favorite), file_id))
         self.con.commit()
 
+    def set_favorites(self, file_ids, favorite: bool) -> int:
+        """Actualiza `favorite` en lote dentro de una sola transacción (R01)."""
+        ids = [int(i) for i in (file_ids or [])]
+        if not ids:
+            return 0
+        val = int(bool(favorite))
+        self.con.execute("BEGIN IMMEDIATE")
+        try:
+            for i in range(0, len(ids), 500):
+                lote = ids[i:i + 500]
+                ph = ",".join("?" * len(lote))
+                self.con.execute(f"UPDATE files SET favorite = ? WHERE id IN ({ph})", [val, *lote])
+            self.con.commit()
+        except BaseException:
+            self.con.rollback()
+            raise
+        return len(ids)
+
     # --- papelera reversible (DEC-5) ----------------------------------------
     def trash_file(self, file_id: int) -> None:
-        self.con.execute("UPDATE files SET in_trash = 1, trash_at = ? WHERE id = ?", (time.time(), file_id))
-        self.con.commit()
+        self.trash_files([file_id])
+
+    def trash_files(self, file_ids) -> int:
+        """Envía uno o varios archivos a la papelera en una sola transacción,
+        guardando su huella en disco (mtime_ns, size, hash) para verificar
+        identidad antes de cualquier borrado permanente posterior (P01)."""
+        ids = [int(i) for i in (file_ids or [])]
+        if not ids:
+            return 0
+        ahora = time.time()
+        # Leer rutas/hashes y tomar huella fuera de la transacción de escritura
+        filas: dict[int, tuple[str, str | None]] = {}
+        for i in range(0, len(ids), 500):
+            lote = ids[i:i + 500]
+            ph = ",".join("?" * len(lote))
+            for r in self.con.execute(f"SELECT id, path, hash FROM files WHERE id IN ({ph})", lote):
+                filas[int(r["id"])] = (r["path"], r["hash"])
+        huellas = {
+            fid: _huella_disco_archivo(ruta, h)
+            for fid, (ruta, h) in filas.items()
+        }
+        self.con.execute("BEGIN IMMEDIATE")
+        try:
+            for fid in ids:
+                mtime_ns, size, digest = huellas.get(fid, (None, None, None))
+                self.con.execute(
+                    "UPDATE files SET in_trash = 1, trash_at = ?, "
+                    "trash_mtime_ns = ?, trash_size = ?, trash_hash = ? WHERE id = ?",
+                    (ahora, mtime_ns, size, digest, fid),
+                )
+            self.con.commit()
+        except BaseException:
+            self.con.rollback()
+            raise
+        return len(ids)
 
     def restore_file(self, file_id: int) -> None:
-        self.con.execute("UPDATE files SET in_trash = 0, trash_at = NULL WHERE id = ?", (file_id,))
-        self.con.commit()
+        self.restore_files([file_id])
+
+    def restore_files(self, file_ids) -> int:
+        """Restaura archivos de la papelera en una sola transacción (R01)."""
+        ids = [int(i) for i in (file_ids or [])]
+        if not ids:
+            return 0
+        self.con.execute("BEGIN IMMEDIATE")
+        try:
+            for i in range(0, len(ids), 500):
+                lote = ids[i:i + 500]
+                ph = ",".join("?" * len(lote))
+                self.con.execute(
+                    f"UPDATE files SET in_trash = 0, trash_at = NULL, "
+                    f"trash_mtime_ns = NULL, trash_size = NULL, trash_hash = NULL "
+                    f"WHERE id IN ({ph})",
+                    lote,
+                )
+            self.con.commit()
+        except BaseException:
+            self.con.rollback()
+            raise
+        return len(ids)
 
     def list_trash(self):
         return self.con.execute("SELECT * FROM files WHERE in_trash = 1 ORDER BY trash_at").fetchall()
+
+    def trash_snapshot(self) -> dict:
+        """Instantánea exacta de la papelera actual para confirmar vaciados (P02)."""
+        filas = self.con.execute(
+            "SELECT id, trash_at, trash_size, trash_mtime_ns, trash_hash, size "
+            "FROM files WHERE in_trash = 1 ORDER BY id"
+        ).fetchall()
+        ids = [int(r["id"]) for r in filas]
+        total_bytes = 0
+        h = hashlib.sha256()
+        for r in filas:
+            sz = r["trash_size"] if r["trash_size"] is not None else r["size"]
+            if sz:
+                total_bytes += int(sz)
+            h.update(f"{r['id']}|{r['trash_at']}|{r['trash_size']}|{r['trash_mtime_ns']}|{r['trash_hash']}\n".encode())
+        return {"total": len(ids), "ids": ids, "bytes": total_bytes, "firma": h.hexdigest()}
 
     def purge_trashed(self) -> list[int]:
         """Vaciado definitivo (borra filas y sus vínculos). La confirmación
@@ -327,29 +540,66 @@ class Catalog:
         «por accidente» desde otro código. La papelera NO toca dup_keeps: un
         archivo en papelera sigue conservable/listable (in_trash=1) hasta que
         se purge."""
-        ids = [r["id"] for r in self.list_trash()]
-        for fid in ids:
-            self.purge_file(fid)
+        ids = [int(r["id"]) for r in self.list_trash()]
+        if ids:
+            self.purge_files_lote(ids)
         return ids
 
-    def purge_file(self, file_id: int) -> None:
-        """Retira la fila y sus vínculos de un id concreto (commit propio).
-        Base de purge_trashed y del borrado permanente de la papelera
-        (api.papelera_borrar, autorización explícita del usuario dic 2026).
-        Mismo alcance que el vaciado completo, dup_keeps incluido: la
-        decisión «conservar» sobre un archivo purgado no tiene objeto (ver
-        purge_trashed)."""
-        for tabla in ("face_links", "file_tags", "album_files", "embeddings",
-                      "corrections", "analyses", "dup_keeps", "file_tematica_override",
-                      "enhanced_links"):
-            self.con.execute(f"DELETE FROM {tabla} WHERE file_id = ?", (file_id,))
-        # Compatibilidad con catálogos anteriores a Fase 5.1 que aún tengan tema_files
+    def purge_files_lote(self, file_ids) -> int:
+        """Retira en una sola transacción todas las filas indicadas y sus vínculos."""
+        ids = [int(i) for i in dict.fromkeys(file_ids or [])]
+        if not ids:
+            return 0
+        existentes = {
+            r[0] for r in self.con.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            ).fetchall()
+        }
+        tablas_dep = [
+            t for t in (
+                "face_links", "file_tags", "album_files", "tema_files",
+                "embeddings", "corrections", "analyses", "dup_keeps",
+                "file_tematica_override", "enhanced_links",
+                "library_analysis_suggestions", "library_analysis_state",
+                "duplicate_fingerprints",
+            )
+            if t in existentes
+        ]
+        tiene_enhanced = "enhanced_links" in existentes
+        tiene_persons = "persons" in existentes and "face_links" in existentes
+
+        self.con.execute("BEGIN IMMEDIATE")
         try:
-            self.con.execute("DELETE FROM tema_files WHERE file_id = ?", (file_id,))
-        except sqlite3.OperationalError:
-            pass
-        self.con.execute("DELETE FROM files WHERE id = ?", (file_id,))
-        self.con.commit()
+            for i in range(0, len(ids), 900):
+                trozo = ids[i:i + 900]
+                ph = ",".join("?" * len(trozo))
+                if "albums" in existentes:
+                    self.con.execute(
+                        f"UPDATE albums SET cover_file_id = NULL WHERE cover_file_id IN ({ph})",
+                        trozo,
+                    )
+                if tiene_enhanced:
+                    self.con.execute(
+                        f"UPDATE enhanced_links SET parent_file_id = NULL WHERE parent_file_id IN ({ph})",
+                        trozo,
+                    )
+                for tabla in tablas_dep:
+                    self.con.execute(f"DELETE FROM {tabla} WHERE file_id IN ({ph})", trozo)
+                self.con.execute(f"DELETE FROM files WHERE id IN ({ph})", trozo)
+            if tiene_persons:
+                self.con.execute(
+                    "DELETE FROM persons WHERE name IS NULL "
+                    "AND NOT EXISTS(SELECT 1 FROM face_links fl WHERE fl.person_id = persons.id)"
+                )
+            self.con.commit()
+        except BaseException:
+            self.con.rollback()
+            raise
+        return len(ids)
+
+    def purge_file(self, file_id: int) -> None:
+        """Retira la fila y sus vínculos de un id concreto (commit propio)."""
+        self.purge_files_lote([int(file_id)])
 
     # --- duplicados: decisiones «conservar» (excepciones persistentes) -------
     def dup_conservar(self, file_id: int, path: str = "", hash_: str | None = None) -> None:
@@ -640,9 +890,40 @@ class Catalog:
         self.con.execute("DELETE FROM albums WHERE id = ?", (album_id,))
         self.con.commit()
 
-    def add_to_album(self, album_id: int, file_id: int) -> None:
-        self.con.execute("INSERT OR IGNORE INTO album_files(album_id, file_id) VALUES(?, ?)", (album_id, file_id))
+    def add_to_album(self, album_id: int, file_id: int) -> bool:
+        cur = self.con.execute(
+            "INSERT OR IGNORE INTO album_files(album_id, file_id) VALUES(?, ?)",
+            (album_id, file_id),
+        )
         self.con.commit()
+        return bool(cur.rowcount)
+
+    def set_person_cover(self, person_id: int, file_id: int, bbox=None) -> bool:
+        """Fija la foto de presentación (y opcionalmente la caja facial) de una persona."""
+        bbox_json = json.dumps([int(v) for v in bbox]) if (bbox and len(bbox) == 4) else None
+        cur = self.con.execute(
+            "UPDATE persons SET cover_file_id = ?, cover_bbox = ? WHERE id = ?",
+            (int(file_id), bbox_json, int(person_id)),
+        )
+        self.con.commit()
+        return bool(cur.rowcount)
+
+    def mark_files_reviewed(self, file_ids, reviewed: bool = True) -> int:
+        """Marca o desmarca archivos como revisados/etiquetados para el Modo Etiquetar."""
+        ids = sorted({int(i) for i in (file_ids or [])})
+        if not ids:
+            return 0
+        now = time.time()
+        if reviewed:
+            self.con.executemany(
+                "INSERT OR REPLACE INTO file_revisado(file_id, reviewed_at) VALUES(?, ?)",
+                [(fid, now) for fid in ids],
+            )
+        else:
+            ph = ",".join("?" * len(ids))
+            self.con.execute(f"DELETE FROM file_revisado WHERE file_id IN ({ph})", ids)
+        self.con.commit()
+        return len(ids)
 
     def remove_from_album(self, album_id: int, file_id: int) -> None:
         self.con.execute("DELETE FROM album_files WHERE album_id = ? AND file_id = ?", (album_id, file_id))
@@ -790,6 +1071,7 @@ class Catalog:
 
     # --- caché de embeddings (NFR-1) ----------------------------------------
     def store_embedding(self, file_id: int, kind: str, vec) -> None:
+        import numpy as np
         blob = np.asarray(vec, dtype=np.float32).tobytes()
         self.con.execute("INSERT OR REPLACE INTO embeddings(file_id, kind, blob) VALUES(?,?,?)", (file_id, kind, blob))
         self._commit_indexado()
@@ -809,6 +1091,7 @@ class Catalog:
     def embedding_lote(self, ids, kind: str) -> dict:
         """{file_id: np.ndarray} para varios archivos en consultas troceadas
         (evita el límite de variables de SQLite y las N consultas por archivo)."""
+        import numpy as np
         out: dict = {}
         ids = [int(i) for i in ids]
         for i in range(0, len(ids), 4000):
@@ -822,6 +1105,7 @@ class Catalog:
         return out
 
     def get_embedding(self, file_id: int, kind: str):
+        import numpy as np
         row = self.con.execute("SELECT blob FROM embeddings WHERE file_id = ? AND kind = ?", (file_id, kind)).fetchone()
         if row is None or row["blob"] is None:
             return None
@@ -844,7 +1128,11 @@ class Catalog:
     # --- carpetas vinculadas / desvincular (solo SQLite, sin tocar disco) ----
     @staticmethod
     def _norm_folder(ruta: str | Path) -> str:
-        p = Path(str(ruta).strip().strip('"'))
+        s = str(ruta).strip().strip('"').strip()
+        # En Windows, Path("F:").resolve() resuelve al cwd de la unidad F en vez de F:\
+        if len(s) == 2 and s[1] == ":" and s[0].isalpha():
+            s = s + os.sep
+        p = Path(s)
         try:
             p = p.resolve()
         except OSError:
@@ -867,23 +1155,177 @@ class Catalog:
             "INSERT OR IGNORE INTO linked_folders(path, added_at) VALUES(?, ?)",
             (norm, time.time()),
         )
+        # Si el usuario vuelve a añadir explícitamente una carpeta excluida, quitar su exclusión
+        norm_c = os.path.normcase(norm)
+        for row in self.con.execute("SELECT path FROM excluded_folders").fetchall():
+            if os.path.normcase(self._norm_folder(row["path"])) == norm_c:
+                self.con.execute("DELETE FROM excluded_folders WHERE path = ?", (row["path"],))
         self._commit_indexado()
         return norm
 
+    def list_excluded_folders(self) -> list[dict]:
+        """Devuelve las subcarpetas desvinculadas que se omiten en sincronizaciones."""
+        filas = self.con.execute(
+            "SELECT path, excluded_at FROM excluded_folders ORDER BY path COLLATE NOCASE ASC"
+        ).fetchall()
+        return [
+            {"ruta": str(r["path"]), "excluded_at": float(r["excluded_at"] or 0.0)}
+            for r in filas
+        ]
+
+    def add_excluded_folder(self, ruta: str | Path) -> str:
+        """Registra una subcarpeta como excluida para no reimportarla al sincronizar."""
+        norm = self._norm_folder(ruta)
+        self.con.execute(
+            "INSERT OR REPLACE INTO excluded_folders(path, excluded_at) VALUES(?, ?)",
+            (norm, time.time()),
+        )
+        self._commit_indexado()
+        return norm
+
+    def remove_excluded_folder(self, ruta: str | Path) -> bool:
+        """Elimina una subcarpeta de la lista de exclusiones."""
+        norm_c = os.path.normcase(self._norm_folder(ruta))
+        quitada = False
+        for row in self.con.execute("SELECT path FROM excluded_folders").fetchall():
+            if os.path.normcase(self._norm_folder(row["path"])) == norm_c:
+                self.con.execute("DELETE FROM excluded_folders WHERE path = ?", (row["path"],))
+                quitada = True
+        if quitada:
+            self._commit_indexado()
+        return quitada
+
+    def list_subfolders_tree(
+        self,
+        raiz: str | Path | None = None,
+        padre: str | Path | None = None,
+        filtro: str = "",
+        limite: int = 200,
+    ) -> dict:
+        """Lista subcarpetas del catálogo con conteos recursivos (O(carpetas) vía dir_path).
+
+        - Si se indica `filtro`, busca subcarpetas a cualquier profundidad cuyo
+          nombre o ruta contenga el texto (insensible a mayúsculas).
+        - Si no hay `filtro`, devuelve los hijos directos de `padre` (o de `raiz`
+          si `padre` es None), incluyendo carpetas intermedias con archivos en
+          niveles más profundos y marcando `tiene_hijos` para navegación en árbol.
+        """
+        self.ensure_dir_paths()
+        raiz_norm = self._norm_folder(raiz) if raiz else None
+        raiz_c = os.path.normcase(raiz_norm) if raiz_norm else None
+        padre_obj = self._norm_folder(padre) if padre else raiz_norm
+        padre_c = os.path.normcase(padre_obj) if padre_obj else None
+        q = str(filtro or "").strip().casefold()
+        lim = max(1, min(int(limite or 200), 1000))
+
+        filas = self.con.execute(
+            "SELECT dir_path, MIN(path) AS muestra, "
+            "SUM(CASE WHEN is_video = 0 THEN 1 ELSE 0 END) AS fotos, "
+            "SUM(CASE WHEN is_video = 1 THEN 1 ELSE 0 END) AS videos, "
+            "COUNT(*) AS total, SUM(COALESCE(size, 0)) AS bytes "
+            "FROM files WHERE in_trash = 0 GROUP BY dir_path"
+        ).fetchall()
+
+        nodos: dict[str, dict] = {}
+        hijos_por_padre: dict[str, set[str]] = {}
+
+        for r in filas:
+            muestra = str(r["muestra"] or "")
+            ruta_dir = os.path.dirname(os.path.normpath(muestra)) if muestra else str(r["dir_path"] or "")
+            if not ruta_dir:
+                continue
+            ruta_dir = self._norm_folder(ruta_dir)
+            if raiz_norm and not self._en_carpeta(ruta_dir, raiz_norm):
+                continue
+            fotos = int(r["fotos"] or 0)
+            videos = int(r["videos"] or 0)
+            total = int(r["total"] or 0)
+            b = int(r["bytes"] or 0)
+
+            actual = ruta_dir
+            while True:
+                act_c = os.path.normcase(actual)
+                if raiz_c and act_c == raiz_c:
+                    break
+                p_dir = os.path.dirname(actual)
+                p_norm = self._norm_folder(p_dir) if p_dir else ""
+                p_c = os.path.normcase(p_norm) if p_norm else ""
+                if not p_norm or p_c == act_c:
+                    # Raíz de unidad (ej. F:\): no listar como subcarpeta propia
+                    break
+                nom = os.path.basename(actual.rstrip("\\/")) or actual
+                nodo = nodos.get(act_c)
+                if nodo is None:
+                    nodos[act_c] = {
+                        "ruta": actual,
+                        "nombre": nom,
+                        "padre": p_norm,
+                        "fotos": fotos,
+                        "videos": videos,
+                        "total": total,
+                        "bytes": b,
+                    }
+                else:
+                    nodo["fotos"] += fotos
+                    nodo["videos"] += videos
+                    nodo["total"] += total
+                    nodo["bytes"] += b
+                hijos_por_padre.setdefault(p_c, set()).add(act_c)
+                if raiz_c and p_c == raiz_c:
+                    break
+                actual = p_norm
+
+        items: list[dict] = []
+        if q:
+            for act_c, nodo in nodos.items():
+                if q in nodo["nombre"].casefold() or q in nodo["ruta"].casefold():
+                    item = dict(nodo)
+                    item["tiene_hijos"] = bool(hijos_por_padre.get(act_c))
+                    items.append(item)
+        elif padre_c is not None:
+            for hijo_c in hijos_por_padre.get(padre_c, ()):
+                nodo = nodos.get(hijo_c)
+                if nodo is None:
+                    continue
+                item = dict(nodo)
+                item["tiene_hijos"] = bool(hijos_por_padre.get(hijo_c))
+                items.append(item)
+        else:
+            for act_c, nodo in nodos.items():
+                item = dict(nodo)
+                item["tiene_hijos"] = bool(hijos_por_padre.get(act_c))
+                items.append(item)
+
+        items.sort(key=lambda x: (-x["total"], x["nombre"].casefold(), x["ruta"].casefold()))
+        total_coinc = len(items)
+        return {
+            "raiz": raiz_norm,
+            "padre": padre_obj,
+            "total": total_coinc,
+            "truncado": total_coinc > lim,
+            "subcarpetas": items[:lim],
+        }
+
     def list_linked_folders(self) -> list[dict]:
         """Devuelve las carpetas vinculadas (registradas + inferidas de filas
-        existentes) con conteo de fotos y vídeos activos."""
+        existentes) con conteo de fotos y vídeos activos (agregado O(carpetas) por dir_path)."""
+        self.ensure_dir_paths()
         registradas = [
             r["path"] for r in self.con.execute(
                 "SELECT path FROM linked_folders ORDER BY added_at ASC, path COLLATE NOCASE ASC"
             ).fetchall()
         ]
-        filas = self.con.execute(
-            "SELECT path, is_video, in_trash FROM files"
+        grupos_dir = self.con.execute(
+            "SELECT dir_path, MIN(path) AS muestra, "
+            "SUM(CASE WHEN in_trash=0 AND is_video=0 THEN 1 ELSE 0 END) AS fotos, "
+            "SUM(CASE WHEN in_trash=0 AND is_video=1 THEN 1 ELSE 0 END) AS videos, "
+            "SUM(CASE WHEN in_trash=1 THEN 1 ELSE 0 END) AS papelera, "
+            "COUNT(*) AS total "
+            "FROM files GROUP BY dir_path"
         ).fetchall()
 
         # Ordenar registradas de más específica a más general para asignar cada
-        # archivo a la raíz registrada más cercana sin contar dos veces.
+        # directorio a la raíz registrada más cercana sin contar dos veces.
         reg_norm = [self._norm_folder(r) for r in registradas]
         reg_sorted = sorted(
             dict.fromkeys(reg_norm),
@@ -894,33 +1336,36 @@ class Catalog:
             r: {"ruta": r, "archivos": 0, "fotos": 0, "videos": 0, "papelera": 0, "registrada": True}
             for r in dict.fromkeys(reg_norm)
         }
-        sin_cubrir: list[tuple[str, int, int]] = []
-        for f in filas:
-            p = str(f["path"])
-            is_vid = int(f["is_video"] or 0)
-            in_tr = int(f["in_trash"] or 0)
+        sin_cubrir: list[tuple[str, int, int, int, int]] = []
+        for g in grupos_dir:
+            muestra = str(g["muestra"] or "")
+            p_dir = os.path.dirname(os.path.normpath(muestra)) if muestra else str(g["dir_path"] or "")
+            if not p_dir:
+                p_dir = muestra
+            p_check = muestra or p_dir
+            tot = int(g["total"] or 0)
+            fotos = int(g["fotos"] or 0)
+            vids = int(g["videos"] or 0)
+            pap = int(g["papelera"] or 0)
             asignada = None
             for r in reg_sorted:
-                if self._en_carpeta(p, r):
+                if self._en_carpeta(p_check, r):
                     asignada = r
                     break
             if asignada is not None:
                 c = conteos[asignada]
-                c["archivos"] += 1
-                if in_tr:
-                    c["papelera"] += 1
-                elif is_vid:
-                    c["videos"] += 1
-                else:
-                    c["fotos"] += 1
+                c["archivos"] += tot
+                c["fotos"] += fotos
+                c["videos"] += vids
+                c["papelera"] += pap
             else:
-                sin_cubrir.append((p, is_vid, in_tr))
+                sin_cubrir.append((p_dir, tot, fotos, vids, pap))
 
         # Catálogos anteriores a linked_folders: inferir raíces limpias por cubo
         # (unidad + carpeta superior, o C:\Users\<usuario>\<carpeta>) y ajustar
         # al commonpath real de cada grupo.
         if sin_cubrir:
-            cubos: dict[tuple, list[tuple[str, int, int]]] = {}
+            cubos: dict[tuple, list[tuple[str, int, int, int, int]]] = {}
             for item in sin_cubrir:
                 p_norm = os.path.normpath(item[0])
                 partes = Path(p_norm).parts
@@ -932,7 +1377,7 @@ class Catalog:
                     clave = (partes[0].lower(),) if partes else ("",)
                 cubos.setdefault(clave, []).append(item)
             for grupo in cubos.values():
-                padres = [os.path.dirname(os.path.normpath(x[0])) or os.path.normpath(x[0]) for x in grupo]
+                padres = [os.path.normpath(x[0]) for x in grupo]
                 try:
                     raiz = os.path.commonpath(padres)
                 except ValueError:
@@ -941,14 +1386,11 @@ class Catalog:
                     raiz,
                     {"ruta": raiz, "archivos": 0, "fotos": 0, "videos": 0, "papelera": 0, "registrada": False},
                 )
-                for _p, is_vid, in_tr in grupo:
-                    c["archivos"] += 1
-                    if in_tr:
-                        c["papelera"] += 1
-                    elif is_vid:
-                        c["videos"] += 1
-                    else:
-                        c["fotos"] += 1
+                for _pd, tot, fotos, vids, pap in grupo:
+                    c["archivos"] += tot
+                    c["fotos"] += fotos
+                    c["videos"] += vids
+                    c["papelera"] += pap
 
         # Ocultar carpetas registradas con 0 archivos solo si ya no existen en disco
         salida = [
@@ -965,11 +1407,32 @@ class Catalog:
         tablas dependientes) cuya ruta esté bajo `ruta`. Los originales en el
         sistema de archivos jamás se modifican ni se borran (const. #3).
         """
+        self.ensure_dir_paths()
         norm = self._norm_folder(ruta)
-        filas = self.con.execute("SELECT id, path FROM files").fetchall()
+        norm_c = os.path.normcase(norm)
+        dp_base = os.path.normcase(norm.rstrip("\\/")) or norm_c
+        dp_esc = dp_base.replace("|", "||").replace("%", "|%").replace("_", "|_")
+        filas = self.con.execute(
+            "SELECT id, path FROM files WHERE dir_path = ? OR dir_path LIKE ? ESCAPE '|'",
+            (dp_base, dp_esc + os.sep + "%"),
+        ).fetchall()
         ids = [int(r["id"]) for r in filas if self._en_carpeta(r["path"], norm)]
+        linked_all = [r["path"] for r in self.con.execute("SELECT path FROM linked_folders").fetchall()]
         linked = [
-            r["path"] for r in self.con.execute("SELECT path FROM linked_folders").fetchall()
+            lp for lp in linked_all
+            if self._en_carpeta(lp, norm)
+            or os.path.normcase(self._norm_folder(lp)) == norm_c
+        ]
+        linked_keep = [lp for lp in linked_all if lp not in linked]
+        # Si la carpeta desvinculada es subcarpeta estricta de otra carpeta raíz aún vinculada,
+        # guardarla en excluded_folders para que la sincronización con disco no la vuelva a añadir.
+        es_subcarpeta_excluida = any(
+            self._en_carpeta(norm, self._norm_folder(lp))
+            and norm_c != os.path.normcase(self._norm_folder(lp))
+            for lp in linked_keep
+        )
+        excl_a_limpiar = [
+            r["path"] for r in self.con.execute("SELECT path FROM excluded_folders").fetchall()
             if self._en_carpeta(r["path"], norm)
         ]
 
@@ -978,6 +1441,7 @@ class Catalog:
             "corrections", "analyses", "dup_keeps", "file_tematica_override",
             "enhanced_links",
             "library_analysis_suggestions", "library_analysis_state",
+            "duplicate_fingerprints",
         )
         existentes = {
             r[0] for r in self.con.execute(
@@ -987,6 +1451,8 @@ class Catalog:
         tablas_activas = [t for t in tablas if t in existentes]
         if "tema_files" in existentes:
             tablas_activas.append("tema_files")
+        tiene_enhanced = "enhanced_links" in existentes
+        tiene_persons = "persons" in existentes and "face_links" in existentes
 
         self.con.execute("BEGIN IMMEDIATE")
         try:
@@ -997,16 +1463,34 @@ class Catalog:
                     f"UPDATE albums SET cover_file_id = NULL WHERE cover_file_id IN ({ph})",
                     trozo,
                 )
+                if tiene_enhanced:
+                    self.con.execute(
+                        f"UPDATE enhanced_links SET parent_file_id = NULL WHERE parent_file_id IN ({ph})",
+                        trozo,
+                    )
                 for tabla in tablas_activas:
                     self.con.execute(f"DELETE FROM {tabla} WHERE file_id IN ({ph})", trozo)
                 self.con.execute(f"DELETE FROM files WHERE id IN ({ph})", trozo)
             for lp in linked:
                 self.con.execute("DELETE FROM linked_folders WHERE path = ?", (lp,))
+            for ep in excl_a_limpiar:
+                self.con.execute("DELETE FROM excluded_folders WHERE path = ?", (ep,))
+            if es_subcarpeta_excluida:
+                self.con.execute(
+                    "INSERT OR REPLACE INTO excluded_folders(path, excluded_at) VALUES(?, ?)",
+                    (norm, time.time()),
+                )
+            if ids and tiene_persons:
+                # Retirar personas anónimas que quedaron sin ningún rostro tras desvincular
+                self.con.execute(
+                    "DELETE FROM persons WHERE name IS NULL "
+                    "AND NOT EXISTS(SELECT 1 FROM face_links fl WHERE fl.person_id = persons.id)"
+                )
             self.con.commit()
         except BaseException:
             self.con.rollback()
             raise
-        return {"carpeta": norm, "eliminados": len(ids)}
+        return {"carpeta": norm, "eliminados": len(ids), "excluida": es_subcarpeta_excluida}
 
     # --- copias restauradas / Mejorar IA (v4, originales intactos) -----------
     def link_enhanced_file(self, file_id: int, parent_file_id: int | None, profile: str) -> None:

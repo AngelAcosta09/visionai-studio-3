@@ -29,8 +29,8 @@ if TYPE_CHECKING:  # solo para el chequeador de tipos
 
 
 CACHE_TTL_SECONDS = 30 * 24 * 60 * 60
-CACHE_MAX_BYTES = 256 * 1024 * 1024
-_RESCAN_SECONDS = 60
+CACHE_MAX_BYTES = 1024 * 1024 * 1024
+_RESCAN_SECONDS = 600
 _CACHE_LOCK = threading.Lock()
 _CACHE_VERSION = "visionai-v1"
 _CACHE_NAME = re.compile(r"[0-9a-f]{20}\.jpg")
@@ -171,7 +171,8 @@ def _read_cache(path: Path, now: float) -> bytes | None:
         return None
     if now - entry.st_mtime >= CACHE_TTL_SECONDS:
         if _remove_owned(path, entry):
-            _index(path.parent).update(path, None)
+            with _CACHE_LOCK:
+                _index(path.parent).update(path, None)
         return None
     with path.open("rb") as f:
         if not _owns(f, entry):
@@ -180,7 +181,8 @@ def _read_cache(path: Path, now: float) -> bytes | None:
     if body.endswith(b"\xff\xd9"):
         return _JPEG_START + body
     if _remove_owned(path, entry):
-        _index(path.parent).update(path, None)
+        with _CACHE_LOCK:
+            _index(path.parent).update(path, None)
     return None
 
 
@@ -256,7 +258,42 @@ def _frame_video(ruta: Path) -> "Image | None":
             cap.release()
 
 
-def generar_bytes(ruta, tam: int = 320, *, es_video: bool = False) -> bytes | None:
+def _recortar_rostro(img, face_bbox: tuple[int, int, int, int]):
+    """Recorte cuadrado centrado en el rostro con margen generoso (+65 % por lado)."""
+    iw, ih = img.size
+    if iw <= 0 or ih <= 0:
+        return img
+    x1, y1, x2, y2 = face_bbox
+    bw = max(1, x2 - x1)
+    bh = max(1, y2 - y1)
+    cx = (x1 + x2) / 2.0
+    cy = (y1 + y2) / 2.0 - bh * 0.08  # subir ligeramente para incluir pelo/frente
+    lado = max(bw, bh) * 2.15
+    lado = min(lado, float(max(iw, ih)))
+    rx1 = int(round(cx - lado / 2.0))
+    ry1 = int(round(cy - lado / 2.0))
+    rx2 = int(round(cx + lado / 2.0))
+    ry2 = int(round(cy + lado / 2.0))
+    # Mantener el encuadre dentro de los bordes desplazándolo antes de recortar
+    if rx1 < 0:
+        rx2 = min(iw, rx2 - rx1)
+        rx1 = 0
+    if ry1 < 0:
+        ry2 = min(ih, ry2 - ry1)
+        ry1 = 0
+    if rx2 > iw:
+        rx1 = max(0, rx1 - (rx2 - iw))
+        rx2 = iw
+    if ry2 > ih:
+        ry1 = max(0, ry1 - (ry2 - ih))
+        ry2 = ih
+    if rx2 <= rx1 + 4 or ry2 <= ry1 + 4:
+        return img
+    return img.crop((rx1, ry1, rx2, ry2))
+
+
+def generar_bytes(ruta, tam: int = 320, *, es_video: bool = False,
+                  face_bbox: tuple[int, int, int, int] | None = None) -> bytes | None:
     """JPEG de la miniatura; None si el archivo no se puede leer."""
     ruta = Path(ruta)
     if not ruta.exists():
@@ -268,17 +305,25 @@ def generar_bytes(ruta, tam: int = 320, *, es_video: bool = False) -> bytes | No
             if img is None:
                 return None
         else:
+            # Camino rápido nativo en Rust solo para miniaturas completas (sin recorte facial)
+            if face_bbox is None:
+                from ..engines import rust_bridge
+                if rust_bridge.rust_disponible():
+                    raw_rs = rust_bridge.thumb_bytes_fast(ruta, int(tam), 78)
+                    if raw_rs and raw_rs.startswith(_JPEG_START):
+                        return raw_rs
             from PIL import Image, ImageOps
             img = Image.open(ruta)
-            # JPEG de cámara: decodificación «draft» a escala reducida (libjpeg
-            # baja a 1/2, 1/4… del tamaño pedido). En fotos de 12-50 MP es 3-8×
-            # más rápido y para una miniatura de 320 px el resultado es idéntico.
-            if hasattr(img, "draft"):
+            # JPEG de cámara: decodificación «draft» solo cuando no hay recorte facial
+            # (el recorte usa coordenadas exactas sobre la imagen orientada).
+            if face_bbox is None and hasattr(img, "draft"):
                 try:
                     img.draft("YCbCr", (tam * 4, tam * 4))
                 except Exception:
                     pass
             img = ImageOps.exif_transpose(img)  # NFR-2: orientación EXIF
+        if face_bbox is not None:
+            img = _recortar_rostro(img, face_bbox)
         img = img.convert("RGB")
         img.thumbnail((tam, tam))
         buf = io.BytesIO()
@@ -288,8 +333,15 @@ def generar_bytes(ruta, tam: int = 320, *, es_video: bool = False) -> bytes | No
         return None
 
 
+def _sufijo_face(face_bbox: tuple[int, int, int, int] | None) -> str:
+    if not face_bbox or len(face_bbox) != 4:
+        return ""
+    return f"|face={int(face_bbox[0])},{int(face_bbox[1])},{int(face_bbox[2])},{int(face_bbox[3])}"
+
+
 def obtener_bytes(ruta, file_id: int, mtime: float | None, tam: int, cache_dir,
-                  es_video: bool = False) -> bytes | None:
+                  es_video: bool = False,
+                  face_bbox: tuple[int, int, int, int] | None = None) -> bytes | None:
     """JPEG con caché en disco (bytes crudos); None si no se puede generar.
 
     Fase 3.1: el servidor de medios sirve esto por HTTP (`/thumb/…`) sin
@@ -303,20 +355,18 @@ def obtener_bytes(ruta, file_id: int, mtime: float | None, tam: int, cache_dir,
     # mayúsculas compartirían entrada (mismo fid homónimo entre catálogos,
     # mismo mtime y tamaño). abspath sólo normaliza separadores y absolutos.
     source_key = os.path.abspath(ruta)
-    p = ruta_cache(directory, file_id, mtime, tam, origen=f"{int(es_video)}|{source_key}")
+    p = ruta_cache(directory, file_id, mtime, tam, origen=f"{int(es_video)}|{source_key}{_sufijo_face(face_bbox)}")
     raw = None
     try:
-        with _CACHE_LOCK:
-            if _safe_directory(directory):
-                now = time.time()
-                state = _index(directory)
-                _scan(directory, state, now)
-                _trim(state)
-                raw = _read_cache(p, now)
+        now = time.time()
+        # Lectura 100% libre de lock global: nunca escanea ni poda en aciertos
+        # de caché, evitando bloquear todos los hilos /thumb/ al hacer scroll rápido.
+        if _safe_directory(directory):
+            raw = _read_cache(p, now)
     except OSError:
         pass  # el caché es prescindible; no perder una miniatura legible
     if raw is None:
-        raw = generar_bytes(ruta, tam, es_video=es_video)
+        raw = generar_bytes(ruta, tam, es_video=es_video, face_bbox=face_bbox)
         if raw is None:
             return None
         try:
@@ -328,7 +378,8 @@ def obtener_bytes(ruta, file_id: int, mtime: float | None, tam: int, cache_dir,
 
 
 def obtener_bytes_cache(ruta, file_id: int, mtime: float | None, tam: int, cache_dir,
-                        es_video: bool = False) -> bytes | None:
+                        es_video: bool = False,
+                        face_bbox: tuple[int, int, int, int] | None = None) -> bytes | None:
     """JPEG SOLO de la caché en disco; None si no hay entrada vigente.
 
     Fase 4.1: a diferencia de obtener_bytes(), NUNCA genera. Para un vídeo
@@ -338,15 +389,11 @@ def obtener_bytes_cache(ruta, file_id: int, mtime: float | None, tam: int, cache
     """
     directory = Path(os.path.abspath(cache_dir)) / _CACHE_VERSION
     source_key = os.path.abspath(ruta)
-    p = ruta_cache(directory, file_id, mtime, tam, origen=f"{int(es_video)}|{source_key}")
+    p = ruta_cache(directory, file_id, mtime, tam, origen=f"{int(es_video)}|{source_key}{_sufijo_face(face_bbox)}")
     try:
-        with _CACHE_LOCK:
-            if _safe_directory(directory):
-                now = time.time()
-                state = _index(directory)
-                _scan(directory, state, now)
-                _trim(state)
-                return _read_cache(p, now)
+        now = time.time()
+        if _safe_directory(directory):
+            return _read_cache(p, now)
     except OSError:
         pass  # el caché es prescindible
     return None

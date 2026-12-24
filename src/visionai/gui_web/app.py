@@ -19,25 +19,10 @@ from pathlib import Path
 import webview
 
 from .api import Api
+from .themes_registry import fondo_tema
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 INDEX = WEB_DIR / "index.html"
-
-# Color exacto de fondo (--app-bg) por (tema, modo) para que la ventana nativa
-# arranque desde el primer milisegundo con el color del tema guardado, evitando
-# cualquier destello blanco o del tema Aurora antes de que cargue JS.
-_FONDOS_TEMA = {
-    ("aurora", "oscuro"): "#1A1626",
-    ("aurora", "claro"): "#F4F0E7",
-    ("vaporwave", "oscuro"): "#0d0221",
-    ("vaporwave", "claro"): "#F7F2FB",
-    ("neu", "oscuro"): "#26292F",
-    ("neu", "claro"): "#e0e5ec",
-    ("hneu", "oscuro"): "#1A0000",
-    ("hneu", "claro"): "#E4DCD2",
-    ("glass", "oscuro"): "#080B12",
-    ("glass", "claro"): "#EEF2F7",
-}
 
 
 def _hex_a_colorref(hex_rgb: str) -> int:
@@ -49,7 +34,7 @@ def _hex_a_colorref(hex_rgb: str) -> int:
 def _color_fondo_inicial(api: Api) -> str:
     try:
         aj = api._ajustes_web()
-        return _FONDOS_TEMA.get((aj.get("tema", "aurora"), aj.get("modo", "oscuro")), "#1A1626")
+        return fondo_tema(aj.get("tema", "aurora"), aj.get("modo", "oscuro"))
     except Exception:
         return "#1A1626"
 

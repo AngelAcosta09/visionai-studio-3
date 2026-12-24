@@ -110,3 +110,73 @@ def test_paridad_exacta_rust_vs_python(tmp_path):
     embs = {i: rng.normal(size=384).astype(np.float32) for i in range(25)}
     ids = list(range(25))
     assert rust_bridge.order_by_similarity(ids, embs) == rust_bridge.order_by_similarity_python(ids, embs)
+
+
+@pytest.mark.skipif(not rust_bridge.rust_disponible(), reason="visionai_rust no compilado aún")
+def test_paridad_extensiones_p1_p2(tmp_path):
+    """Paridad exacta Rust vs Python para las optimizaciones P1 y P2."""
+    from visionai.engines import file_fingerprint as fp
+
+    sub_ok = tmp_path / "ok"
+    sub_excl = tmp_path / "omitir"
+    sub_ign = tmp_path / ".git"
+    for d in (sub_ok, sub_excl, sub_ign):
+        d.mkdir()
+
+    f_jpg = sub_ok / "foto.jpg"
+    f_png = sub_ok / "cuadro.png"
+    f_ex = sub_excl / "fuera.jpg"
+    f_ig = sub_ign / "interno.jpg"
+    Image.new("RGB", (320, 180), (180, 90, 40)).save(f_jpg, quality=92)
+    Image.new("RGB", (120, 240), (40, 120, 190)).save(f_png)
+    Image.new("RGB", (64, 64), (10, 10, 10)).save(f_ex)
+    Image.new("RGB", (64, 64), (20, 20, 20)).save(f_ig)
+
+    # 1) scan_media_filtered con poda de excluidas e ignoradas + probe_dims
+    rs_flt = rust_bridge.scan_media_filtered(
+        tmp_path, {".jpg", ".png"},
+        excluded_dirs=[str(sub_excl)], ignore_names=[".git"], probe_dims=True,
+    )
+    assert [Path(r[0]).name for r in rs_flt] == ["cuadro.png", "foto.jpg"]
+    por_nom = {Path(r[0]).name: (r[4], r[5]) for r in rs_flt}
+    assert por_nom["foto.jpg"] == (320, 180)
+    assert por_nom["cuadro.png"] == (120, 240)
+
+    # 2) probe_image_dims_batch
+    assert rust_bridge.probe_image_dims_batch([f_jpg, f_png, tmp_path / "missing.jpg"]) == [
+        (320, 180), (120, 240), (None, None)
+    ]
+
+    # 3) fingerprint_batch (parcial y completo) idéntico a file_fingerprint.digest
+    f_big = tmp_path / "big.bin"
+    f_big.write_bytes(b"A" * 80_000 + b"M" * 90_000 + b"Z" * 80_000)
+    st_b = f_big.stat()
+    sig_b = fp.signature(st_b)
+    py_part, py_r1 = fp.digest(f_big, sig_b, partial=True)
+    py_full, py_r2 = fp.digest(f_big, sig_b, partial=False)
+    rs_part = rust_bridge.fingerprint_batch([(f_big, st_b.st_size, st_b.st_mtime_ns)], partial=True)[0]
+    rs_full = rust_bridge.fingerprint_batch([(f_big, st_b.st_size, st_b.st_mtime_ns)], partial=False)[0]
+    assert rs_part == (py_part, py_r1)
+    assert rs_full == (py_full, py_r2)
+
+    # 4) thumb_bytes_fast en memoria (JPEG válido + proporción conservada)
+    raw_th = rust_bridge.thumb_bytes_fast(f_jpg, 120, 78)
+    assert raw_th is not None and raw_th[:2] == b"\xff\xd8"
+    import io
+    with Image.open(io.BytesIO(raw_th)) as im_th:
+        assert im_th.size == (120, 68)
+
+    # 5) find_phash_pairs con bandas disjuntas (N >= 64) y duplicados exactos
+    rng = np.random.default_rng(123)
+    base_hashes = rng.integers(0, 1 << 63, size=180, dtype=np.uint64).tolist()
+    # Inyectar pares exactos y cercanos (1..4 bits)
+    items = [(i, int(h)) for i, h in enumerate(base_hashes)]
+    items.append((1000, int(base_hashes[0])))
+    items.append((1001, int(base_hashes[1] ^ 0b1011)))
+    items.append((1002, int(base_hashes[2] ^ 0b1010101)))
+    assert rust_bridge.find_phash_pairs(items, 5) == rust_bridge._find_phash_pairs_python(items, 5)
+
+    # 6) order_by_similarity paralelo (m >= 384) determinista e idéntico a Python
+    embs_g = {i: rng.normal(size=128).astype(np.float32) for i in range(420)}
+    ids_g = list(range(420))
+    assert rust_bridge.order_by_similarity(ids_g, embs_g) == rust_bridge.order_by_similarity_python(ids_g, embs_g)

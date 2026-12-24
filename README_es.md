@@ -1,77 +1,76 @@
-# Guía de uso · VisionAI Studio 3
+# Guía de uso y modelos · VisionAI Studio 3
 
-[Portada e instalación](README.md) · [Contribuciones](CONTRIBUTING.md) · [Auditoría](docs/auditoria.md)
+[Portada e instalación](README.md) · [Temas personalizados](src/visionai/gui_web/web/themes/README.md) · [Auditoría técnica](docs/auditoria.md) · [Contribuir](CONTRIBUTING.md) · [Privacidad](SECURITY.md)
 
 ## Inicio en Windows
 
-Sigue la [instalación](README.md#primeros-pasos) en CMD desde una ubicación con permisos de escritura. El entorno `.venv` debe estar en la raíz. La [lista de dependencias](requirements.txt) incluye PyTorch para CUDA 12.8 incluso si el clasificador acaba usando CPU. No se ha probado aquí una distribución alternativa solo para CPU.
+Sigue la [instalación rápida](README.md#-instalación-rápida) desde una carpeta con permisos de escritura. El entorno `.venv` debe residir en la raíz del proyecto.
 
 | Entrada | Uso |
-| --- | --- |
+| :--- | :--- |
 | `VisionAI_Studio.bat` | Abre la ventana con consola para diagnóstico. |
-| `.venv\Scripts\pythonw.exe launcher.pyw` | Inicia sin consola; revisa `salida/error.log` localmente si falla. |
+| `.venv\Scripts\pythonw.exe launcher.pyw` | Inicia en modo escritorio sin ventana de consola (`salida/error.log` registra incidencias). |
 | `.venv\Scripts\python.exe -m visionai.gui_web` | Inicia desde CMD tras `set "PYTHONPATH=src"`. |
 
-No abras `web/index.html` por separado: requiere el puente de pywebview. Copia las ilustraciones de `docs/mockups-fotos/` a una carpeta temporal y añádela desde **Indexar** para probar la galería sin archivos personales.
+No abras `web/index.html` por separado: la interfaz requiere el puente `pywebview` y el servidor multimedia loopback.
 
 ## Modelos
 
-El registro rápido no requiere inferencia. Para analizar imágenes, prepara los modelos necesarios. Los pesos no se versionan.
+El registro rápido de carpetas, los álbumes y la navegación no requieren inferencia. Los pesos de los modelos nunca se versionan en Git; colócalos en `models/` o prepáralos una sola vez con conexión:
 
-| Función | Ubicación desde la raíz | Preparación |
-| --- | --- | --- |
-| Clasificación | `models/ViT-B-16-SigLIP2/` | [Modelo y tokenizador](https://huggingface.co/timm/ViT-B-16-SigLIP2). El cargador comprueba el SHA-256 de los pesos frente a `config.py`. |
-| Rostros | `models/buffalo_l/` | Coloca los archivos ONNX del [paquete de InsightFace](https://github.com/deepinsight/insightface/tree/master/model_zoo) directamente en esa carpeta. |
-| Similitud fina, solo rama de revisión | `models/dinov2-small/` | [DINOv2-small](https://huggingface.co/facebook/dinov2-small), incluidos configuración, procesador y pesos. Opcional. |
+| Motor | Ubicación desde la raíz | Uso |
+| :--- | :--- | :--- |
+| **SigLIP 2** | `models/ViT-B-16-SigLIP2/` | Clasificación de temáticas y búsqueda semántica en GPU (verificación SHA-256). |
+| **DINOv2-small** | `models/dinov2-small/` | Similitud visual fina y confirmación de duplicados visuales en GPU (Apache 2.0, ~86 MB). |
+| **buffalo_l** | `models/buffalo_l/` | Detección y embeddings faciales en fotos y vídeos (InsightFace, licencia de investigación). |
+| **Mejorar IA (SR)** | `models/enhance/` | Pesos `.pth` locales (`RealESRGAN_x4plus.pth`, `4x-UltraSharp.pth`) y opcionalmente SeedVR2. |
 
-Para preparar SigLIP 2 explícitamente con conexión:
+### Preparación única de SigLIP 2 y DINOv2
 
 ```bat
 set "PYTHONPATH=src"
 .venv\Scripts\python.exe -c "from visionai.engines.classify import download_weights; print(download_weights())"
+.venv\Scripts\python.exe -c "from visionai.engines.visual_embed import download_weights; print(download_weights())"
 ```
 
-El cargador también puede iniciar la descarga si faltan los pesos al pedir clasificación. Para trabajar sin conexión, prepara primero el directorio completo. No omitas la verificación de integridad.
+Una vez preparados los directorios en `models/`, la aplicación trabaja **100 % sin conexión**.
+
+## Temas personalizados
+
+VisionAI incluye 6 temas en claro y oscuro (**Aurora**, **Liquid Glass**, **Neumórfico**, **Vaporwave**, **Horror Neo** y **Minimal**). Para añadir tus propios temas sin tocar código, copia la plantilla en `src/visionai/gui_web/web/themes/custom/` siguiendo [la guía de temas](src/visionai/gui_web/web/themes/README.md) y pulsa **Recargar temas** en Ajustes.
 
 ## CLI
 
-En CMD, las opciones globales `--catalog` y `--json` van **antes** del subcomando. La última orden abre o crea una base de ejemplo.
+En CMD, las opciones globales `--catalog` y `--json` van **antes** del subcomando:
 
 ```bat
 set "PYTHONPATH=src"
 .venv\Scripts\python.exe -m visionai.cli --help
-.venv\Scripts\python.exe -m visionai.cli indexar --help
 .venv\Scripts\python.exe -m visionai.cli --catalog "%TEMP%\visionai-demo.db" --json albums
-```
-
-Para analizar una carpeta de prueba, sustituye la ruta por una que contenga solo copias. Utiliza un catálogo y un manifiesto independientes:
-
-```bat
 .venv\Scripts\python.exe -m visionai.cli --catalog "%TEMP%\visionai-demo.db" indexar "C:\FotosDemo" --manifest "%TEMP%\visionai-demo.json"
 .venv\Scripts\python.exe -m visionai.cli informe --manifest "%TEMP%\visionai-demo.json"
 ```
 
 ## Datos y recuperación
 
-- `salida/` contiene por defecto el catálogo, ajustes, manifiestos y cachés. Si cambiaste de catálogo en Ajustes, respalda la ubicación elegida.
-- Cierra la aplicación antes de copiar la carpeta de datos. Incluye los archivos auxiliares de SQLite si existen y conserva una copia separada de tus fotos y vídeos. **El catálogo no sustituye a los originales.**
-- Para volver a una versión anterior, utiliza otra carpeta de proyecto y una copia del catálogo anterior. No compartas la misma base entre ramas ni instancias simultáneas.
-- La papelera permite restaurar referencias. No uses Borrar ni Vaciar mientras siga abierto el [problema de identidad de archivos](docs/auditoria.md#papelera).
+- `salida/` almacena el catálogo SQLite (`catalog.db`), los ajustes, los resúmenes y las cachés de miniaturas y vídeo.
+- Cierra la aplicación antes de copiar `salida/` (incluye `catalog.db-wal` y `catalog.db-shm` si existen).
+- **Seguridad de la papelera**: al enviar archivos a la papelera de la app, se registra su huella (`mtime_ns + size + sha256`). Antes de cualquier borrado definitivo o vaciado, el backend comprueba instantánea, firma e identidad física para nunca eliminar un archivo sustituido en disco.
 
 ## Diagnóstico
 
 | Síntoma | Comprobación |
-| --- | --- |
-| Faltan módulos | Ejecuta `.venv\Scripts\python.exe --version` y `uv pip check --python .venv\Scripts\python.exe`. No mezcles paquetes globales. |
-| Ventana vacía | Comprueba WebView2 y abre el `.bat` para ver la excepción. |
-| Vídeo sin imagen | Ejecuta `ffmpeg -version` y `ffprobe -version`. El contenedor no garantiza compatibilidad del códec. |
-| No aparecen rostros | Revisa `models/buffalo_l/`, ONNX Runtime y los avisos de consola. |
+| :--- | :--- |
+| Faltan módulos | Ejecuta `.venv\Scripts\python.exe --version` y `uv pip check --python .venv\Scripts\python.exe`. |
+| Ventana vacía | Verifica WebView2 instalado y abre `VisionAI_Studio.bat` para inspeccionar el log. |
+| Vídeo sin imagen | Ejecuta `ffmpeg -version` y `ffprobe -version`. |
+| DINOv2 / SigLIP 2 en alerta | Verifica en **Ajustes → Motores de IA** que existan los pesos en `models/`. |
 
 ## Licencias
 
-El repositorio no declara una licencia general de redistribución para el código propio. Consulta las condiciones de cada componente antes de distribuirlo:
+Consulta las condiciones de cada componente de terceros antes de redistribuir:
 
-- [InsightFace](https://github.com/deepinsight/insightface#license): los pesos preentrenados, incluido `buffalo_l`, tienen restricciones de investigación no comercial. No confundas la licencia del código con la de los pesos.
-- [OpenCLIP](https://github.com/mlfoundations/open_clip), SigLIP 2 y DINOv2: consulta las condiciones de cada modelo por separado.
-- [hls.js 1.5.13](https://github.com/video-dev/hls.js/tree/v1.5.13) y las fuentes JetBrains Mono, Space Grotesk y Pirata One se sirven desde `gui_web/web/`. Conserva los avisos de sus autores al redistribuir.
-- [Oxford-IIIT Pet Dataset](https://www.robots.ox.ac.uk/~vgg/data/pets/): referencia del benchmark A2, no incluido. Revisa sus condiciones de atribución y uso.
+- **[InsightFace (`buffalo_l`)](https://github.com/deepinsight/insightface#license)**: restricciones de investigación / uso no comercial para los pesos preentrenados.
+- **[OpenCLIP](https://github.com/mlfoundations/open_clip)**, **SigLIP 2** y **DINOv2** (`facebook/dinov2-small`, Apache 2.0): consulta cada ficha de modelo.
+- **[hls.js 1.5.13](https://github.com/video-dev/hls.js/tree/v1.5.13)** (Apache 2.0) y las fuentes tipográficas locales en `gui_web/web/`: conserva los avisos originales al redistribuir.
+- **[Oxford-IIIT Pet Dataset](https://www.robots.ox.ac.uk/~vgg/data/pets/)**: referencia del benchmark A2 (no incluido en el repositorio).

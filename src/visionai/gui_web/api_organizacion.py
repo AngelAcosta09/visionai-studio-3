@@ -1,39 +1,203 @@
 """Mixin de acciones sobre archivos, papelera, etiquetas, álbumes y temáticas (Fase 7)."""
 from __future__ import annotations
 
+import hashlib
 import os
 import sqlite3
+import stat
+import sys
+import threading
 import time
+import unicodedata
 
 _TEMATICA_EXPR = "CASE WHEN o.file_id IS NOT NULL THEN o.tematica ELSE a.category END"
+
+
+def _rol_carpeta_fv(nombre: str) -> str | None:
+    """Identifica si una subcarpeta se llama «Fotos» o «Vídeos/Videos» (sin tildes ni mayúsculas)."""
+    norm = unicodedata.normalize("NFKD", str(nombre or "").strip())
+    limpio = "".join(c for c in norm if not unicodedata.combining(c)).lower()
+    if limpio in ("fotos", "foto", "photos", "photo"):
+        return "fotos"
+    if limpio in ("videos", "video"):
+        return "videos"
+    return None
+
+
+def _agrupar_fotos_videos(lista: list[dict]) -> list[dict]:
+    """Si una carpeta solo contiene subcarpeta de Fotos, solo de Vídeos/Videos,
+    o ambas (sin archivos sueltos directos ni otras subcarpetas hermanas),
+    agrupa bajo una sola entrada con el nombre de la carpeta padre (`agrupada_fv=True`)."""
+    if not lista:
+        return lista
+    por_norm = {os.path.normcase(c["ruta"]): c for c in lista}
+    # Registrar todos los hijos directos (incluidos ancestros intermedios) de cada carpeta padre
+    hijos_por_padre: dict[str, set[str]] = {}
+    for c in lista:
+        actual = c["ruta"]
+        while True:
+            padre = os.path.dirname(actual)
+            if not padre or os.path.normcase(padre) == os.path.normcase(actual):
+                break
+            p_norm = os.path.normcase(padre)
+            hijos_por_padre.setdefault(p_norm, set()).add(os.path.normcase(actual))
+            actual = padre
+
+    fusionados_hijos: set[str] = set()
+    agrupados: list[dict] = []
+    for p_norm, hijos in hijos_por_padre.items():
+        if not (1 <= len(hijos) <= 2):
+            continue
+        # La carpeta padre no debe tener archivos directos ni subcarpetas dentro de Fotos/Videos
+        if p_norm in por_norm:
+            continue
+        if any(h not in por_norm for h in hijos):
+            continue
+        if any(h in hijos_por_padre for h in hijos):
+            continue
+        cs = [por_norm[h] for h in sorted(hijos)]
+        roles = [_rol_carpeta_fv(c["nombre"]) for c in cs]
+        if any(r is None for r in roles):
+            continue
+        if len(cs) == 2 and set(roles) != {"fotos", "videos"}:
+            continue
+        ruta_padre = (os.path.dirname(cs[0]["ruta"]) or "").rstrip("\\/") or os.path.dirname(cs[0]["ruta"])
+        nombre_padre = os.path.basename(ruta_padre)
+        # No colapsar una carpeta de primer nivel (p. ej. F:\Fotos) sobre la raíz de la unidad (F:\)
+        if not ruta_padre or not nombre_padre:
+            continue
+        abuelo = os.path.dirname(ruta_padre)
+        # Intercalar portadas de las subcarpetas (máximo 4)
+        ports: list[int] = []
+        listas_p = [list(c.get("portadas") or []) for c in cs]
+        for i in range(4):
+            for lp in listas_p:
+                if i < len(lp) and len(ports) < 4:
+                    ports.append(lp[i])
+        agrupados.append({
+            "ruta": ruta_padre,
+            "nombre": nombre_padre,
+            "padre": abuelo,
+            "fotos": sum(int(c["fotos"]) for c in cs),
+            "videos": sum(int(c["videos"]) for c in cs),
+            "total": sum(int(c["total"]) for c in cs),
+            "bytes": sum(int(c["bytes"]) for c in cs),
+            "portadas": ports[:4],
+            "ultima_mtime": max(float(c["ultima_mtime"]) for c in cs),
+            "agrupada_fv": True,
+        })
+        fusionados_hijos.update(hijos)
+
+    if not fusionados_hijos:
+        return lista
+    salida = [c for c in lista if os.path.normcase(c["ruta"]) not in fusionados_hijos]
+    salida.extend(agrupados)
+    return salida
+
+
+def _ruta_fs(ruta: str) -> str:
+    """Devuelve ruta segura para Windows incluso si supera MAX_PATH (260 chars)."""
+    s = str(ruta or "")
+    if sys.platform == "win32" and len(s) >= 248 and not s.startswith("\\\\?\\"):
+        abs_p = os.path.abspath(s)
+        if abs_p.startswith("\\\\"):
+            return "\\\\?\\UNC\\" + abs_p[2:]
+        return "\\\\?\\" + abs_p
+    return s
+
+
+def _unidad_montada(ruta: str) -> bool:
+    """En Windows comprueba si la unidad (p. ej. F:\\) está montada y accesible."""
+    if sys.platform != "win32":
+        return True
+    unidad, _ = os.path.splitdrive(str(ruta or ""))
+    if not unidad:
+        return True
+    return os.path.exists(unidad + os.sep)
+
+
+def _sha256_ruta(ruta: str) -> str:
+    h = hashlib.sha256()
+    with open(_ruta_fs(ruta), "rb") as fh:
+        for bloque in iter(lambda: fh.read(1 << 20), b""):
+            h.update(bloque)
+    return h.hexdigest()
+
+
+def _eliminar_archivo_fisico(ruta: str, st_actual) -> None:
+    """Borra un archivo del disco manejando atributos de solo lectura y bloqueos breves en Windows."""
+    ruta_fs = _ruta_fs(ruta)
+    intentos = (0.0, 0.15, 0.35)
+    ultimo_err: OSError | None = None
+    chmod_intentado = False
+    for pausa in intentos:
+        if pausa > 0:
+            time.sleep(pausa)
+        try:
+            os.remove(ruta_fs)
+            return
+        except FileNotFoundError:
+            return
+        except PermissionError as exc:
+            # En Windows, archivos marcados como «solo lectura» (iCloud/Takeout/SD)
+            # lanzan PermissionError (WinError 5): quitar solo lectura y reintentar.
+            es_solo_lectura = (
+                st_actual is not None
+                and not (int(st_actual.st_mode) & stat.S_IWRITE)
+            )
+            if es_solo_lectura and not chmod_intentado:
+                chmod_intentado = True
+                try:
+                    os.chmod(ruta_fs, stat.S_IWRITE | stat.S_IREAD)
+                    os.remove(ruta_fs)
+                    return
+                except FileNotFoundError:
+                    return
+                except OSError as exc2:
+                    ultimo_err = exc2
+                    break
+            # WinError 32 (sharing violation: vídeo/miniatura recién cerrado): reintentar brevemente
+            if getattr(exc, "winerror", None) == 32:
+                ultimo_err = exc
+                continue
+            raise
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 32:
+                ultimo_err = exc
+                continue
+            raise
+    if ultimo_err is not None:
+        raise ultimo_err
 
 
 class ApiOrganizacionMixin:
     """Favoritos, papelera, deshacer, etiquetas, álbumes y temáticas editables."""
 
     def favorito(self, ids, valor) -> dict:
-        n = 0
+        lista = [int(i) for i in (ids or [])]
         with self._cat() as cat:
-            for fid in ids:
-                cat.set_favorite(int(fid), bool(valor))
-                n += 1
+            n = cat.set_favorites(lista, bool(valor))
         return {"ok": True, "n": n}
 
     def papelera(self, ids) -> dict:
-        n = 0
+        lista = [int(i) for i in (ids or [])]
         with self._cat() as cat:
-            for fid in ids:
-                cat.trash_file(int(fid))
-                n += 1
+            n = cat.trash_files(lista)
+        self._invalidar_caches_catalogo(limpiar_dups=False)
         return {"ok": True, "n": n, "mensaje": f"{n} archivo(s) en la papelera (recuperables 30 días)."}
 
     def restaurar(self, ids) -> dict:
-        n = 0
+        lista = [int(i) for i in (ids or [])]
         with self._cat() as cat:
-            for fid in ids:
-                cat.restore_file(int(fid))
-                n += 1
+            n = cat.restore_files(lista)
+        self._invalidar_caches_catalogo(limpiar_dups=False)
         return {"ok": True, "n": n}
+
+    def papelera_instantanea(self) -> dict:
+        """Devuelve conteo real, ids y firma SHA-256 de la papelera actual (P02)."""
+        with self._cat() as cat:
+            snap = cat.trash_snapshot()
+        return {"ok": True, **snap}
 
     def vaciar_papelera(self) -> dict:
         with self._cat() as cat:
@@ -44,20 +208,59 @@ class ApiOrganizacionMixin:
         self._sim_cache = None
         self._keeps = None
         self._keeps_hashes = None
+        if hasattr(self, "_tematica_orden_cache"):
+            self._tematica_orden_cache = None
+        if hasattr(self, "_dups_filtrado_cache"):
+            self._dups_filtrado_cache = None
         return {"ok": True, "n": len(ids),
                 "mensaje": f"{len(ids)} archivo(s) retirados del catálogo. Los originales en disco no se tocaron."}
 
-    def papelera_borrar(self, ids=None) -> dict:
-        """Borrado PERMANENTE del disco (autorización explícita del usuario)."""
+    def _borrar_lote_papelera(self, ids=None, firma=None, *, reportar=None, cancelar=None) -> dict:
+        """Núcleo del borrado PERMANENTE de la papelera (con verificación P01/P02,
+        soporte de archivos solo lectura / rutas largas y purga en lote SQLite)."""
         ids = None if ids is None else [int(i) for i in ids]
         borrados: list[int] = []
+        bytes_borrados = 0
         fallidos: list[dict] = []
+        cancelado = False
         with self._cat() as cat:
+            if firma is not None:
+                snap = cat.trash_snapshot()
+                if snap["firma"] != str(firma):
+                    return {
+                        "ok": False,
+                        "motivo": "papelera_modificada",
+                        "borrados": [],
+                        "fallidos": [],
+                        "bytes_borrados": 0,
+                        "total_actual": snap["total"],
+                        "mensaje": "La papelera cambió antes de confirmar; revisa la lista e inténtalo de nuevo.",
+                    }
             if ids is None:
-                ids = [r["id"] for r in cat.list_trash()]
-            for fid in ids:
-                fila = cat.con.execute(
-                    "SELECT id, path, in_trash FROM files WHERE id = ?", (fid,)).fetchone()
+                ids = [int(r["id"]) for r in cat.list_trash()]
+            total = len(ids)
+            if reportar:
+                reportar(0, total, f"Verificando y borrando {total} archivo(s) del disco…")
+            # Prefetch de metadatos en lotes (evita N consultas SELECT individuales)
+            filas_map: dict[int, sqlite3.Row] = {}
+            for i0 in range(0, len(ids), 900):
+                trozo = ids[i0:i0 + 900]
+                ph = ",".join("?" * len(trozo))
+                for fila in cat.con.execute(
+                    f"SELECT id, path, in_trash, size, mtime, hash, "
+                    f"trash_size, trash_mtime_ns, trash_hash FROM files WHERE id IN ({ph})",
+                    trozo,
+                ).fetchall():
+                    filas_map[int(fila["id"])] = fila
+
+            pendientes_purga: list[int] = []
+            for idx, fid in enumerate(ids, start=1):
+                if cancelar and cancelar():
+                    cancelado = True
+                    break
+                if reportar and (idx == 1 or idx == total or idx % 10 == 0):
+                    reportar(idx - 1, total, f"Borrando del disco {idx}/{total}…")
+                fila = filas_map.get(fid)
                 if fila is None:
                     fallidos.append({"id": fid, "ruta": "", "motivo": "no_existe"})
                     continue
@@ -65,28 +268,186 @@ class ApiOrganizacionMixin:
                     fallidos.append({"id": fid, "ruta": fila["path"],
                                      "motivo": "no_en_papelera"})
                     continue
+                ruta = fila["path"]
+                ruta_fs = _ruta_fs(ruta)
+                ya_no_esta = False
                 try:
-                    os.remove(fila["path"])
+                    st = os.stat(ruta_fs)
                 except FileNotFoundError:
-                    pass
+                    if not _unidad_montada(ruta):
+                        fallidos.append({"id": fid, "ruta": ruta, "motivo": "unidad_no_disponible"})
+                        continue
+                    st = None
+                    ya_no_esta = True
                 except OSError as e:
-                    fallidos.append({"id": fid, "ruta": fila["path"], "motivo": str(e)})
+                    fallidos.append({"id": fid, "ruta": ruta, "motivo": str(e)})
                     continue
-                cat.purge_file(fid)
-                borrados.append(fid)
+
+                if not ya_no_esta and st is not None:
+                    exp_size = fila["trash_size"] if fila["trash_size"] is not None else fila["size"]
+                    exp_mtime_ns = fila["trash_mtime_ns"]
+                    exp_mtime = fila["mtime"]
+                    exp_hash = (fila["trash_hash"] or fila["hash"] or "").strip() or None
+
+                    if exp_size is None and exp_mtime_ns is None and exp_mtime is None and exp_hash is None:
+                        fallidos.append({"id": fid, "ruta": ruta, "motivo": "identidad_desconocida"})
+                        continue
+                    if exp_size is not None and int(st.st_size) != int(exp_size):
+                        fallidos.append({"id": fid, "ruta": ruta, "motivo": "archivo_modificado"})
+                        continue
+                    if exp_mtime_ns is not None:
+                        if int(st.st_mtime_ns) != int(exp_mtime_ns):
+                            fallidos.append({"id": fid, "ruta": ruta, "motivo": "archivo_modificado"})
+                            continue
+                    elif exp_mtime is not None and abs(float(st.st_mtime) - float(exp_mtime)) > 1.0:
+                        fallidos.append({"id": fid, "ruta": ruta, "motivo": "archivo_modificado"})
+                        continue
+                    if exp_hash is not None:
+                        try:
+                            actual_hash = _sha256_ruta(ruta)
+                        except FileNotFoundError:
+                            ya_no_esta = True
+                            actual_hash = exp_hash
+                        except OSError as e:
+                            fallidos.append({"id": fid, "ruta": ruta, "motivo": str(e)})
+                            continue
+                        if actual_hash != exp_hash:
+                            fallidos.append({"id": fid, "ruta": ruta, "motivo": "archivo_reemplazado"})
+                            continue
+
+                tam_item = int(st.st_size) if st is not None else int(fila["trash_size"] or fila["size"] or 0)
+                if not ya_no_esta:
+                    # Comprobación final justo antes de tocar el disco (evita
+                    # borrar un archivo que acaba de restaurarse concurrentemente).
+                    viva = cat.con.execute("SELECT in_trash FROM files WHERE id = ?", (fid,)).fetchone()
+                    if not viva or not viva["in_trash"]:
+                        fallidos.append({"id": fid, "ruta": ruta, "motivo": "no_en_papelera"})
+                        continue
+                    try:
+                        _eliminar_archivo_fisico(ruta, st)
+                    except OSError as e:
+                        fallidos.append({"id": fid, "ruta": ruta, "motivo": str(e)})
+                        continue
+                pendientes_purga.append(fid)
+                bytes_borrados += tam_item
+                # Purgar en bloques de 200 para que el catálogo refleje el avance
+                # incluso si el usuario cancela a mitad de un vaciado grande.
+                if len(pendientes_purga) >= 200:
+                    try:
+                        cat.purge_files_lote(pendientes_purga)
+                        borrados.extend(pendientes_purga)
+                    except sqlite3.Error as e:
+                        for pfid in pendientes_purga:
+                            fallidos.append({"id": pfid, "ruta": "", "motivo": f"error_catalogo: {e}"})
+                    pendientes_purga.clear()
+
+            if pendientes_purga:
+                try:
+                    cat.purge_files_lote(pendientes_purga)
+                    borrados.extend(pendientes_purga)
+                except sqlite3.Error as e:
+                    for pfid in pendientes_purga:
+                        fallidos.append({"id": pfid, "ruta": "", "motivo": f"error_catalogo: {e}"})
+                pendientes_purga.clear()
+
         if borrados:
-            self._bytes_cache = None
-            self._bytes_extra = {}
-            self._dups = None
-            self._sim_cache = None
-            self._keeps = None
-            self._keeps_hashes = None
+            self._invalidar_caches_catalogo()
+        if reportar:
+            reportar(len(borrados), len(ids), "Vaciado finalizado")
         if fallidos:
+            n_mod = sum(1 for x in fallidos if x["motivo"] in ("archivo_modificado", "archivo_reemplazado", "identidad_desconocida"))
+            n_unid = sum(1 for x in fallidos if x["motivo"] == "unidad_no_disponible")
+            partes_extra = []
+            if n_mod:
+                partes_extra.append(f"{n_mod} omitido(s) porque el archivo en disco cambió o no pudo verificarse")
+            if n_unid:
+                partes_extra.append(f"{n_unid} en unidad desconectada")
+            extra = f" ({'; '.join(partes_extra)})" if partes_extra else ""
             msg = (f"{len(borrados)} archivo(s) borrado(s) permanentemente del disco; "
-                   f"{len(fallidos)} con fallo (se conservan en la papelera).")
+                   f"{len(fallidos)} con fallo{extra} (se conservan en la papelera).")
+        elif cancelado:
+            msg = f"Vaciado cancelado: se borraron {len(borrados)} archivo(s) antes de detenerse."
         else:
             msg = f"{len(borrados)} archivo(s) borrado(s) permanentemente del disco."
-        return {"ok": True, "borrados": borrados, "fallidos": fallidos, "mensaje": msg}
+        return {
+            "ok": True,
+            "borrados": borrados,
+            "fallidos": fallidos,
+            "bytes_borrados": bytes_borrados,
+            "cancelado": cancelado,
+            "mensaje": msg,
+        }
+
+    def papelera_borrar(self, ids=None, firma=None) -> dict:
+        """Borrado PERMANENTE del disco (autorización explícita del usuario).
+
+        Blindaje P01/P02:
+        - Si se pasa `firma`, verifica que la papelera no haya cambiado desde
+          la instantánea que confirmó el usuario.
+        - Antes de `os.remove()`, comprueba la identidad del archivo en disco
+          contra la huella guardada al enviarlo a la papelera (`trash_size`,
+          `trash_mtime_ns`, `trash_hash` o metadatos del catálogo). Si el
+          archivo fue reemplazado o modificado en disco, NO lo borra.
+        """
+        return self._borrar_lote_papelera(ids=ids, firma=firma)
+
+    def papelera_vaciar_tarea(self, ids=None, firma=None) -> dict:
+        """Vacía la papelera sin bloquearse por tareas pesadas de IA (p. ej. detección de rostros).
+
+        - Lotes pequeños (<= 25 archivos): borrado inmediato síncrono (`directo=True`).
+        - Vaciados masivos: usa el slot de progreso si está libre, o corre en un hilo
+          dedicado de papelera si hay otra tarea de IA (rostros/duplicados) en curso.
+        """
+        ids_norm = None if ids is None else [int(i) for i in ids]
+        if firma is not None:
+            with self._cat() as cat:
+                snap = cat.trash_snapshot()
+                if snap["firma"] != str(firma):
+                    return {
+                        "ok": False,
+                        "motivo": "papelera_modificada",
+                        "borrados": [],
+                        "fallidos": [],
+                        "total_actual": snap["total"],
+                        "mensaje": "La papelera cambió antes de confirmar; revisa la lista e inténtalo de nuevo.",
+                    }
+
+        def fn(reportar, cancelar):
+            return self._borrar_lote_papelera(
+                ids=ids_norm, firma=firma, reportar=reportar, cancelar=cancelar,
+            )
+
+        with self._lock:
+            tarea_ocupada = bool(self._tarea["activa"])
+        if not tarea_ocupada:
+            return self._lanzar("papelera_vaciar", fn, "Vaciando papelera…")
+
+        # Si hay una tarea de IA corriendo (detección de rostros, duplicados…),
+        # vaciar sin bloquear al usuario: inmediato en lotes pequeños (<= 25) o en
+        # hilo dedicado paralelo para lotes grandes.
+        if ids_norm is not None and len(ids_norm) <= 25:
+            out = self._borrar_lote_papelera(ids=ids_norm, firma=firma)
+            out["directo"] = True
+            return out
+
+        if getattr(self, "_papelera_bg_activa", False):
+            return {"ok": False, "mensaje": "Ya se está vaciando la papelera."}
+        self._papelera_bg_activa = True
+        import threading
+
+        def _bg():
+            try:
+                self._borrar_lote_papelera(ids=ids_norm, firma=firma)
+            finally:
+                self._papelera_bg_activa = False
+
+        threading.Thread(target=_bg, daemon=True, name="papelera-bg").start()
+        return {
+            "ok": True,
+            "directo": True,
+            "en_segundo_plano": True,
+            "mensaje": "Vaciando papelera en segundo plano sin interrumpir el proceso en curso…",
+        }
 
     def deshacer(self) -> dict:
         with self._cat() as cat:
@@ -217,13 +578,34 @@ class ApiOrganizacionMixin:
             cat.delete_album(int(album_id))
         return {"ok": True, "mensaje": "Álbum disuelto; las fotos no se tocaron."}
 
-    def album_anadir(self, ids, album_id) -> dict:
-        n = 0
+    def albums_borrar_lote(self, ids) -> dict:
+        """Disuelve varios álbumes seleccionados en una sola operación (no toca las fotos)."""
+        lista = list(dict.fromkeys(int(i) for i in (ids or [])))
+        if not lista:
+            return {"ok": False, "mensaje": "No hay álbumes seleccionados."}
         with self._cat() as cat:
-            for fid in ids:
-                cat.add_to_album(int(album_id), int(fid))
-                n += 1
-        return {"ok": True, "n": n}
+            for aid in lista:
+                cat.delete_album(aid)
+        return {
+            "ok": True,
+            "n": len(lista),
+            "mensaje": (f"{len(lista)} álbum disuelto; las fotos no se tocaron."
+                        if len(lista) == 1
+                        else f"{len(lista)} álbumes disueltos; las fotos no se tocaron."),
+        }
+
+    def album_anadir(self, ids, album_id) -> dict:
+        ids_unicos = list(dict.fromkeys(int(fid) for fid in (ids or [])))
+        aid = int(album_id)
+        anadidos = 0
+        ya_estaban = 0
+        with self._cat() as cat:
+            for fid in ids_unicos:
+                if cat.add_to_album(aid, fid):
+                    anadidos += 1
+                else:
+                    ya_estaban += 1
+        return {"ok": True, "n": anadidos, "ya_estaban": ya_estaban}
 
     def album_quitar(self, ids, album_id) -> dict:
         with self._cat() as cat:
@@ -235,6 +617,38 @@ class ApiOrganizacionMixin:
         with self._cat() as cat:
             cat.set_album_cover(int(album_id), int(file_id))
         return {"ok": True}
+
+    def album_ids(self, album_id) -> dict:
+        """Devuelve todos los file_id activos de un álbum (para Mejorar IA por álbum)."""
+        aid = int(album_id)
+        with self._cat() as cat:
+            alb = cat.con.execute("SELECT id, name FROM albums WHERE id=?", (aid,)).fetchone()
+            if alb is None:
+                return {"ok": False, "mensaje": "Ese álbum ya no existe."}
+            filas = cat.con.execute(
+                "SELECT f.id, f.path, f.is_video, f.width, f.height, f.duration, f.size "
+                "FROM album_files af JOIN files f ON f.id=af.file_id "
+                "WHERE af.album_id=? AND f.in_trash=0 ORDER BY f.mtime DESC, f.id DESC",
+                (aid,),
+            ).fetchall()
+        archivos = [{
+            "id": int(r["id"]),
+            "nombre": os.path.basename(r["path"] or ""),
+            "ruta": r["path"],
+            "video": bool(r["is_video"]),
+            "ancho": r["width"],
+            "alto": r["height"],
+            "duracion": float(r["duration"] or 0.0),
+            "tamano": r["size"],
+        } for r in filas]
+        return {
+            "ok": True,
+            "album_id": aid,
+            "nombre": alb["name"],
+            "ids": [a["id"] for a in archivos],
+            "archivos": archivos,
+            "total": len(archivos),
+        }
 
     # --- temáticas editables (Fase 5.3) -----------------------------------------------------
     def galeria_indice_tematicas(self, filtros=None) -> dict:
@@ -297,7 +711,7 @@ class ApiOrganizacionMixin:
         return {"ok": True, "n": n, "mensaje": f"Temática «{nombre}» eliminada; los archivos pasaron a Sin clasificar."}
 
     def tematica_asignar(self, ids, nombre) -> dict:
-        ids = [int(i) for i in (ids or [])]
+        ids = list(dict.fromkeys(int(i) for i in (ids or [])))
         nombre = str(nombre or "").strip()
         if not ids:
             return {"ok": False, "mensaje": "No hay archivos seleccionados."}
@@ -305,22 +719,216 @@ class ApiOrganizacionMixin:
             return {"ok": False, "mensaje": "El nombre de la temática está vacío."}
         with self._cat() as cat:
             cambios = cat.set_files_tematica(ids, nombre)
+            cat.mark_files_reviewed(ids, True)
         return {"ok": True, "n": len(cambios), "nombre": nombre}
 
     def tematica_quitar(self, ids) -> dict:
-        ids = [int(i) for i in (ids or [])]
+        ids = list(dict.fromkeys(int(i) for i in (ids or [])))
         if not ids:
             return {"ok": False, "mensaje": "No hay archivos seleccionados."}
         with self._cat() as cat:
             cambios = cat.set_files_tematica(ids, None)
         return {"ok": True, "n": len(cambios)}
 
+    def archivo_confirmar_etiquetado(self, ids, revisado=True) -> dict:
+        """Da el visto bueno al etiquetado automático de la IA (o quita la marca)
+        para el Modo Etiquetar de la galería."""
+        ids_u = list(dict.fromkeys(int(i) for i in (ids or [])))
+        if not ids_u:
+            return {"ok": False, "mensaje": "No hay archivos seleccionados."}
+        with self._cat() as cat:
+            n = cat.mark_files_reviewed(ids_u, bool(revisado))
+        return {
+            "ok": True,
+            "n": n,
+            "revisado": bool(revisado),
+            "mensaje": (f"{n} archivo(s) confirmados como revisados."
+                        if revisado else f"{n} archivo(s) devueltos a pendientes de revisión."),
+        }
+
+    # --- vista Carpetas (exploración por carpetas separada de la galería) ----
+    def carpetas_contenido(self) -> dict:
+        """Agrupa los archivos activos por su carpeta real en disco usando el
+        índice `dir_path` en SQLite + caché RAM (instantáneo incluso con 120k+ archivos)."""
+        with self._cat() as cat:
+            cat.ensure_dir_paths()
+            rf = cat.con.execute(
+                "SELECT COUNT(*) n, COALESCE(SUM(in_trash), 0) tr, COALESCE(MAX(id), 0) mx FROM files"
+            ).fetchone()
+            clave = (int(rf["n"]), int(rf["tr"]), int(rf["mx"]))
+            cache = getattr(self, "_carpetas_cache", None)
+            if cache is not None and cache[0] == clave:
+                return cache[1]
+
+            filas = cat.con.execute(
+                "SELECT dir_path, MIN(path) AS muestra, "
+                "COALESCE(SUM(CASE WHEN is_video=0 THEN 1 ELSE 0 END), 0) AS fotos, "
+                "COALESCE(SUM(CASE WHEN is_video=1 THEN 1 ELSE 0 END), 0) AS videos, "
+                "COUNT(*) AS total, "
+                "COALESCE(SUM(size), 0) AS bytes, "
+                "COALESCE(MAX(mtime), 0) AS ultima_mtime "
+                "FROM files WHERE in_trash=0 AND dir_path IS NOT NULL AND dir_path != '' "
+                "GROUP BY dir_path ORDER BY total DESC"
+            ).fetchall()
+
+            portadas: dict[str, list[int]] = {}
+            for pr in cat.con.execute(
+                "SELECT dir_path, id FROM ("
+                "  SELECT dir_path, id, ROW_NUMBER() OVER (PARTITION BY dir_path ORDER BY mtime DESC, id DESC) AS rn "
+                "  FROM files WHERE in_trash=0 AND dir_path IS NOT NULL AND dir_path != ''"
+                ") WHERE rn <= 4"
+            ):
+                portadas.setdefault(pr["dir_path"], []).append(int(pr["id"]))
+
+        lista = []
+        for r in filas:
+            dp = r["dir_path"]
+            carp_real = os.path.dirname(r["muestra"] or "") or dp
+            limpia = carp_real.rstrip("\\/") or carp_real
+            nombre = os.path.basename(limpia) or limpia
+            padre = os.path.dirname(limpia) if os.path.basename(limpia) else ""
+            lista.append({
+                "ruta": limpia,
+                "nombre": nombre,
+                "padre": padre,
+                "fotos": int(r["fotos"]),
+                "videos": int(r["videos"]),
+                "total": int(r["total"]),
+                "bytes": int(r["bytes"]),
+                "portadas": portadas.get(dp, []),
+                "ultima_mtime": float(r["ultima_mtime"] or 0.0),
+            })
+        lista = _agrupar_fotos_videos(lista)
+        lista.sort(key=lambda x: (-x["total"], x["nombre"].casefold()))
+        res = {"ok": True, "carpetas": lista, "total": len(lista)}
+        self._carpetas_cache = (clave, res)
+        return res
+
+    def carpeta_ids(self, carpeta, recursiva=False, filtros=None) -> dict:
+        """Devuelve todos los file_id activos de una carpeta (para «Conservar elegidos»)."""
+        f = dict(filtros or {})
+        f.pop("papelera", None)
+        f["carpeta"] = str(carpeta or "")
+        f["carpeta_recursiva"] = bool(recursiva)
+        where, args = self._construir_filtros_listar(f)
+        with self._cat() as cat:
+            cat.ensure_dir_paths()
+            ids = [
+                int(r["id"])
+                for r in cat.con.execute(
+                    f"SELECT f.id FROM files f WHERE {' AND '.join(where)} ORDER BY f.id",
+                    args,
+                )
+            ]
+        return {"ok": True, "ids": ids, "total": len(ids)}
+
     # --- carpetas vinculadas / desvincular (sin tocar disco) -----------------
     def carpetas_vinculadas(self) -> dict:
-        """Lista las carpetas vinculadas al catálogo con conteo de archivos."""
+        """Lista las carpetas vinculadas al catálogo y las subcarpetas excluidas."""
         with self._cat() as cat:
             carpetas = cat.list_linked_folders()
-        return {"ok": True, "carpetas": carpetas}
+            excluidas = cat.list_excluded_folders()
+        return {"ok": True, "carpetas": carpetas, "excluidas": excluidas}
+
+    def carpetas_subcarpetas(self, raiz=None, padre=None, filtro="", limite=200) -> dict:
+        """Lista subcarpetas con conteos recursivos para desvincular desde Ajustes."""
+        r = str(raiz or "").strip().strip('"').strip() or None
+        p = str(padre or "").strip().strip('"').strip() or None
+        f = str(filtro or "").strip()
+        with self._cat() as cat:
+            res = cat.list_subfolders_tree(raiz=r, padre=p, filtro=f, limite=int(limite or 200))
+        return {"ok": True, **res}
+
+    def carpeta_excluida_quitar(self, ruta) -> dict:
+        """Quita una subcarpeta de la lista de exclusiones para volver a sincronizarla."""
+        r = str(ruta or "").strip().strip('"').strip()
+        if not r:
+            return {"ok": False, "mensaje": "Indica la subcarpeta a volver a incluir."}
+        with self._cat() as cat:
+            quitada = cat.remove_excluded_folder(r)
+        self._invalidar_caches_catalogo()
+        return {
+            "ok": True,
+            "quitada": quitada,
+            "mensaje": (
+                "Subcarpeta reactivada. Pulsa «Sincronizar con disco» para volver a leer sus archivos."
+                if quitada else "Esa subcarpeta no estaba excluida."
+            ),
+        }
+
+    def _invalidar_caches_catalogo(self, *, limpiar_dups: bool = True) -> None:
+        """Invalida todas las cachés derivadas del catálogo tras cambios en archivos/carpetas."""
+        self._bytes_cache = None
+        self._bytes_extra = {}
+        self._sim_cache = None
+        self._keeps = None
+        self._keeps_hashes = None
+        self._carpetas_cache = None
+        self._facetas_cache = None
+        self._tematica_orden_cache = None
+        if limpiar_dups:
+            self._dups = None
+            self._dups_global_backup = None
+        self._dups_filtrado_cache = None
+        self._manifest_cache = None
+        with self._lock:
+            self._gen_emb = getattr(self, "_gen_emb", 0) + 1
+        srv = getattr(getattr(self, "_media", None), "_srv", None)
+        if srv is not None:
+            cache_filas = getattr(srv, "cache_filas", None)
+            if cache_filas is not None:
+                cache_filas.limpiar()
+
+    def sincronizar_disco(self, carpeta=None) -> dict:
+        """Sincroniza manualmente las carpetas vinculadas (o una carpeta concreta) con el disco."""
+        carp = str(carpeta or "").strip().strip('"').strip()
+        carpetas = [carp] if carp else None
+
+        def fn(reportar, cancelar):
+            from ..core.sync_disco import sincronizar_disco as _sync
+            with self._cat() as cat:
+                res = _sync(cat, carpetas=carpetas, reportar=reportar, cancelar=cancelar)
+            if res["agregados"] or res["eliminados"] or res["actualizados"]:
+                self._invalidar_caches_catalogo()
+            return res
+
+        return self._lanzar("sincronizar", fn, "Sincronizando carpetas con el disco…")
+
+    def sincronizar_disco_auto(self) -> dict:
+        """Sincronización silenciosa en segundo plano (nunca interrumpe otras tareas)."""
+        with self._lock:
+            if self._tarea["activa"] or getattr(self, "_sync_auto_activa", False):
+                return {"ok": True, "omitida": True}
+            self._sync_auto_activa = True
+            self._sync_auto_res = None
+
+        def _correr():
+            try:
+                from ..core.sync_disco import sincronizar_disco as _sync
+                with self._cat() as cat:
+                    res = _sync(cat)
+                if res["agregados"] or res["eliminados"] or res["actualizados"]:
+                    self._invalidar_caches_catalogo()
+                with self._lock:
+                    self._sync_auto_res = res
+            except Exception:
+                with self._lock:
+                    self._sync_auto_res = None
+            finally:
+                with self._lock:
+                    self._sync_auto_activa = False
+
+        threading.Thread(target=_correr, daemon=True, name="sync-disco-auto").start()
+        return {"ok": True, "iniciada": True}
+
+    def sincronizar_estado(self) -> dict:
+        """Consulta el resultado de la sincronización automática (consume el último evento)."""
+        with self._lock:
+            activa = bool(getattr(self, "_sync_auto_activa", False))
+            res = getattr(self, "_sync_auto_res", None)
+            if not activa and res is not None:
+                self._sync_auto_res = None
+        return {"ok": True, "activa": activa, "resultado": res}
 
     def carpeta_desvincular(self, ruta) -> dict:
         """Desvincula una carpeta del catálogo SQLite sin tocar ningún archivo
@@ -333,11 +941,7 @@ class ApiOrganizacionMixin:
                 return {"ok": False, "mensaje": "Espera a que termine la tarea en curso."}
         with self._cat() as cat:
             res = cat.unlink_folder(r)
-        self._bytes_cache = None
-        self._bytes_extra = {}
-        self._sim_cache = None
-        self._keeps = None
-        self._keeps_hashes = None
+        self._invalidar_caches_catalogo()
         n = int(res["eliminados"])
         msg = (
             f"Carpeta desvinculada: {n} archivo(s) retirados del catálogo. "
@@ -346,3 +950,64 @@ class ApiOrganizacionMixin:
             "Carpeta desvinculada del catálogo. Ningún archivo del disco fue modificado."
         )
         return {"ok": True, "eliminados": n, "carpeta": res["carpeta"], "mensaje": msg}
+
+    def carpetas_desvincular_lote(self, rutas) -> dict:
+        """Desvincula varias carpetas del catálogo SQLite en un lote (sin tocar disco)."""
+        limpias = [str(x or "").strip().strip('"').strip() for x in (rutas or [])]
+        limpias = [x for x in dict.fromkeys(limpias) if x]
+        if not limpias:
+            return {"ok": False, "mensaje": "Selecciona primero una o más carpetas."}
+        with self._lock:
+            if self._tarea["activa"]:
+                return {"ok": False, "mensaje": "Espera a que termine la tarea en curso."}
+        total_elim = 0
+        with self._cat() as cat:
+            for r in limpias:
+                res = cat.unlink_folder(r)
+                total_elim += int(res["eliminados"])
+        self._invalidar_caches_catalogo()
+        return {
+            "ok": True,
+            "carpetas": len(limpias),
+            "eliminados": total_elim,
+            "mensaje": (
+                f"{len(limpias)} carpeta(s) desvinculadas ({total_elim} archivo(s) retirados del catálogo). "
+                "Tus originales en el disco no se tocaron."
+            ),
+        }
+
+    def carpetas_papelera_lote(self, rutas) -> dict:
+        """Envía a la papelera reversible (30 días) todos los archivos activos de las carpetas elegidas."""
+        limpias = [str(x or "").strip().strip('"').strip() for x in (rutas or [])]
+        limpias = [x for x in dict.fromkeys(limpias) if x]
+        if not limpias:
+            return {"ok": False, "mensaje": "Selecciona primero una o más carpetas."}
+        ids_set: set[int] = set()
+        with self._cat() as cat:
+            cat.ensure_dir_paths()
+            for r in limpias:
+                where, args = self._construir_filtros_listar({
+                    "carpeta": r,
+                    "carpeta_recursiva": True,
+                })
+                for row in cat.con.execute(
+                    f"SELECT f.id FROM files f WHERE {' AND '.join(where)}", args
+                ):
+                    ids_set.add(int(row["id"]))
+            ids = sorted(ids_set)
+        if not ids:
+            return {"ok": False, "mensaje": "Esas carpetas no tienen archivos activos para mover a la papelera."}
+        res = self.papelera(ids)
+        if not res.get("ok", True):
+            return res
+        self._invalidar_caches_catalogo()
+        n = int(res.get("n") or len(ids))
+        return {
+            "ok": True,
+            "carpetas": len(limpias),
+            "n": n,
+            "mensaje": (
+                f"{n} archivo(s) de {len(limpias)} carpeta(s) enviados a la papelera "
+                "(recuperables 30 días; desde Papelera puedes borrarlos del disco)."
+            ),
+        }

@@ -284,7 +284,7 @@ class CacheVideos:
         try:
             p = subprocess.run(
                 [self.ffprobe, "-v", "error",
-                 "-probesize", "1M", "-analyzeduration", "1000000",
+                 "-probesize", "500000", "-analyzeduration", "1000000",
                  "-show_streams", "-show_format",
                  "-of", "json", str(ruta)],
                 capture_output=True, text=True, timeout=30,
@@ -1121,36 +1121,36 @@ class CacheVideos:
 
             def _cmd_hls_remux():
                 return [self.ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error",
-                        "-probesize", "2M", "-analyzeduration", "2000000",
+                        "-probesize", "500000", "-analyzeduration", "1000000",
                         *ss_args, "-progress", "pipe:1", "-y", "-i", ruta,
                         "-map", "0:v:0", "-map", "0:a:0?",
                         "-c:v", "copy",
                         "-c:a", "aac", "-b:a", "192k",
                         "-f", "hls", "-hls_playlist_type", "event",
-                        "-hls_time", "2", "-hls_list_size", "0",
+                        "-hls_time", "1", "-hls_list_size", "0",
                         "-hls_flags", "append_list+temp_file",
                         "-hls_segment_filename", str(directorio / "seg_%04d.ts"),
                         str(directorio / "index.m3u8")]
 
             def _hls_enc_args(enc, base_args):
-                # Arranque ultrarrápido para HLS: sin B-frames (-bf 0), GOP corto (~2 s)
-                # y preset de baja latencia para publicar el primer segmento en ~1 s.
+                # Arranque ultrarrápido para HLS: sin B-frames (-bf 0), GOP corto (~1 s)
+                # y preset de baja latencia para publicar el primer segmento en <1 s.
                 if enc == "h264_nvenc":
-                    return ["-preset", "p1", "-tune", "ll", "-rc", "vbr", "-cq", "23", "-bf", "0", "-g", "48"]
+                    return ["-preset", "p1", "-tune", "ll", "-rc", "vbr", "-cq", "23", "-bf", "0", "-g", "30"]
                 if enc == "libx264":
-                    return ["-preset", "ultrafast", "-tune", "zerolatency", "-crf", "22", "-bf", "0", "-g", "48"]
-                return [*base_args, "-g", "48"]
+                    return ["-preset", "ultrafast", "-tune", "zerolatency", "-crf", "22", "-bf", "0", "-g", "30"]
+                return [*base_args, "-g", "30"]
 
             def _cmd_hls(enc, enc_args, hwdec=False):
                 pre = ["-hwaccel", "cuda"] if (hwdec and enc == "h264_nvenc") else []
                 return [self.ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error",
-                        "-probesize", "2M", "-analyzeduration", "2000000",
+                        "-probesize", "500000", "-analyzeduration", "1000000",
                         *ss_args, *pre, "-progress", "pipe:1", "-y", "-i", ruta,
                         "-map", "0:v:0", "-map", "0:a:0?",
                         "-c:v", enc, *_hls_enc_args(enc, enc_args), "-pix_fmt", "yuv420p", *vf,
                         "-c:a", "aac", "-b:a", "192k",
                         "-f", "hls", "-hls_playlist_type", "event",
-                        "-hls_time", "2", "-hls_list_size", "0",
+                        "-hls_time", "1", "-hls_list_size", "0",
                         "-hls_flags", "append_list+temp_file",
                         "-hls_segment_filename", str(directorio / "seg_%04d.ts"),
                         str(directorio / "index.m3u8")]

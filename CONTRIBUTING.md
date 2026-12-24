@@ -1,17 +1,18 @@
 # Contribuir a VisionAI Studio 3
 
-Crea una rama desde `main` y limita cada solicitud de cambios a un objetivo. La [rama de revisión](https://github.com/AngelAcosta09/visionai-studio-3/tree/revision/visionai-3) es una instantánea de trabajo, no una base estable. Si corriges un hallazgo de la [auditoría](docs/auditoria.md), indica su identificador y la revisión donde falla.
+Crea una rama desde `main` y limita cada solicitud de cambios a un objetivo claro. Consulta la [auditoría técnica](docs/auditoria.md) para el histórico de hallazgos resueltos y criterios de calidad.
 
 ## Estructura
 
 | Directorio | Responsabilidad |
-| --- | --- |
-| `src/visionai/engines/` | Decodificación e inferencia. No importa el catálogo ni la interfaz. |
-| `src/visionai/core/` | Catálogo SQLite, registro, análisis, duplicados e informes. No importa la GUI. |
-| `src/visionai/gui_web/` | Ventana, puente Python, servicio multimedia local y aplicación web. |
+| :--- | :--- |
+| `src/visionai/engines/` | Decodificación, inferencia GPU y puente Rust. Nunca importa `core/` ni la GUI. |
+| `src/visionai/core/` | Catálogo SQLite WAL, registro, sincronización de disco, duplicados, análisis facial e informes. Nunca importa la GUI. |
+| `src/visionai/gui_web/` | Ventana pywebview, API modular, servidor multimedia loopback, registro de temas y frontend (`web/js/`, `web/themes/`). |
+| `rust/visionai_rust/` | Extensión nativa PyO3/Rayon (escaneo, EXIF/dimensiones, SHA-256, miniaturas SIMD y pHash). |
 | `src/visionai/gui/` | Interfaz alternativa de escritorio. |
 | `src/visionai/cli.py` | Comandos de consola y salida JSON. |
-| `tests/` | Pruebas de Python y contratos del frontend con Node. |
+| `tests/` | Pruebas de Python, paridad Rust y contratos del frontend. |
 
 ## Verificación local
 

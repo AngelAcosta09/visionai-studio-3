@@ -8,6 +8,7 @@ de core duplica estas rutas; todo pasa por aquí (constitución #2).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import os
 from pathlib import Path
 
 # --- Rutas del proyecto ------------------------------------------------------
@@ -17,9 +18,9 @@ MODELS_DIR = PROJECT_ROOT / "models"
 SALIDA_DIR = PROJECT_ROOT / "salida"
 GALLERY_DIR = PROJECT_ROOT / "gallery"
 
-# v2 archivado (DD-2/DD-7). Ruta verificada 2026-12-13: ojo con el DOBLE
-# `models` en la ruta de los pesos buffalo_l (models\models\buffalo_l).
-V2_ARCHIVE_ROOT = Path(r"C:\Users\aenri\vision_ai_v2_archived")
+# v2 archivado (DD-2/DD-7): ruta portable vía env VISIONAI_V2_ARCHIVE o home del usuario
+# (sin nombre de usuario fijo). Ojo con el DOBLE `models` en buffalo_l.
+V2_ARCHIVE_ROOT = Path(os.getenv("VISIONAI_V2_ARCHIVE", str(Path.home() / "vision_ai_v2_archived")))
 V2_BUFFALO_L = V2_ARCHIVE_ROOT / "models" / "models" / "buffalo_l"
 V2_GALLERY = V2_ARCHIVE_ROOT / "gallery"
 

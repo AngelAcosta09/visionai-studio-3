@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "temas": [
+    {
+      "id": "aurora",
+      "nombre": "Aurora",
+      "descripcion": "Cristal suave y lavanda",
+      "muestra": "linear-gradient(135deg,#8F86B8,#B4A6D6)",
+      "fondos": {
+        "oscuro": "#1A1626",
+        "claro": "#F4F0E7"
+      }
+    },
+    {
+      "id": "vaporwave",
+      "nombre": "Vaporwave",
+      "descripcion": "Neón rosa y cian retro 80s",
+      "muestra": "linear-gradient(135deg,#FF00FF,#00F3FF)",
+      "fondos": {
+        "oscuro": "#0d0221",
+        "claro": "#F7F2FB"
+      }
+    },
+    {
+      "id": "neu",
+      "nombre": "Neumorphism",
+      "descripcion": "Relieve táctil minimalista",
+      "muestra": "linear-gradient(135deg,#cfd8e6,#e6ecf5)",
+      "fondos": {
+        "oscuro": "#26292F",
+        "claro": "#e0e5ec"
+      }
+    },
+    {
+      "id": "hneu",
+      "nombre": "Horror Neo",
+      "descripcion": "Obsidiana y carmesí visceral",
+      "muestra": "linear-gradient(135deg,#2a0505,#DC143C)",
+      "fondos": {
+        "oscuro": "#1A0000",
+        "claro": "#E4DCD2"
+      }
+    },
+    {
+      "id": "glass",
+      "nombre": "Liquid Glass",
+      "descripcion": "Cristal líquido translúcido",
+      "muestra": "linear-gradient(135deg,#7CC6FF,#E2F1FF)",
+      "fondos": {
+        "oscuro": "#080B12",
+        "claro": "#EEF2F7"
+      }
+    }
+  ]
+}

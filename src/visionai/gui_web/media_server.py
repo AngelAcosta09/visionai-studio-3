@@ -77,10 +77,55 @@ _BUSY_TIMEOUT_MS = 15000
 #: consecutivas del mismo archivo (seek de vídeo, miniaturas) no re-abren
 #: SQLite. La caché vive en la instancia del servidor, así que se invalida
 #: sola al parar o recrear el servidor (cambio de catálogo).
-_TTL_FILAS = 15.0
+_TTL_FILAS = 180.0
 #: Umbral de filas vivas en la caché: al superarlo, guardar() poda las
 #: caducadas (cota de RAM para catálogos grandes).
 _CACHE_FILAS_MAX = 4096
+#: Límite de generaciones simultáneas de miniaturas no cacheadas (evita saturar
+#: discos mecánicos/CPU durante scroll rápido sin frenar nunca los aciertos en caché).
+_MAX_GEN_THUMBS = 6
+#: Caché negativa en memoria para archivos dañados/ilegibles (p. ej. MP4 sin moov):
+#: evita reintentar FFmpeg/PIL una y otra vez al bajar por la galería.
+_TTL_FALLO_THUMB = 300.0
+_MAX_FALLO_THUMB = 2048
+
+
+class _CacheFallos:
+    """Recuerda temporalmente `(fid, mtime, tam)` ilegibles para responder 404 al instante."""
+
+    def __init__(self, ttl: float = _TTL_FALLO_THUMB):
+        self._ttl = ttl
+        self._lock = threading.Lock()
+        self._datos: dict = {}
+
+    def es_fallo(self, clave) -> bool:
+        ahora = time.monotonic()
+        with self._lock:
+            ts = self._datos.get(clave)
+            if ts is None:
+                return False
+            if ahora - ts < self._ttl:
+                return True
+            self._datos.pop(clave, None)
+            return False
+
+    def marcar(self, clave) -> None:
+        ahora = time.monotonic()
+        with self._lock:
+            self._datos[clave] = ahora
+            if len(self._datos) > _MAX_FALLO_THUMB:
+                self._datos = {k: t for k, t in self._datos.items() if ahora - t < self._ttl}
+
+    def limpiar(self) -> None:
+        with self._lock:
+            self._datos.clear()
+
+
+class _MediaHTTPServer(ThreadingHTTPServer):
+    """ThreadingHTTPServer con cola TCP amplia para ráfagas de miniaturas al bajar rápido."""
+
+    request_queue_size = 128
+    allow_reuse_address = True
 
 
 class _CacheFilas:
@@ -113,19 +158,75 @@ class _CacheFilas:
                 self._datos = {k: v for k, v in self._datos.items()
                                if ahora - v[0] < self._ttl}
 
+    def guardar_lote(self, filas) -> None:
+        """Inserta varias filas ya leídas (p. ej. tras Api.listar) en un solo lock."""
+        ahora = time.monotonic()
+        with self._lock:
+            for fid, fila in filas:
+                self._datos[int(fid)] = (ahora, fila)
+            if len(self._datos) > _CACHE_FILAS_MAX:
+                self._datos = {k: v for k, v in self._datos.items()
+                               if ahora - v[0] < self._ttl}
+
     def limpiar(self) -> None:
         with self._lock:
             self._datos.clear()
 
 
 def _conectar(ruta) -> sqlite3.Connection:
-    """Conexión al catálogo con espera de lock real: timeout en connect() Y
-    PRAGMA busy_timeout explícito (defensa en profundidad: no fiarse de una
-    sola capa, y el PRAGMA queda vigente en la conexión abierta)."""
-    con = sqlite3.connect(str(ruta), timeout=TIMEOUT_SQLITE)
+    """Conexión de solo lectura al catálogo con espera de lock real."""
+    try:
+        con = sqlite3.connect(
+            f"file:{Path(ruta).as_posix()}?mode=ro",
+            uri=True,
+            timeout=TIMEOUT_SQLITE,
+            check_same_thread=False,
+        )
+    except sqlite3.Error:
+        con = sqlite3.connect(str(ruta), timeout=TIMEOUT_SQLITE, check_same_thread=False)
     con.row_factory = sqlite3.Row
     con.execute(f"PRAGMA busy_timeout = {_BUSY_TIMEOUT_MS}")
     return con
+
+
+class _PoolConexionesRO:
+    """Reutiliza una conexión SQLite read-only por hilo de MediaServer para evitar
+    abrir y cerrar archivos en disco en cada acierto fallido de `_CacheFilas`."""
+
+    def __init__(self, ruta) -> None:
+        self._ruta = Path(ruta)
+        self._local = threading.local()
+        self._lock = threading.Lock()
+        self._todas: list[sqlite3.Connection] = []
+
+    def obtener(self) -> sqlite3.Connection:
+        con = getattr(self._local, "con", None)
+        if con is not None:
+            return con
+        con = _conectar(self._ruta)
+        self._local.con = con
+        with self._lock:
+            self._todas.append(con)
+        return con
+
+    def reiniciar_hilo(self) -> None:
+        con = getattr(self._local, "con", None)
+        if con is not None:
+            self._local.con = None
+            try:
+                con.close()
+            except Exception:
+                pass
+
+    def cerrar_todas(self) -> None:
+        with self._lock:
+            conns = list(self._todas)
+            self._todas.clear()
+        for con in conns:
+            try:
+                con.close()
+            except Exception:
+                pass
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -136,6 +237,12 @@ class _Handler(BaseHTTPRequestHandler):
     # --- utilidades ---------------------------------------------------------
     def log_message(self, format, *args):
         pass  # silencio: la consola es del lanzador, no del servidor
+
+    def handle_one_request(self):
+        try:
+            super().handle_one_request()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            self.close_connection = True
 
     def _row(self, file_id: int):
         """Fila del catálogo para file_id (caché TTL; None si no existe).
@@ -153,26 +260,52 @@ class _Handler(BaseHTTPRequestHandler):
             fila = cache.obtener(int(file_id))
             if fila is not None:
                 return fila
+        pool = getattr(self.server, "pool_ro", None)
         try:
-            con = _conectar(self.server.ruta_catalogo)
-            try:
-                fila = con.execute("SELECT * FROM files WHERE id = ?",
-                                   (int(file_id),)).fetchone()
-            finally:
-                con.close()
+            if pool is not None:
+                con = pool.obtener()
+                fila = con.execute(
+                    "SELECT id, path, is_video, mtime, in_trash FROM files WHERE id = ?",
+                    (int(file_id),),
+                ).fetchone()
+            else:
+                con = _conectar(self.server.ruta_catalogo)
+                try:
+                    fila = con.execute(
+                        "SELECT id, path, is_video, mtime, in_trash FROM files WHERE id = ?",
+                        (int(file_id),),
+                    ).fetchone()
+                finally:
+                    con.close()
         except sqlite3.Error:
+            if pool is not None:
+                pool.reiniciar_hilo()
             return None
         if cache is not None and fila is not None:
             cache.guardar(int(file_id), fila)
         return fila
 
     # --- GET/HEAD/OPTIONS /media/<id>, /hls/, /thumb/ -------------------------
+    _ORIG_LOOPBACK = re.compile(r"^https?://(?:127\.0\.0\.1|localhost)(?::\d+)?$", re.IGNORECASE)
+
+    def _origen_cors_permitido(self) -> str | None:
+        """Permite CORS solo a orígenes loopback (WebView2 local) o peticiones sin Origin;
+        bloquea páginas web externas que intentaran leer recursos locales."""
+        origin = (self.headers.get("Origin") or "").strip()
+        if not origin:
+            return "*"
+        if origin == "null" or self._ORIG_LOOPBACK.fullmatch(origin):
+            return origin
+        return None
+
     def _enviar_cors(self) -> None:
-        """Cabeceras CORS para loopback 127.0.0.1: WebView2 sirve la UI en un
-        puerto efímero distinto al de MediaServer, así que XMLHttpRequest/fetch
-        de hls.js necesita Access-Control-Allow-Origin para leer index.m3u8 y
-        los segmentos .ts sin fallar y caer a la transcodificación MP4 lenta."""
-        self.send_header("Access-Control-Allow-Origin", "*")
+        """Cabeceras CORS para loopback 127.0.0.1 (hls.js y WebView2)."""
+        allow = self._origen_cors_permitido()
+        if allow is None:
+            return
+        self.send_header("Access-Control-Allow-Origin", allow)
+        if allow != "*":
+            self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Range, If-None-Match")
         self.send_header("Access-Control-Expose-Headers",
@@ -201,6 +334,10 @@ class _Handler(BaseHTTPRequestHandler):
         if m and secrets.compare_digest(m.group(1), self.server.token):
             self._servir_hls(int(m.group(2)), m.group(4), cuerpo,
                              inicio_ms=int(m.group(3) or 0))
+            return
+        m = re.fullmatch(r"/media/([A-Za-z0-9_-]+)/mejpreview/([a-z0-9_]+\.mp4)", path)
+        if m and secrets.compare_digest(m.group(1), self.server.token):
+            self._servir_mejpreview(m.group(2), cuerpo)
             return
         m = re.fullmatch(r"/thumb/([A-Za-z0-9_-]+)/(\d+)", path)
         if m and secrets.compare_digest(m.group(1), self.server.token):
@@ -248,6 +385,24 @@ class _Handler(BaseHTTPRequestHandler):
                     pass
         return self._TAM_DEF
 
+    def _face_pedido(self) -> tuple[int, int, int, int] | None:
+        """Parámetro opcional ?face=x1,y1,x2,y2 para recorte facial en tarjetas de Personas."""
+        _, _, qs = self.path.partition("?")
+        for parte in qs.split("&"):
+            clave, _, valor = parte.partition("=")
+            if clave == "face":
+                trozos = valor.split(",")
+                if len(trozos) != 4:
+                    return None
+                try:
+                    x1, y1, x2, y2 = (int(t) for t in trozos)
+                except ValueError:
+                    return None
+                if x1 >= 0 and y1 >= 0 and x2 > x1 and y2 > y1 and x2 <= 50000 and y2 <= 50000:
+                    return (x1, y1, x2, y2)
+                return None
+        return None
+
     def _servir_thumb(self, fid: int, cuerpo: bool):
         row = self._row(fid)
         # in_trash NO filtra aquí: la vista de papelera pide sus miniaturas
@@ -261,18 +416,40 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_error(404, "servicio de miniaturas no configurado")
             return
         tam = self._tam_pedido()
+        face_bbox = self._face_pedido()
+        suf_f = f"-f{face_bbox[0]}_{face_bbox[1]}_{face_bbox[2]}_{face_bbox[3]}" if face_bbox else ""
         # El 304 se resuelve ANTES de tocar disco: el ETag deriva de
-        # (fid, mtime, tam); si el cliente ya tiene esa versión, no hace
+        # (fid, mtime, tam[, face]); si el cliente ya tiene esa versión, no hace
         # falta generar ni leer la miniatura.
-        etag = f'"{fid}-{row["mtime"]}-{tam}"'
+        etag = f'"{fid}-{row["mtime"]}-{tam}{suf_f}"'
         if self.headers.get("If-None-Match") == etag:
             self.send_response(304)  # el cliente ya tiene esta versión
             self._enviar_cors()
             self.end_headers()
             return
-        raw = thumbs.obtener_bytes(row["path"], fid, row["mtime"], tam, d,
-                                   es_video=bool(row["is_video"]))
+        # Aciertos en caché sin pasar por el semáforo de decodificación:
+        # las miniaturas ya generadas se sirven al instante aunque haya vídeos
+        # pesados extrayendo fotogramas en paralelo.
+        fallos = getattr(self.server, "cache_fallos", None)
+        clave_fallo = (fid, row["mtime"], tam, face_bbox)
+        if fallos is not None and fallos.es_fallo(clave_fallo):
+            self.send_error(404, "miniatura no disponible")
+            return
+        es_vid = bool(row["is_video"])
+        raw = thumbs.obtener_bytes_cache(row["path"], fid, row["mtime"], tam, d,
+                                         es_video=es_vid, face_bbox=face_bbox)
         if raw is None:
+            sem = getattr(self.server, "thumb_gen_sem", None)
+            if sem is not None:
+                with sem:
+                    raw = thumbs.obtener_bytes(row["path"], fid, row["mtime"], tam, d,
+                                               es_video=es_vid, face_bbox=face_bbox)
+            else:
+                raw = thumbs.obtener_bytes(row["path"], fid, row["mtime"], tam, d,
+                                           es_video=es_vid, face_bbox=face_bbox)
+        if raw is None:
+            if fallos is not None:
+                fallos.marcar(clave_fallo)
             self.send_error(404, "miniatura no disponible")
             return
         self.send_response(200)
@@ -287,7 +464,7 @@ class _Handler(BaseHTTPRequestHandler):
         if cuerpo and self.command != "HEAD":
             try:
                 self.wfile.write(raw)
-            except (BrokenPipeError, ConnectionResetError):
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                 pass  # el cliente se fue: la miniatura ya se sirvió
 
     def _ruta_cache(self, fid, row):
@@ -317,6 +494,18 @@ class _Handler(BaseHTTPRequestHandler):
     #: La clase de caracteres de la ruta ya excluye «/», y este patrón
     #: excluye «..»: no hay recorrido de paths posible.
     _HLS_RE = re.compile(r"(?:index\.m3u8|seg_\d{4,6}\.ts)")
+
+    def _servir_mejpreview(self, nombre: str, cuerpo: bool):
+        """Sirve clips temporales de vista previa Antes/Después de Mejorar IA (loopback)."""
+        d = getattr(self.server, "mejpreview_dir", None)
+        if not d:
+            self.send_error(404, "servicio de vista previa no configurado")
+            return
+        ruta = Path(d) / nombre
+        if not ruta.is_file():
+            self.send_error(404, "vista previa no disponible")
+            return
+        self._servir(ruta, "video/mp4", cuerpo=cuerpo, cache="public, max-age=300")
 
     def _servir_hls(self, fid: int, nombre: str, cuerpo: bool, inicio_ms: int = 0):
         """Sirve index.m3u8 / seg_NNNN.ts del flujo HLS vigente (Fase 4).
@@ -375,7 +564,7 @@ class _Handler(BaseHTTPRequestHandler):
             if cuerpo and self.command != "HEAD":
                 try:
                     self.wfile.write(raw)
-                except (BrokenPipeError, ConnectionResetError):
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                     pass
         else:
             self._servir(ruta, "video/mp2t", cuerpo=cuerpo,
@@ -391,11 +580,15 @@ class _Handler(BaseHTTPRequestHandler):
             "Content-Type": ctype,
             "Accept-Ranges": "bytes",
             "Cache-Control": cache,
-            "Access-Control-Allow-Origin": "*",
-            "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
-            "Access-Control-Allow-Headers": "Range, If-None-Match",
-            "Access-Control-Expose-Headers": "Content-Length, Content-Range, Accept-Ranges",
         }
+        allow = self._origen_cors_permitido()
+        if allow is not None:
+            cabeceras["Access-Control-Allow-Origin"] = allow
+            if allow != "*":
+                cabeceras["Vary"] = "Origin"
+            cabeceras["Access-Control-Allow-Methods"] = "GET, HEAD, OPTIONS"
+            cabeceras["Access-Control-Allow-Headers"] = "Range, If-None-Match"
+            cabeceras["Access-Control-Expose-Headers"] = "Content-Length, Content-Range, Accept-Ranges"
         rng = self.headers.get("Range")
         if rng:
             mm = _RANGO.fullmatch(rng.strip())
@@ -435,7 +628,7 @@ class _Handler(BaseHTTPRequestHandler):
                             break
                         try:
                             self.wfile.write(trozo)
-                        except (BrokenPipeError, ConnectionResetError):
+                        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                             return  # el usuario cerró el reproductor: normal
                         restante -= len(trozo)
             return
@@ -452,7 +645,7 @@ class _Handler(BaseHTTPRequestHandler):
                         break
                     try:
                         self.wfile.write(trozo)
-                    except (BrokenPipeError, ConnectionResetError):
+                    except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                         return
 
 
@@ -462,7 +655,7 @@ class MediaServer:
     `catalog` puede ser un objeto `Catalog` (se usa su `.ruta`) o un `Path`.
     """
 
-    def __init__(self, catalog, cache_dir=None, thumbs_dir=None):
+    def __init__(self, catalog, cache_dir=None, thumbs_dir=None, mejpreview_dir=None):
         self.ruta_catalogo = Path(getattr(catalog, "ruta", catalog))
         #: directorio del caché de transcodificación (Fase 11): si se pasa,
         #: /media/<token>/<fid>/c sirve el MP4 transcrito de ese archivo.
@@ -470,6 +663,8 @@ class MediaServer:
         #: directorio de la caché de miniaturas (Fase 3): si se pasa,
         #: /thumb/<token>/<fid>?tam=N sirve JPEG en bytes crudos.
         self.thumbs_dir = Path(thumbs_dir) if thumbs_dir else None
+        #: directorio de clips temporales de vista previa Antes/Después (Mejorar IA).
+        self.mejpreview_dir = Path(mejpreview_dir) if mejpreview_dir else None
         self._srv = None
         self._thread = None
 
@@ -489,17 +684,40 @@ class MediaServer:
     def start(self):
         if self._srv is not None:
             return self.url_base
-        srv = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        srv = _MediaHTTPServer(("127.0.0.1", 0), _Handler)
         srv.ruta_catalogo = self.ruta_catalogo
         srv.cache_dir = self.cache_dir
         srv.thumbs_dir = self.thumbs_dir
-        srv.cache_filas = _CacheFilas()  # TTL 15 s; muere con el servidor
+        srv.mejpreview_dir = self.mejpreview_dir
+        srv.cache_filas = _CacheFilas()  # TTL 180 s; muere con el servidor
+        srv.cache_fallos = _CacheFallos()
+        srv.pool_ro = _PoolConexionesRO(self.ruta_catalogo)
+        srv.thumb_gen_sem = threading.Semaphore(_MAX_GEN_THUMBS)
         srv.token = secrets.token_urlsafe(32)
         srv.daemon_threads = True
         self._srv = srv
         self._thread = threading.Thread(target=srv.serve_forever, name="media-server", daemon=True)
         self._thread.start()
         return self.url_base
+
+    def precalentar_filas(self, rows) -> None:
+        """Precarga filas ya consultadas (p. ej. tras Api.listar) en la caché TTL
+        del servidor para que las peticiones /thumb/ de la página no abran SQLite."""
+        srv = self._srv
+        if srv is None or not rows:
+            return
+        cache = getattr(srv, "cache_filas", None)
+        if cache is None:
+            return
+        pares = []
+        for r in rows:
+            try:
+                d = dict(r)
+                pares.append((int(d["id"]), d))
+            except Exception:
+                continue
+        if pares:
+            cache.guardar_lote(pares)
 
     def stop(self):
         srv, th = self._srv, self._thread
@@ -508,6 +726,12 @@ class MediaServer:
             cache = getattr(srv, "cache_filas", None)
             if cache is not None:
                 cache.limpiar()  # filas de un catálogo que ya no se sirve
+            fallos = getattr(srv, "cache_fallos", None)
+            if fallos is not None:
+                fallos.limpiar()
+            pool = getattr(srv, "pool_ro", None)
+            if pool is not None:
+                pool.cerrar_todas()
             try:
                 srv.shutdown()
                 srv.server_close()

@@ -34,10 +34,10 @@ def test_tam_thumb_se_valida_con_servidor_continuo(tmp_path):
         assert a._ajustes_web()["tam_thumb"] == 238
         a.guardar_ajustes("aurora", "claro", 237.9)     # flotante -> entero (trunca)
         assert a._ajustes_web()["tam_thumb"] == 237
-        a.guardar_ajustes("aurora", "claro", 9999)      # acota al máximo
-        assert a._ajustes_web()["tam_thumb"] == 320
-        a.guardar_ajustes("aurora", "claro", -5)        # acota al mínimo
-        assert a._ajustes_web()["tam_thumb"] == 160
+        a.guardar_ajustes("aurora", "claro", 9999)      # acota al máximo (520)
+        assert a._ajustes_web()["tam_thumb"] == 520
+        a.guardar_ajustes("aurora", "claro", -5)        # acota al mínimo (90)
+        assert a._ajustes_web()["tam_thumb"] == 90
         a.guardar_ajustes("aurora", "claro", "basura")  # no numérico -> defecto
         assert a._ajustes_web()["tam_thumb"] == 220
     finally:

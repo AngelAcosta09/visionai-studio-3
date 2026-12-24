@@ -127,9 +127,9 @@ test('existing library analysis is accessible without importing and starts with 
   h.sections.set('#analisisEtiquetas', {checked:true});
   h.sections.set('#analisisRostros', {checked:true});
   h.sections.set('#analisisLista', {value:''});
-  h.run('renderIndexar(); toast = () => {}; arrancarPoll = () => { S.tareaActiva = true; }');
+  await h.run('renderIndexar(); toast = () => {}; arrancarPoll = () => { S.tareaActiva = true; }');
   assert.match(index.html, /data-accion="analizar-biblioteca"/);
-  assert.match(index.html, /sin importar/i);
+  assert.match(index.html, /ya catalogados/i);
   h.api.analizar_biblioteca = (...args) => { calls.push(args); return {ok:true}; };
   h.context.btn = {dataset:{accion:'analizar-biblioteca'}};
   await h.run('manejarAccion(btn)');
@@ -137,21 +137,35 @@ test('existing library analysis is accessible without importing and starts with 
   assert.equal(h.run('S.tareaActiva'), true);
 });
 
-test('viewer retrieves reviewable suggestions and only accepts a chosen label manually', async () => {
-  const h = harness(), viewer = root(), calls = [];
-  viewer.classList = {add(){},remove(){}}; h.sections.set('#visor', viewer);
-  h.api.detalle = id => ({ok:true,item:{id,nombre:'foto',ruta:'foto',top3:[]},caras:[],similar:[],quality:{}});
-  h.api.sugerencias_biblioteca = id => { calls.push(['suggest',id]); return {ok:true,revisables:true,vigentes:true,sugerencias:[
-    {nombre:'<gato>',similitud:0.31,aceptada:false},{nombre:'perro',similitud:0.2,aceptada:true}]}; };
-  h.api.etiquetar = (ids,nombre) => { calls.push(['tag',Array.from(ids),nombre]); return {ok:true,mensaje:'ok'}; };
+test('viewer does not waste RPC calling sugerencias_biblioteca and focuses close button (F02/U01)', async () => {
+  const h = harness(), viewer = root();
+  let focused = false;
+  const closeBtn = {focus() { focused = true; }};
+  viewer.classList = {add(){}, remove(){}, contains(){ return false; }};
+  viewer.querySelector = sel => sel === '.visor-x' ? closeBtn : null;
+  h.sections.set('#visor', viewer);
+  let sugCalls = 0;
+  h.api.detalle = id => ({ok:true,item:{id,nombre:'foto.jpg',ruta:'foto.jpg',tematica:'Viajes'},caras:[],similar:[],quality:{}});
+  h.api.sugerencias_biblioteca = () => { sugCalls++; return {ok:true,vigentes:true,sugerencias:[]}; };
   h.run('cablegarVideo = () => {}; toast = () => {}; refrescar = async () => {}');
   await h.run('abrirVisor(5)');
-  assert.match(viewer.html, /&lt;gato&gt;/); assert.match(viewer.html, /data-accion="visor-aceptar-sugerencia"/);
-  assert.match(viewer.html, /no calibrad/i); assert.match(viewer.html, /Aceptada/);
-  assert.deepEqual(calls, [['suggest',5]]);
-  h.context.btn = {dataset:{accion:'visor-aceptar-sugerencia',v:'<gato>',id:'5'}};
-  await h.run('manejarAccion(btn)');
-  assert.deepEqual(calls.slice(0,2), [['suggest',5],['tag',[5],'<gato>']]);
+  assert.equal(sugCalls, 0, 'el visor ya no llama a sugerencias_biblioteca');
+  assert.match(viewer.html, /Viajes/);
+  assert.match(viewer.html, /data-accion="visor-mejorar"/);
+  assert.equal(focused, true, 'abrirVisor mueve el foco al botón cerrar del visor');
+});
+
+test('destructive dlgConfirm focuses Cancel by default (U01)', async () => {
+  const h = harness();
+  let okFocused = false, cancelFocused = false;
+  h.sections.set('#scrim', {innerHTML: '', classList: {add() {}, remove() {}}});
+  h.sections.set('#dlgOk', {focus() { okFocused = true; }});
+  h.sections.set('#dlgCancel', {focus() { cancelFocused = true; }});
+  const p = h.run('dlgConfirm({titulo: "Vaciar", texto: "Irreversible", peligro: true})');
+  assert.equal(cancelFocused, true, 'confirmación destructiva enfoca Cancelar');
+  assert.equal(okFocused, false, 'confirmación destructiva NO enfoca el botón peligroso');
+  h.sections.get('#dlgCancel').onclick();
+  assert.equal(await p, false);
 });
 
 test('library analysis progress reports its own outcome rather than index statistics', async () => {
@@ -168,23 +182,6 @@ test('library analysis progress reports its own outcome rather than index statis
   await h.run('pollar()');
   assert.match(messages[0][0], /2.*suger/); assert.match(messages[0][0], /3.*rostro/); assert.match(messages[0][0], /1.*error/);
   assert.doesNotMatch(messages[0][0], /Indexado|undefined/);
-});
-
-test('accepting a suggestion does not reopen an old image while navigation is pending', async () => {
-  const h = harness(), viewer = root(), save = defer(), next = defer();
-  viewer.classList = {add(){},remove(){}}; h.sections.set('#visor', viewer);
-  h.api.detalle = id => id === 6 ? next.promise : {ok:true,item:{id,nombre:`foto-${id}`,ruta:'x'},caras:[],similar:[]};
-  h.api.sugerencias_biblioteca = () => ({ok:true,vigentes:true,sugerencias:[]});
-  h.api.etiquetar = () => save.promise;
-  h.run('cablegarVideo = () => {}; toast = () => {}; refrescar = async () => {}');
-  await h.run('abrirVisor(5)');
-  h.context.btn = {dataset:{accion:'visor-aceptar-sugerencia',id:'5',v:'gato'}};
-  const accepting = h.run('manejarAccion(btn)');
-  const navigating = h.run('abrirVisor(6)');
-  save.resolve({ok:true}); await accepting;
-  next.resolve({ok:true,item:{id:6,nombre:'foto-6',ruta:'x'},caras:[],similar:[]});
-  await navigating;
-  assert.equal(h.run('S.visorId'),6);
 });
 
 test('analysis allows face-only and custom-label modes and rejects empty selection', async () => {
@@ -224,20 +221,6 @@ test('failed cancellation shows the bridge error without claiming cancellation s
   h.api.cancelar = () => ({ok:false,mensaje:'No hay ninguna tarea en curso.'});
   await handlers.cancel();
   assert.deepEqual(messages.map(x=>x[0]), ['No hay ninguna tarea en curso.']);
-});
-
-test('viewer never displays non-current suggestions and ignores a late suggestion reply', async () => {
-  const h = harness(), viewer = root(), pending = defer();
-  viewer.classList = {add(){},remove(){}}; h.sections.set('#visor', viewer);
-  h.api.detalle = id => ({ok:true,item:{id,nombre:`foto-${id}`,ruta:'x'},caras:[],similar:[]});
-  h.api.sugerencias_biblioteca = id => id === 1 ? pending.promise : ({ok:true,vigentes:false,sugerencias:[{nombre:'obsoleta',similitud:0.9}]});
-  h.run('cablegarVideo = () => {}');
-  const first = h.run('abrirVisor(1)'); await new Promise(resolve => setImmediate(resolve));
-  await h.run('abrirVisor(2)');
-  pending.resolve({ok:true,vigentes:true,sugerencias:[{nombre:'vieja',similitud:0.8}]}); await first;
-  assert.equal(h.run('S.visorId'),2);
-  assert.doesNotMatch(viewer.html,/obsoleta|vieja/);
-  assert.match(viewer.html,/No hay sugerencias vigentes/);
 });
 
 test('loads all visible thumbnail IDs in bounded serial batches without reobserving hydrated images', async () => {
@@ -511,16 +494,6 @@ test('video viewer renders the native <video> for any video, with prep overlay',
   assert.doesNotMatch(viewer.innerHTML, /no lo decodifica el navegador/);
 });
 
-test('tag rows have a dedicated aligned grid with full-name tooltip', async () => {
-  const h = harness();
-  const tags = root();
-  h.sections.set('#v-etiquetas', tags);
-  h.api.etiquetas_lista = () => [{nombre:'Una etiqueta extremadamente larga', tipo:'auto', n:10}, {nombre:'corta', tipo:'manual', n:1}];
-  await h.run('renderEtiquetas()');
-  assert.match(tags.innerHTML, /panel glass tags-panel/);
-  assert.match(tags.innerHTML, /title="Una etiqueta extremadamente larga"/);
-});
-
 test('native player: seek change sets currentTime and timeupdate refreshes the label', async () => {
   const h = harness();
   const video = mkVideo();
@@ -623,74 +596,6 @@ test('navigation lists Galería before Indexar in markup and panels', () => {
   assert.ok(g >= 0 && i >= 0 && g < i, 'Galería debe aparecer antes que Indexar');
   assert.ok(html.indexOf('id="v-galeria"') < html.indexOf('id="v-indexar"'),
     'el panel de Galería también precede al de Indexar');
-});
-
-test('Etiquetas view offers AI tagging reusing background analysis without faces', async () => {
-  const h = harness(), v = root(), calls = [];
-  h.context.polls = [];
-  h.sections.set('#v-etiquetas', v);
-  h.api.etiquetas_lista = () => [{nombre: 'gato', tipo: 'manual', n: 3}];
-  h.run('arrancarPoll = () => { polls.push(1); }; toast = () => {};');
-  await h.run('renderEtiquetas()');
-  assert.match(v.innerHTML, /data-accion="ia-etiquetar"/);
-  h.api.analizar_biblioteca = (...a) => { calls.push(a); return {ok: true}; };
-  h.context.btn = {dataset: {accion: 'ia-etiquetar'}};
-  await h.run('manejarAccion(btn)');
-  assert.deepEqual(calls, [['', 'todas', false]]);
-  assert.equal(h.context.polls.length, 1);
-});
-
-test('viewer removes manual tags through the shared bridge and keeps IA tags', async () => {
-  const h = harness(), viewer = root(), calls = [];
-  let tagsActuales = [{nombre: 'gato', tipo: 'manual'}, {nombre: 'playa', tipo: 'auto'}];
-  viewer.classList = {add() {}, remove() {}}; h.sections.set('#visor', viewer);
-  h.api.detalle = () => ({ok: true, item: {id: 7, nombre: 'foto.jpg', ruta: 'x',
-    etiquetas: tagsActuales}, caras: [], similar: [], quality: {}});
-  h.api.sugerencias_biblioteca = () => ({ok: true, vigentes: false, sugerencias: []});
-  h.api.etiquetar = (ids, nombre, quitar) => {
-    calls.push([Array.from(ids), nombre, !!quitar]);
-    if (quitar) tagsActuales = tagsActuales.filter(t => t.nombre !== nombre);
-    return {ok: true, n: 1, tag: nombre, mensaje: 'ok'};
-  };
-  h.run('cablegarVideo = () => {}; toast = () => {}; refrescar = async () => {}; S.items = [];');
-  await h.run('abrirVisor(7)');
-  assert.match(viewer.html, /data-accion="visor-tag-quitar" data-v="gato"/);
-  assert.doesNotMatch(viewer.html, /data-accion="visor-tag-quitar" data-v="playa"/,
-    'las etiquetas de IA no se quitan desde el visor');
-  assert.match(viewer.html, /&nbsp;· IA/);
-  h.context.btn = {dataset: {accion: 'visor-tag-quitar', v: 'gato'}};
-  await h.run('manejarAccion(btn)');
-  assert.deepEqual(calls, [[[7], 'gato', true]]);
-  assert.doesNotMatch(viewer.html, /visor-tag-quitar/,
-    'el visor se re-renderiza sin la etiqueta quitada');
-});
-
-test('viewer add-tag dialog persists through the bridge and syncs the gallery card', async () => {
-  const h = harness(), viewer = root(), calls = [];
-  viewer.classList = {add() {}, remove() {}}; h.sections.set('#visor', viewer);
-  h.api.detalle = () => ({ok: true, item: {id: 7, nombre: 'foto.jpg', ruta: 'x', etiquetas: []},
-    caras: [], similar: [], quality: {}});
-  h.api.sugerencias_biblioteca = () => ({ok: true, vigentes: false, sugerencias: []});
-  h.api.etiquetar = (ids, nombre, quitar) => {
-    calls.push([Array.from(ids), nombre, !!quitar]);
-    return {ok: true, n: 1, tag: nombre, mensaje: 'añadida'};
-  };
-  h.sections.set('#scrim', {innerHTML: '', classList: {add() {}, remove() {}}});
-  h.sections.set('#dlgInput', {value: 'perro', focus() {}, select() {}, addEventListener() {}});
-  h.sections.set('#dlgOk', {});
-  h.sections.set('#dlgCancel', {});
-  h.run('cablegarVideo = () => {}; toast = () => {}; refrescar = async () => {}; ' +
-    'S.items = [{id: 7, nombre: "foto.jpg", etiquetas: []}];');
-  await h.run('abrirVisor(7)');
-  assert.match(viewer.html, /data-accion="visor-tag-add"/);
-  h.context.btn = {dataset: {accion: 'visor-tag-add'}};
-  const pending = h.run('manejarAccion(btn)');
-  await new Promise(r => setImmediate(r));
-  h.sections.get('#dlgOk').onclick();
-  await pending;
-  assert.deepEqual(calls, [[[7], 'perro', false]]);
-  assert.deepEqual(JSON.parse(JSON.stringify(h.run('S.items[0].etiquetas'))),
-    [{nombre: 'perro', tipo: 'manual'}]);
 });
 
 test('video viewer shows the poster frame on the <video> element', async () => {

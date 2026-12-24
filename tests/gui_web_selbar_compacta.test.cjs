@@ -93,10 +93,10 @@ function bloqueSelbar() {
   return html.slice(i, j);
 }
 
-test('la barra compacta conserva TODAS las acciones originales con sus data-accion', () => {
+test('la barra compacta conserva TODAS las acciones vigentes con sus data-accion', () => {
   const b = bloqueSelbar();
   const acciones = ['sel-todo', 'fav', 'papelera', 'deshacer', 'sel-limpiar',
-    'tag-add', 'tag-rm', 'album-add',
+    'tematica-asignar', 'tematica-quitar', 'album-add',
     'cara-asignar', 'cara-rechazar'];
   for (const a of acciones) {
     assert.ok(b.includes(`data-accion="${a}"`), `falta la acción original «${a}»`);
@@ -132,7 +132,7 @@ test('el menú «Más acciones» expone ARIA de menú y agrupa las acciones secu
   // las acciones secundarias viven DENTRO del menú
   const iMenu = b.indexOf('id="selMenu"');
   const dentro = b.slice(iMenu);
-  for (const a of ['tag-add', 'tag-rm', 'album-add',
+  for (const a of ['tematica-asignar', 'tematica-quitar', 'album-add',
                    'cara-asignar', 'cara-rechazar']) {
     assert.ok(dentro.includes(`data-accion="${a}"`), `«${a}» debe estar en el menú`);
   }

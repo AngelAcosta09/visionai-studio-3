@@ -141,19 +141,26 @@ class VisionAIApp(ctk.CTk):
 
     def _trabajo_indexado(self, carpeta, labels):
         from ..core.organize import Pipeline
+        cat = None
         try:
             cat = Catalog(self.catalogo_path)
             pipe = Pipeline(cat, labels=labels)
 
             def progreso(hecho, total):
-                self.after(0, lambda: self._paso_progreso(hecho, total))
+                self.after(0, lambda h=hecho, t=total: self._paso_progreso(h, t))
                 return not self._cancelar_indexado
 
             manifiesto = pipe.run(carpeta, on_progress=progreso, manifest_path=self.manifest_path)
-            self.after(0, lambda: self._fin_indexado(manifiesto))
-        except Exception as exc:  # nunca romper el hilo sin avisar
-            self.after(0, lambda: self.estado(f"Error al indexar: {exc}"))
+            self.after(0, lambda m=manifiesto: self._fin_indexado(m))
+        except Exception as exc:  # nunca romper el hilo sin avisar (C01: capturar mensaje por valor)
+            msg = f"Error al indexar: {exc}"
+            self.after(0, lambda m=msg: self.estado(m))
         finally:
+            if cat is not None:
+                try:
+                    cat.close()
+                except Exception:
+                    pass
             self._indexando = False
 
     def _paso_progreso(self, hecho, total):

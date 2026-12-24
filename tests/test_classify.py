@@ -12,7 +12,6 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from visionai import config
 from visionai.engines import classify
 
 PESOS_DIR = classify.weights_dir()

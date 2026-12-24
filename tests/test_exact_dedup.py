@@ -1,7 +1,6 @@
 """El dedup sólo lee los originales; el estado incremental vive en SQLite."""
 import hashlib
 import os
-from pathlib import Path
 
 import pytest
 from visionai.core.catalog import Catalog
