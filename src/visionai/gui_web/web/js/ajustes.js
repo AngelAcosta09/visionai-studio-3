@@ -117,7 +117,7 @@ async function renderAjustes() {
     `<div class="how-row">${ic("shield")}<span><b>Originales a salvo</b>: la app nunca mueve ni renombra tus archivos; la papelera los retira del catálogo 30 días (reversible) y solo vaciarla o borrarlos individualmente —con confirmación explícita— los elimina del disco.</span></div>` +
     `<div class="how-row">${ic("info")}<span><b>Licencias</b>: buffalo_l (investigación/no comercial), SigLIP 2 y OpenCLIP (sus licencias), Oxford-IIIT Pets CC BY-SA 4.0.</span></div>` +
     `</div>` +
-    `<p class="mu nota-mini" id="ajTemaNota" style="margin:16px 4px">VisionAI Studio 3 · Tema actual: ${esc((temaActualObj && temaActualObj.nombre) || S.tema)}.</p>`;
+    `<p class="mu nota-mini" id="ajTemaNota" style="margin:16px 4px">Saturn · Tema actual: ${esc((temaActualObj && temaActualObj.nombre) || S.tema)}.</p>`;
   const inpCarpAj = $("#inpCarpeta");
   if (inpCarpAj) inpCarpAj.addEventListener("change", () => { S.carpeta = inpCarpAj.value.trim(); });
   cablearSubcarpetas($("#v-ajustes"));

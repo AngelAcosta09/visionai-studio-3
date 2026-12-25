@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="src/visionai/gui_web/web/assets/visionai.png" alt="Icono de VisionAI Studio 3" width="96" height="96">
+<img src="src/visionai/gui_web/web/assets/visionai.png" alt="Icono de Saturn" width="96" height="96">
 
-# VisionAI Studio 3
+# Saturn
 
 **Gestor local de fotos y vídeos con IA acelerada por GPU y Rust — 100 % offline, tus originales nunca se suben a la nube.**
 
@@ -44,11 +44,11 @@ VisionAI incluye temas en modo **claro y oscuro** (*Aurora*, *Liquid Glass*, *Va
 
 No necesitas instalar Python, Git ni compiladores manualmente:
 
-1. Descarga **`VisionAI-Studio-3-Setup.exe`** desde la página de **[Último lanzamiento (Releases)](https://github.com/AngelAcosta09/visionai-studio-3/releases/latest)**.
-2. Ejecuta el instalador (instala en `%LOCALAPPDATA%\VisionAI Studio 3`, sin permisos de administrador).
-3. Al finalizar, el **asistente visual automático** detecta si tienes GPU NVIDIA (CUDA) o CPU estándar, prepara Python 3.12, activa la extensión nativa en **Rust precompilada** y crea los accesos directos en el **Escritorio** y **Menú Inicio** con el icono oficial de VisionAI.
+1. Descarga **`Saturn-Setup.exe`** desde la página de **[Último lanzamiento (Releases)](https://github.com/AngelAcosta09/visionai-studio-3/releases/latest)**.
+2. Ejecuta el instalador (instala en `%LOCALAPPDATA%\Saturn`, sin permisos de administrador).
+3. Al finalizar, el **asistente visual automático** detecta si tienes GPU NVIDIA (CUDA) o CPU estándar, prepara Python 3.12, activa la extensión nativa en **Rust precompilada** y crea los accesos directos en el **Escritorio** y **Menú Inicio** con el icono oficial de Saturn.
 
-> También encontrarás **`VisionAI-Studio-3-Portable-win64.zip`** en Releases si prefieres descomprimir y abrir `VisionAI Studio 3.exe` sin instalador.
+> También encontrarás **`Saturn-Portable-win64.zip`** en Releases si prefieres descomprimir y abrir `Saturn.exe` sin instalador.
 
 ### Opción 2 · Desde el código fuente *(desarrolladores)*
 

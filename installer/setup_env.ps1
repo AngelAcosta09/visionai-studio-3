@@ -128,7 +128,7 @@ function Run-SetupSteps {
     param(
         [scriptblock]$Report = { param($pct, $title, $detail) }
     )
-    Write-SetupLog "=== Inicio de configuración VisionAI Studio 3 en $AppDir ==="
+    Write-SetupLog "=== Inicio de configuración Saturn en $AppDir ==="
 
     & $Report 5 "Detectando hardware de tu equipo..." "Comprobando GPU NVIDIA y entorno local..."
     $gpuName = Detect-NvidiaGpu
@@ -191,7 +191,7 @@ function Run-SetupSteps {
     if (-not (Test-Path $reqBase)) {
         $reqBase = Join-Path $AppDir "requirements.txt"
     }
-    & $Report 72 "Instalando interfaz WebView2, reproductor y visión..." "Instalando dependencias de VisionAI Studio 3..."
+    & $Report 72 "Instalando interfaz WebView2, reproductor y visión..." "Instalando dependencias de Saturn..."
     $rDeps = Invoke-LoggedProcess -Exe $uv -ArgList @(
         "pip", "install", "--python", $pyExe, "-r", $reqBase
     ) -OnLine { & $Report 72 $null $null }
@@ -225,7 +225,7 @@ function Run-SetupSteps {
         throw "La verificación final falló:`n$($rCheck.StdErr)"
     }
 
-    & $Report 100 "VisionAI Studio 3 está listo" "Instalación completada correctamente."
+    & $Report 100 "Saturn está listo" "Instalación completada correctamente."
     Write-SetupLog "=== Configuración completada con éxito ==="
 }
 
@@ -235,7 +235,7 @@ if ($NoGui) {
         if ($title) { Write-Host "[$pct%] $title - $detail" }
     }
     if ($LaunchAfter) {
-        $exe = Join-Path $AppDir "VisionAI Studio 3.exe"
+        $exe = Join-Path $AppDir "Saturn.exe"
         if (Test-Path $exe) { Start-Process -FilePath $exe -WorkingDirectory $AppDir }
     }
     exit 0
@@ -246,7 +246,7 @@ Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
 $form = New-Object System.Windows.Forms.Form
-$form.Text = "VisionAI Studio 3 — Configuración inicial"
+$form.Text = "Saturn — Configuración inicial"
 $form.Size = New-Object System.Drawing.Size(560, 275)
 $form.StartPosition = "CenterScreen"
 $form.FormBorderStyle = "FixedDialog"
@@ -259,7 +259,7 @@ if (Test-Path $IconPath) {
 }
 
 $lblHead = New-Object System.Windows.Forms.Label
-$lblHead.Text = "Preparando VisionAI Studio 3"
+$lblHead.Text = "Preparando Saturn"
 $lblHead.Font = New-Object System.Drawing.Font("Segoe UI Semibold", 14)
 $lblHead.Location = New-Object System.Drawing.Point(24, 20)
 $lblHead.Size = New-Object System.Drawing.Size(500, 30)
@@ -274,7 +274,7 @@ $lblStatus.Size = New-Object System.Drawing.Size(500, 24)
 $form.Controls.Add($lblStatus)
 
 $lblDetail = New-Object System.Windows.Forms.Label
-$lblDetail.Text = "No cierres esta ventana; al terminar se abrirá VisionAI automáticamente."
+$lblDetail.Text = "No cierres esta ventana; al terminar se abrirá Saturn automáticamente."
 $lblDetail.Font = New-Object System.Drawing.Font("Segoe UI", 9)
 $lblDetail.ForeColor = [System.Drawing.Color]::FromArgb(182, 174, 206)
 $lblDetail.Location = New-Object System.Drawing.Point(24, 90)
@@ -298,7 +298,7 @@ $lblNota.Size = New-Object System.Drawing.Size(370, 22)
 $form.Controls.Add($lblNota)
 
 $btnCerrar = New-Object System.Windows.Forms.Button
-$btnCerrar.Text = "Abrir VisionAI"
+$btnCerrar.Text = "Abrir Saturn"
 $btnCerrar.Location = New-Object System.Drawing.Point(400, 186)
 $btnCerrar.Size = New-Object System.Drawing.Size(120, 32)
 $btnCerrar.FlatStyle = "Flat"
@@ -326,7 +326,7 @@ $form.Add_Shown({
         $btnCerrar.Visible = $true
         if ($LaunchAfter) {
             Start-Sleep -Milliseconds 600
-            $exe = Join-Path $AppDir "VisionAI Studio 3.exe"
+            $exe = Join-Path $AppDir "Saturn.exe"
             if (Test-Path $exe) {
                 Start-Process -FilePath $exe -WorkingDirectory $AppDir
             }
@@ -342,8 +342,8 @@ $form.Add_Shown({
         $btnCerrar.Enabled = $true
         $btnCerrar.Visible = $true
         [System.Windows.Forms.MessageBox]::Show(
-            "No se pudo completar la configuración de VisionAI Studio 3:`n`n$errMsg`n`nRegistro guardado en:`n$LogFile",
-            "VisionAI Studio 3 — Error de configuración",
+            "No se pudo completar la configuración de Saturn:`n`n$errMsg`n`nRegistro guardado en:`n$LogFile",
+            "Saturn — Error de configuración",
             [System.Windows.Forms.MessageBoxButtons]::OK,
             [System.Windows.Forms.MessageBoxIcon]::Error
         ) | Out-Null

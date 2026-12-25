@@ -414,8 +414,8 @@
           `<div class="fm-dup-fpath" title="${esc(g.carpeta)}">${esc(g.carpeta)}</div>` +
           `</div>` +
           `<div class="fm-dup-facc">` +
-          `<button type="button" class="btn sm" data-accion="fm-ir" data-ruta="${esc(g.carpeta)}" title="Abrir esta carpeta dentro de VisionAI">${ic("folder")} Abrir carpeta</button>` +
-          `<button type="button" class="btn sm danger" data-accion="fm-dups-borrar-carpeta" data-gidx="${gi}" title="Enviar los duplicados de esta carpeta a la Papelera de VisionAI (conservando tu carpeta elegida)">${ic("trash")} Enviar ${num(g.n)} a Papelera</button>` +
+          `<button type="button" class="btn sm" data-accion="fm-ir" data-ruta="${esc(g.carpeta)}" title="Abrir esta carpeta dentro de Saturn">${ic("folder")} Abrir carpeta</button>` +
+          `<button type="button" class="btn sm danger" data-accion="fm-dups-borrar-carpeta" data-gidx="${gi}" title="Enviar los duplicados de esta carpeta a la Papelera de Saturn (conservando tu carpeta elegida)">${ic("trash")} Enviar ${num(g.n)} a Papelera</button>` +
           `</div>` +
           `</div>` +
           `<div class="fm-dup-thumbs">${thumbsHtml}</div>` +
@@ -503,7 +503,7 @@
         (puedeSacar
           ? `<button type="button" class="mini" data-accion="fm-sacar-dirs" title="Sacar estas carpetas un nivel arriba (a la carpeta padre) en disco">${ic("chevl")}<span class="sb-t">Sacar</span></button>`
           : "") +
-        `<button type="button" class="mini danger" data-accion="fm-papelera-dirs" title="Enviar estas carpetas a la Papelera de VisionAI (sin borrar aún del disco)">${ic("trash")}<span class="sb-t">Papelera</span></button>` +
+        `<button type="button" class="mini danger" data-accion="fm-papelera-dirs" title="Enviar estas carpetas a la Papelera de Saturn (sin borrar aún del disco)">${ic("trash")}<span class="sb-t">Papelera</span></button>` +
         `<span class="dd">` +
         `<button type="button" class="mini" data-accion="fm-sel-mas" aria-haspopup="menu" aria-expanded="false">${ic("chev")}<span class="sb-t">Más</span></button>` +
         `<div class="dd-menu up" id="fmSelMenu" role="menu" hidden>` +
@@ -526,7 +526,7 @@
         ? `<button type="button" class="mini" data-accion="fm-sacar-files" title="Sacar estos archivos un nivel arriba (a la carpeta padre) en disco">${ic("chevl")}<span class="sb-t">Sacar</span></button>`
         : "") +
       `<button type="button" class="mini" data-accion="fm-fav-files" title="Marcar como favorito">${ic("heart")}<span class="sb-t">Favorito</span></button>` +
-      `<button type="button" class="mini danger" data-accion="fm-borrar-sel" title="Enviar a la Papelera de VisionAI (sin borrar aún del disco)">${ic("trash")}<span class="sb-t">Papelera</span></button>` +
+      `<button type="button" class="mini danger" data-accion="fm-borrar-sel" title="Enviar a la Papelera de Saturn (sin borrar aún del disco)">${ic("trash")}<span class="sb-t">Papelera</span></button>` +
       `<span class="dd">` +
       `<button type="button" class="mini" data-accion="fm-sel-mas" aria-haspopup="menu" aria-expanded="false">${ic("chev")}<span class="sb-t">Más</span></button>` +
       `<div class="dd-menu up" id="fmSelMenu" role="menu" hidden>` +
@@ -955,7 +955,7 @@
       `</div>` +
       `<p class="mono ruta" title="${esc(it.ruta)}">${esc(it.ruta)}</p>` +
       `<div class="visor-sec"><h3>${ic("folder")} Archivo en carpeta vinculada</h3>` +
-      `<p class="mu" style="margin-bottom:8px">Visualización 100% interna en VisionAI${it.video ? " con reproductor GPU integrado" : ""}.</p>` +
+      `<p class="mu" style="margin-bottom:8px">Visualización 100% interna en Saturn${it.video ? " con reproductor GPU integrado" : ""}.</p>` +
       `<div class="visor-sec-acc">` +
       `<button type="button" class="btn sm pri" data-accion="fm-visor-persona" data-ruta="${esc(it.ruta)}">${ic("people")} Marcar con persona</button>` +
       `<button type="button" class="btn sm" data-accion="fm-visor-mejorar" data-ruta="${esc(it.ruta)}">${ic("sparkles")} Mejorar IA</button>` +
@@ -967,7 +967,7 @@
       `<button type="button" class="btn sm" data-accion="fm-visor-mover" data-ruta="${esc(it.ruta)}">${ic("folder")} Mover</button>` +
       `<button type="button" class="btn sm" data-accion="fm-visor-sacar" data-ruta="${esc(it.ruta)}" title="Sacar este archivo un nivel arriba (a la carpeta padre)">${ic("chevl")} Sacar</button>` +
       `<span class="visor-acc-sep"></span>` +
-      `<button type="button" class="btn sm danger" data-accion="fm-visor-papelera" data-ruta="${esc(it.ruta)}" title="Enviar a la Papelera de VisionAI (sin borrar aún del disco)">${ic("trash")} Papelera</button>` +
+      `<button type="button" class="btn sm danger" data-accion="fm-visor-papelera" data-ruta="${esc(it.ruta)}" title="Enviar a la Papelera de Saturn (sin borrar aún del disco)">${ic("trash")} Papelera</button>` +
       `</div>`;
 
     const yaAbierto = !!(visor.classList && visor.classList.contains("on") &&
@@ -1076,7 +1076,7 @@
       peligro: true,
       ok: `Enviar ${num(seguras.length)} duplicado${seguras.length === 1 ? "" : "s"} a Papelera`,
       texto:
-        `Se enviarán <b>${num(seguras.length)} archivo${seguras.length === 1 ? "" : "s"} duplicado${seguras.length === 1 ? "" : "s"}</b> ${esc(etiquetaAlcance)} a la <b>Papelera de VisionAI</b> (los archivos no se borran del disco hasta que los elimines desde la pestaña Papelera).<br><br>` +
+        `Se enviarán <b>${num(seguras.length)} archivo${seguras.length === 1 ? "" : "s"} duplicado${seguras.length === 1 ? "" : "s"}</b> ${esc(etiquetaAlcance)} a la <b>Papelera de Saturn</b> (los archivos no se borran del disco hasta que los elimines desde la pestaña Papelera).<br><br>` +
         `Todos los archivos de <b>«${esc(r.origen_nombre)}»</b> permanecerán intactos.`,
     });
     if (!ok) return;
@@ -1509,7 +1509,7 @@
           peligro: true,
           ok: `Enviar ${num(rutas.length)} carpeta${rutas.length === 1 ? "" : "s"} a Papelera`,
           texto:
-            `Las <b>${num(rutas.length)} carpeta${rutas.length === 1 ? "" : "s"}</b> y sus fotos/vídeos se enviarán a la <b>Papelera de VisionAI</b>.<br><br>` +
+            `Las <b>${num(rutas.length)} carpeta${rutas.length === 1 ? "" : "s"}</b> y sus fotos/vídeos se enviarán a la <b>Papelera de Saturn</b>.<br><br>` +
             `<b>No se borrará nada del disco todavía</b>: podrás restaurarlas o borrarlas permanentemente desde la pestaña Papelera.`,
         });
         if (!ok) return true;
@@ -1610,7 +1610,7 @@
           titulo: "Enviar archivos a la Papelera",
           peligro: true,
           ok: `Enviar ${num(rutas.length)} archivo${rutas.length === 1 ? "" : "s"} a Papelera`,
-          texto: `Se enviarán <b>${num(rutas.length)} archivo${rutas.length === 1 ? "" : "s"}</b> a la <b>Papelera de VisionAI</b>. No se borrarán del disco hasta que los elimines en la pestaña Papelera.`,
+          texto: `Se enviarán <b>${num(rutas.length)} archivo${rutas.length === 1 ? "" : "s"}</b> a la <b>Papelera de Saturn</b>. No se borrarán del disco hasta que los elimines en la pestaña Papelera.`,
         });
         if (!ok) return true;
         const del = await safe("gestor_papelera_archivos", rutas);
@@ -1663,7 +1663,7 @@
           titulo: "Enviar archivo a la Papelera",
           peligro: true,
           ok: "Enviar a Papelera",
-          texto: `Se enviará <b>${esc(ruta.split(/[\\/]/).pop() || ruta)}</b> a la <b>Papelera de VisionAI</b> (sin borrar del disco hasta confirmarlo en Papelera).`,
+          texto: `Se enviará <b>${esc(ruta.split(/[\\/]/).pop() || ruta)}</b> a la <b>Papelera de Saturn</b> (sin borrar del disco hasta confirmarlo en Papelera).`,
         });
         if (!ok) return true;
         const del = await safe("gestor_papelera_archivos", [ruta]);

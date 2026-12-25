@@ -46,8 +46,8 @@ def main() -> int:
             import ctypes
             ctypes.windll.user32.MessageBoxW(  # noqa: SLF001 — solo Windows
                 0,
-                "VisionAI Studio 3 no pudo arrancar.\n\n" + texto[-1400:],
-                "VisionAI Studio 3 — error de arranque",
+                "Saturn no pudo arrancar.\n\n" + texto[-1400:],
+                "Saturn — error de arranque",
                 0x10,  # MB_ICONERROR
             )
         except Exception:

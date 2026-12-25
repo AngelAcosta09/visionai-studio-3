@@ -51,6 +51,7 @@ graphify-out/
 # Compilados y paquetes de distribución (se publican en GitHub Releases)
 dist/
 build/
+/Saturn.exe
 /VisionAI Studio 3.exe
 
 # Herramientas exclusivas de la estación de trabajo

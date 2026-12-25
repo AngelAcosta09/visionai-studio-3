@@ -38,17 +38,17 @@ if ($RebuildRust -or -not $existingWhl) {
     }
 }
 
-Write-Host "==> 3/5 Compilando lanzador nativo VisionAI Studio 3.exe..." -ForegroundColor Cyan
+Write-Host "==> 3/5 Compilando lanzador nativo Saturn.exe..." -ForegroundColor Cyan
 $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if (-not (Test-Path $csc)) { throw "No se encontró csc.exe (.NET Framework 4)." }
-$launcherExe = Join-Path $BinDir "VisionAI Studio 3.exe"
+$launcherExe = Join-Path $BinDir "Saturn.exe"
 $launcherCs = Join-Path $Root "installer\launcher\VisionAILauncher.cs"
 & $csc /nologo /target:winexe /optimize+ /platform:x64 /win32icon:"$IcoPath" /r:System.Windows.Forms.dll /out:"$launcherExe" "$launcherCs"
-if ($LASTEXITCODE -ne 0) { throw "Fallo compilando VisionAI Studio 3.exe." }
+if ($LASTEXITCODE -ne 0) { throw "Fallo compilando Saturn.exe." }
 # Copiar también en la raíz del proyecto para uso local directo con icono
-Copy-Item -Path $launcherExe -Destination (Join-Path $Root "VisionAI Studio 3.exe") -Force
+Copy-Item -Path $launcherExe -Destination (Join-Path $Root "Saturn.exe") -Force
 
-Write-Host "==> 4/5 Compilando instalador Inno Setup (VisionAI-Studio-3-Setup.exe)..." -ForegroundColor Cyan
+Write-Host "==> 4/5 Compilando instalador Inno Setup (Saturn-Setup.exe)..." -ForegroundColor Cyan
 $isccCandidates = @(
     (Join-Path $env:LOCALAPPDATA "Programs\Inno Setup 6\ISCC.exe"),
     "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
@@ -76,7 +76,7 @@ Get-ChildItem -Path $WheelsDir -Filter "visionai_rust-*.whl" -ErrorAction Silent
 $srcDest = Join-Path $stage "src"
 robocopy (Join-Path $Root "src") $srcDest /E /XD __pycache__ /XF *.pyc *.pyo /NFL /NDL /NJH /NJS /NC /NS /NP | Out-Null
 
-$zipOut = Join-Path $Dist "VisionAI-Studio-3-Portable-win64.zip"
+$zipOut = Join-Path $Dist "Saturn-Portable-win64.zip"
 if (Test-Path $zipOut) { Remove-Item -Force $zipOut }
 Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zipOut -CompressionLevel Optimal
 Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue

@@ -4,9 +4,9 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyTitle("VisionAI Studio 3")]
-[assembly: System.Reflection.AssemblyDescription("Gestor local de fotos y videos con IA y Rust")]
-[assembly: System.Reflection.AssemblyProduct("VisionAI Studio 3")]
+[assembly: System.Reflection.AssemblyTitle("Saturn")]
+[assembly: System.Reflection.AssemblyDescription("Saturn — Gestor local de fotos y videos con IA y Rust")]
+[assembly: System.Reflection.AssemblyProduct("Saturn")]
 [assembly: System.Reflection.AssemblyVersion("3.1.0.0")]
 [assembly: System.Reflection.AssemblyFileVersion("3.1.0.0")]
 
@@ -22,7 +22,7 @@ namespace VisionAILauncher
         {
             try
             {
-                SetCurrentProcessExplicitAppUserModelID("VisionAI.Studio.3");
+                SetCurrentProcessExplicitAppUserModelID("Saturn.App");
             }
             catch
             {
@@ -53,8 +53,8 @@ namespace VisionAILauncher
                 {
                     MessageBox.Show(
                         "No se encontró el entorno de Python ni el asistente de configuración en:\n" + baseDir +
-                        "\n\nVuelve a ejecutar el instalador de VisionAI Studio 3.",
-                        "VisionAI Studio 3",
+                        "\n\nVuelve a ejecutar el instalador de Saturn.",
+                        "Saturn",
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Error
                     );
@@ -78,7 +78,7 @@ namespace VisionAILauncher
                 {
                     MessageBox.Show(
                         "No se pudo iniciar el asistente de configuración:\n\n" + ex.Message,
-                        "VisionAI Studio 3",
+                        "Saturn",
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Error
                     );
@@ -90,7 +90,7 @@ namespace VisionAILauncher
             {
                 MessageBox.Show(
                     "Falta el archivo launcher.pyw en:\n" + baseDir,
-                    "VisionAI Studio 3",
+                    "Saturn",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error
                 );
@@ -115,9 +115,9 @@ namespace VisionAILauncher
             catch (Exception ex)
             {
                 MessageBox.Show(
-                    "No se pudo abrir VisionAI Studio 3:\n\n" + ex.Message +
-                    "\n\nPuedes reparar el entorno desde el Menú Inicio > Reparar entorno VisionAI.",
-                    "VisionAI Studio 3",
+                    "No se pudo abrir Saturn:\n\n" + ex.Message +
+                    "\n\nPuedes reparar el entorno desde el Menú Inicio > Reparar entorno Saturn.",
+                    "Saturn",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error
                 );

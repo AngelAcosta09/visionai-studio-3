@@ -24,7 +24,7 @@ from .themes_registry import fondo_tema
 WEB_DIR = Path(__file__).resolve().parent / "web"
 INDEX = WEB_DIR / "index.html"
 ICONO_ICO = WEB_DIR / "assets" / "visionai.ico"
-APP_USER_MODEL_ID = "VisionAI.Studio.3"
+APP_USER_MODEL_ID = "Saturn.App"
 
 
 def _fijar_app_user_model_id() -> None:
@@ -62,7 +62,7 @@ def main() -> int:
     except Exception:
         modo_inicial = "oscuro"
     win = webview.create_window(
-        "VisionAI",
+        "Saturn",
         str(INDEX),
         js_api=api,
         width=1360,

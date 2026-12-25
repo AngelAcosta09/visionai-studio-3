@@ -1,11 +1,11 @@
 ; VisionAI Studio 3 — Instalador nativo para Windows 10/11 (Inno Setup 6)
 ; Instalación por usuario (%LOCALAPPDATA%\VisionAI Studio 3) sin requerir UAC/administrador.
 
-#define MyAppName "VisionAI Studio 3"
+#define MyAppName "Saturn"
 #define MyAppVersion "3.1.0"
-#define MyAppPublisher "Angel Acosta — VisionAI"
+#define MyAppPublisher "Angel Acosta — Saturn"
 #define MyAppURL "https://github.com/AngelAcosta09/visionai-studio-3"
-#define MyAppExeName "VisionAI Studio 3.exe"
+#define MyAppExeName "Saturn.exe"
 
 [Setup]
 AppId={{8D7E4A6F-5B21-4D8C-9F3A-2C6E1A94B703}
@@ -16,13 +16,13 @@ AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}/issues
 AppUpdatesURL={#MyAppURL}/releases
-DefaultDirName={localappdata}\VisionAI Studio 3
+DefaultDirName={localappdata}\Saturn
 DefaultGroupName={#MyAppName}
 AllowNoIcons=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=..\dist
-OutputBaseFilename=VisionAI-Studio-3-Setup
+OutputBaseFilename=Saturn-Setup
 SetupIconFile=..\src\visionai\gui_web\web\assets\visionai.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName}
@@ -41,8 +41,8 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "Crear acceso directo en el Escritorio"; GroupDescription: "Accesos directos:"
 
 [Files]
-; Ejecutable lanzador nativo con el icono oficial de VisionAI
-Source: "..\dist\bin\VisionAI Studio 3.exe"; DestDir: "{app}"; Flags: ignoreversion
+; Ejecutable lanzador nativo con el icono oficial de Saturn
+Source: "..\dist\bin\Saturn.exe"; DestDir: "{app}"; Flags: ignoreversion
 ; Archivos raíz del proyecto
 Source: "..\launcher.pyw"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\VisionAI_Studio.bat"; DestDir: "{app}"; Flags: ignoreversion
@@ -60,10 +60,10 @@ Source: "..\src\*"; DestDir: "{app}\src"; Flags: ignoreversion recursesubdirs cr
 Source: "..\dist\wheels\visionai_rust-*.whl"; DestDir: "{app}\wheels"; Flags: ignoreversion skipifsourcedoesntexist
 
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; Comment: "Abrir VisionAI Studio 3"
-Name: "{group}\Reparar entorno VisionAI"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--setup"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; Comment: "Reinstalar o reparar el entorno Python/GPU"
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; Comment: "Abrir Saturn"
+Name: "{group}\Reparar entorno Saturn"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--setup"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; Comment: "Reinstalar o reparar el entorno Python/GPU"
 Name: "{group}\Desinstalar {#MyAppName}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; Tasks: desktopicon; Comment: "Abrir VisionAI Studio 3"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; Tasks: desktopicon; Comment: "Abrir Saturn"
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Parameters: "--setup"; Description: "Configurar entorno automático y abrir {#MyAppName}"; Flags: nowait postinstall skipifsilent

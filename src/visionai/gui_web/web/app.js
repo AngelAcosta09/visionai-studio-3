@@ -968,7 +968,7 @@ function sincronizarAjustesTemaYModo() {
   if (nota) {
     const tObj = (window.VisionAIThemes && window.VisionAIThemes.buscarTema(S.tema, TEMAS_INFO)) || null;
     const tInfo = (typeof TEMAS_INFO !== "undefined" ? TEMAS_INFO.find(t => t[0] === S.tema) : null);
-    nota.textContent = `VisionAI Studio 3 · Tema actual: ${(tObj && tObj.nombre) || (tInfo && tInfo[1]) || S.tema}.`;
+    nota.textContent = `Saturn · Tema actual: ${(tObj && tObj.nombre) || (tInfo && tInfo[1]) || S.tema}.`;
   }
 }
 async function setTema(t) { transicionTema(); aplicarTema(t); sincronizarAjustesTemaYModo(); await api("guardar_ajustes", t, S.modo).catch(() => {}); }
@@ -1770,7 +1770,7 @@ function _contenidoBloqueCarpetas(carpetas, excluidas = [], opts = {}) {
           (conSub
             ? `<button class="mini ${abierta ? "on" : ""}" data-accion="subcarp-toggle" data-r="${esc(c.ruta)}" data-raiz="${esc(c.ruta)}" title="Explorar y desvincular subcarpetas dentro de esta carpeta">${ic("folder")} ${abierta ? "Ocultar subcarpetas" : "Subcarpetas"}</button>`
             : "") +
-          `<button class="mini danger" data-accion="carpeta-desvincular" data-r="${esc(c.ruta)}" title="Retirar esta carpeta de VisionAI sin borrar ningún archivo del disco">${ic("x")} Desvincular</button>` +
+          `<button class="mini danger" data-accion="carpeta-desvincular" data-r="${esc(c.ruta)}" title="Retirar esta carpeta de Saturn sin borrar ningún archivo del disco">${ic("x")} Desvincular</button>` +
           `</div></div>` + arbolHtml + `</div>`;
       }).join("")
     : `<p class="mu">Todavía no hay carpetas vinculadas al catálogo.</p>`;
@@ -4037,7 +4037,7 @@ function renderRight() {
       `<div class="how-row">${ic("user")}<span><b>Asignar</b>: selecciona fotos en la galería → «Rostros → persona».</span></div>` +
       `<div class="how-row">${ic("x")}<span><b>No pertenece</b>: el rechazo se conserva al volver a analizar y puede deshacerse.</span></div></div>`;
   } else {
-    cr.innerHTML = `<div class="card glass"><h3>VisionAI Studio 3</h3><p class="mu">Organización local de fotos con IA. Tus archivos son tuyos: la app nunca los mueve ni los borra sin que tú lo digas.</p></div>`;
+    cr.innerHTML = `<div class="card glass"><h3>Saturn</h3><p class="mu">Organización local de fotos con IA. Tus archivos son tuyos: la app nunca los mueve ni los borra sin que tú lo digas.</p></div>`;
   }
   decorarPanelDerecho(cr);
 }
@@ -6583,7 +6583,7 @@ async function manejarAccion(btn, ev = null) {
         titulo: `Desvincular ${num(rutas.length)} carpeta${rutas.length === 1 ? "" : "s"}`,
         peligro: true,
         ok: `Desvincular ${num(rutas.length)}`,
-        texto: `Las <b>${num(rutas.length)} carpeta${rutas.length === 1 ? "" : "s"}</b> elegidas dejarán de leerse en VisionAI, saldrán del catálogo y se omitirán al sincronizar. <b>Tus archivos en el disco NO se borran ni modifican.</b>${muestra}`,
+        texto: `Las <b>${num(rutas.length)} carpeta${rutas.length === 1 ? "" : "s"}</b> elegidas dejarán de leerse en Saturn, saldrán del catálogo y se omitirán al sincronizar. <b>Tus archivos en el disco NO se borran ni modifican.</b>${muestra}`,
       });
       if (!ok) return;
       const r = await safe("carpetas_desvincular_lote", rutas);
@@ -6899,7 +6899,7 @@ async function manejarAccion(btn, ev = null) {
         titulo: `Desvincular ${num(rutas.length)} carpeta${rutas.length === 1 ? "" : "s"}`,
         peligro: true,
         ok: `Desvincular ${num(rutas.length)}`,
-        texto: `Las <b>${num(rutas.length)} carpeta${rutas.length === 1 ? "" : "s"}</b> elegidas dejarán de leerse en VisionAI y sus entradas saldrán del catálogo. <b>Tus archivos originales en el disco NO se borran ni modifican.</b>`,
+        texto: `Las <b>${num(rutas.length)} carpeta${rutas.length === 1 ? "" : "s"}</b> elegidas dejarán de leerse en Saturn y sus entradas saldrán del catálogo. <b>Tus archivos originales en el disco NO se borran ni modifican.</b>`,
       });
       if (!ok) return;
       const r = await safe("carpetas_desvincular_lote", rutas);
@@ -6919,7 +6919,7 @@ async function manejarAccion(btn, ev = null) {
         titulo: `Mover ${num(rutas.length)} carpeta${rutas.length === 1 ? "" : "s"} a la papelera`,
         peligro: true,
         ok: `Enviar a papelera`,
-        texto: `Todos los archivos de las <b>${num(rutas.length)} carpeta${rutas.length === 1 ? "" : "s"}</b> seleccionadas pasarán a la papelera de VisionAI (recuperables 30 días; desde Papelera podrás borrarlos definitivamente del disco).`,
+        texto: `Todos los archivos de las <b>${num(rutas.length)} carpeta${rutas.length === 1 ? "" : "s"}</b> seleccionadas pasarán a la papelera de Saturn (recuperables 30 días; desde Papelera podrás borrarlos definitivamente del disco).`,
       });
       if (!ok) return;
       const r = await safe("carpetas_papelera_lote", rutas);
@@ -8340,7 +8340,7 @@ async function manejarAccion(btn, ev = null) {
       }
       const ok = await dlgConfirm({
         titulo: "Desvincular carpeta de la app",
-        texto: `La carpeta <span class="mono">${esc(ruta)}</span> dejará de leerse en VisionAI y sus entradas saldrán del catálogo. <b>Tus fotos y vídeos originales en el disco NO se borran ni modifican.</b>`,
+        texto: `La carpeta <span class="mono">${esc(ruta)}</span> dejará de leerse en Saturn y sus entradas saldrán del catálogo. <b>Tus fotos y vídeos originales en el disco NO se borran ni modifican.</b>`,
         ok: "Desvincular carpeta", peligro: true,
       });
       if (!ok) return;

@@ -1,16 +1,16 @@
-# Guía de uso y modelos · VisionAI Studio 3
+# Guía de uso y modelos · Saturn
 
 [Portada e instalación](README.md) · [Temas personalizados](src/visionai/gui_web/web/themes/README.md) · [Auditoría técnica](docs/auditoria.md) · [Contribuir](CONTRIBUTING.md) · [Privacidad](SECURITY.md)
 
 ## Inicio en Windows
 
-Para la mayoría de usuarios, descarga **`VisionAI-Studio-3-Setup.exe`** desde [GitHub Releases](https://github.com/AngelAcosta09/visionai-studio-3/releases/latest): instala la app en `%LOCALAPPDATA%\VisionAI Studio 3`, configura Python 3.12 + GPU/CPU + Rust automáticamente y crea accesos directos con el icono oficial de VisionAI.
+Para la mayoría de usuarios, descarga **`Saturn-Setup.exe`** desde [GitHub Releases](https://github.com/AngelAcosta09/visionai-studio-3/releases/latest): instala la app en `%LOCALAPPDATA%\Saturn`, configura Python 3.12 + GPU/CPU + Rust automáticamente y crea accesos directos con el icono oficial de Saturn.
 
 Si trabajas desde el repositorio fuente, sigue la [instalación desde código fuente](README.md#opción-2--desde-el-código-fuente-desarrolladores) con el entorno `.venv` en la raíz del proyecto:
 
 | Entrada | Uso |
 | :--- | :--- |
-| `VisionAI Studio 3.exe` | Lanzador nativo de Windows sin consola y con el icono oficial (si falta `.venv`, abre el asistente gráfico). |
+| `Saturn.exe` | Lanzador nativo de Windows sin consola y con el icono oficial (si falta `.venv`, abre el asistente gráfico). |
 | `VisionAI_Studio.bat` | Abre la ventana con consola para diagnóstico. |
 | `.venv\Scripts\pythonw.exe launcher.pyw` | Inicia en modo escritorio sin ventana de consola (`salida/error.log` registra incidencias). |
 | `.venv\Scripts\python.exe -m visionai.gui_web` | Inicia desde CMD directamente (el `.pth` en `.venv` resuelve `src`). |
