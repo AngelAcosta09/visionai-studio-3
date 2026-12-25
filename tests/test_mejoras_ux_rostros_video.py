@@ -249,10 +249,8 @@ def test_contratos_ui_selbar_arrastre_estimacion_y_video_dual():
     assert 'data-accion="sync-disco"' in js
     assert 'iniciarSyncAutomatico' in js
 
-    # 9. Selección múltiple de carpetas, slider global y «No pertenece» directo en Personas/Visor
-    assert 'id="selbarCarp"' in html
-    assert 'data-accion="carp-desvincular-lote"' in html
-    assert 'data-accion="carp-papelera-lote"' in html
+    # 9. Selección múltiple de carpetas (gestor Rust `#selbarFm`), slider global y «No pertenece» directo en Personas/Visor
+    assert 'id="selbarFm"' in html
     assert 'id="btnSelNoPertenece"' in html
     assert 'data-accion="pers-foto-rechazar"' in html
     assert 'data-accion="visor-cara-rechazar"' in js
@@ -323,7 +321,7 @@ def test_contratos_ui_selbar_arrastre_estimacion_y_video_dual():
     assert '<a href="#" data-vista="albumes" title="Álbumes"><svg class="ic"><use href="#i-book"/></svg>' in html
     assert 'if (col !== "0") b.classList.add("nav-colapsada")' in html
     assert 'id="ajSeccionIndexar"' in js
-    assert 'id="carpIndiceVista"' in js and 'id="carpAbiertaVista"' in js
+    assert 'renderGestorArchivos' in js
     assert 'id="persIndiceVista"' in js and 'id="persAbiertaVista"' in js
     assert 'id="mejEstadoBanner"' in js
     assert 'case "mej-cancelar-prev":' in js
@@ -1164,9 +1162,13 @@ def test_acciones_ligeras_con_tarea_pesada_progreso_colapsable_y_reorganizar_ros
         r_aso = api.caras_asociar([id2], p2)
         assert r_aso["ok"] is True and r_aso.get("directo") is True and r_aso["cambios"] == 1
 
-        # personas_lista devuelve portada_bbox para recorte facial real
+        # Coexistencia (semántica nueva de _asociar_directo con link_ids=None): al
+        # asociar a Luis NO se sobrescribe el enlace de Ana en id2. Ana conserva su
+        # recorte facial real; Luis queda con un enlace manual sin bbox, así que su
+        # portada_bbox es None y la tarjeta cae a la miniatura completa.
         lista_p = {p["id"]: p for p in api.personas_lista()}
-        assert lista_p[p2]["portada_bbox"] == [15, 15, 95, 95]
+        assert lista_p[p1]["portada_bbox"] == [15, 15, 95, 95]  # Ana intacta (no pisada)
+        assert lista_p[p2]["portada_bbox"] is None               # Luis coexiste sin bbox propio
     finally:
         api._tarea["activa"] = False
         api.cerrar()
@@ -1825,6 +1827,72 @@ def test_hevc_yuvj420p_personas_resumen_y_cero_parpadeo(tmp_path):
     assert 'data-accion="visor-caras-sel-todas"' in app_js
     assert "personas_resumen" in pjs and "persBusqInput" in pjs and 'data-accion="pers-abierta-no-persona"' in pjs
     assert "nodosExistentes" in vjs and "div.appendChild(ex)" in vjs
+
+
+def test_motor_video_interno_fmp4_y_bbox_escala_4k(tmp_path):
+    """Verifica el reproductor interno (100% autocontenido, sin VLC externo):
+    1) _dimensiones_salida calcula 1080x1920 para 4K vertical rotado (3840x2160 @ 90°)
+       y respeta resoluciones <=1080p sin reescalar hacia arriba.
+    2) _avc1_desde_extradata extrae el codec string válido para MediaSource MSE.
+    3) MotorVideoInterno + MediaServer /stream entregan fMP4 chunked válido con
+       cabeceras X-VisionAI-Codec / X-VisionAI-Start-Ms y saltos repetidos en caliente.
+    4) faces.py actualiza el par (time_ms, bbox) conjuntamente; app.js integra
+       iniciarStreamInterno y dimsBbox (2160x3840 vs 1080x1920).
+    """
+    import av
+    import numpy as np
+    import urllib.request
+    from visionai.gui_web.video_engine import (
+        disponible,
+        _dimensiones_salida,
+        _avc1_desde_extradata,
+    )
+    from visionai.gui_web.media_server import MediaServer
+
+    assert disponible() is True
+    # 4K horizontal con rotación 90° (iPhone vertical) -> pre 1920x1080, salida 1080x1920
+    assert _dimensiones_salida(3840, 2160, 90) == (1920, 1080, 1080, 1920)
+    # 720p sin rotación -> se conserva intacto
+    assert _dimensiones_salida(1280, 720, 0) == (1280, 720, 1280, 720)
+    assert _avc1_desde_extradata(bytes([1, 0x64, 0x00, 0x28, 0xFF])) == "avc1.640028"
+
+    # Crear vídeo sintético de 2 segundos en tmp_path y probar /stream end-to-end
+    vid = tmp_path / "prueba.mkv"
+    with av.open(str(vid), mode="w") as oc:
+        st = oc.add_stream("mpeg4", rate=24)
+        st.width, st.height, st.pix_fmt = 320, 240, "yuv420p"
+        for i in range(48):
+            arr = np.full((240, 320, 3), (i * 5) % 255, dtype=np.uint8)
+            fr = av.VideoFrame.from_ndarray(arr, format="rgb24")
+            for p in st.encode(fr):
+                oc.mux(p)
+        for p in st.encode(None):
+            oc.mux(p)
+
+    cat_path = tmp_path / "stream.db"
+    with Catalog(cat_path) as cat:
+        fid = cat.add_file(vid, is_video=True, width=320, height=240, duration=2.0, mtime=10.0, size=vid.stat().st_size)
+
+    ms = MediaServer(cat_path)
+    base = ms.start()
+    try:
+        for t_ms in (0, 1000, 200):
+            with urllib.request.urlopen(f"{base}{fid}/stream?t={t_ms}", timeout=10) as resp:
+                assert resp.status == 200
+                codec = resp.headers.get("X-VisionAI-Codec") or ""
+                assert codec.startswith('video/mp4; codecs="avc1.')
+                raw = resp.read(65536)
+                assert b"ftyp" in raw and b"moov" in raw and b"moof" in raw
+    finally:
+        ms.stop()
+
+    root = Path(__file__).resolve().parent.parent
+    assert not (root / "src" / "visionai" / "gui_web" / "vlc_player.py").exists()
+    faces_py = (root / "src" / "visionai" / "engines" / "faces.py").read_text(encoding="utf-8")
+    assert "prev[0], prev[1], prev[2], prev[3] = time_ms, face.bbox, emb, face.det_score" in faces_py
+    app_js = (root / "src" / "visionai" / "gui_web" / "web" / "app.js").read_text(encoding="utf-8")
+    assert "const dimsBbox =" in app_js and "iniciarStreamInterno" in app_js
+    assert "vlc_abrir" not in app_js and "vlc-nativo" not in app_js
 
 
 

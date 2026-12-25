@@ -39,7 +39,8 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import thumbs, video_cache
+from . import thumbs, video_cache, video_engine
+from .api_gestor import MEDIA_EXTS, _VIDEO_EXTS, decodificar_b64_ruta
 
 
 _RANGO = re.compile(r"bytes=(\d*)-(\d*)")
@@ -309,7 +310,8 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Range, If-None-Match")
         self.send_header("Access-Control-Expose-Headers",
-                         "Content-Length, Content-Range, Accept-Ranges")
+                         "Content-Length, Content-Range, Accept-Ranges, "
+                         "X-VisionAI-Codec, X-VisionAI-Start-Ms, X-VisionAI-Duration-Ms")
 
     def do_OPTIONS(self):
         self.send_response(204)
@@ -330,6 +332,10 @@ class _Handler(BaseHTTPRequestHandler):
         if m and secrets.compare_digest(m.group(1), self.server.token):
             self._servir_media(int(m.group(2)), bool(m.group(3)), cuerpo)
             return
+        m = re.fullmatch(r"/media/([A-Za-z0-9_-]+)/(\d+)/stream", path)
+        if m and secrets.compare_digest(m.group(1), self.server.token):
+            self._servir_stream_interno(int(m.group(2)), cuerpo)
+            return
         m = re.fullmatch(r"/media/([A-Za-z0-9_-]+)/(\d+)/hls/(?:s(\d+)/)?([A-Za-z0-9_.-]+)", path)
         if m and secrets.compare_digest(m.group(1), self.server.token):
             self._servir_hls(int(m.group(2)), m.group(4), cuerpo,
@@ -342,6 +348,18 @@ class _Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/thumb/([A-Za-z0-9_-]+)/(\d+)", path)
         if m and secrets.compare_digest(m.group(1), self.server.token):
             self._servir_thumb(int(m.group(2)), cuerpo)
+            return
+        m = re.fullmatch(r"/fmthumb/([A-Za-z0-9_-]+)", path)
+        if m and secrets.compare_digest(m.group(1), self.server.token):
+            self._servir_fmthumb(cuerpo)
+            return
+        m = re.fullmatch(r"/fmmedia/([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)/stream", path)
+        if m and secrets.compare_digest(m.group(1), self.server.token):
+            self._servir_fmstream(m.group(2), cuerpo)
+            return
+        m = re.fullmatch(r"/fmmedia/([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)", path)
+        if m and secrets.compare_digest(m.group(1), self.server.token):
+            self._servir_fmmedia(m.group(2), cuerpo)
             return
         self.send_error(404, "no encontrado")
 
@@ -368,6 +386,101 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             ctype = mime_de(os.path.splitext(ruta)[1])
         self._servir(ruta, ctype, cuerpo=cuerpo)
+
+    def _param_int(self, nombre: str, defecto: int = 0) -> int:
+        _, _, qs = self.path.partition("?")
+        for parte in qs.split("&"):
+            clave, _, valor = parte.partition("=")
+            if clave == nombre:
+                try:
+                    return int(float(valor))
+                except ValueError:
+                    pass
+        return defecto
+
+    def _servir_stream_interno(self, fid: int, cuerpo: bool):
+        """Flujo fMP4 directo en memoria (HTTP chunked) desde el motor interno PyAV.
+
+        Arranque y seek instantáneos (~15-60 ms en caliente) sin caché en disco,
+        sin subprocesos ffmpeg y sin reproductores externos.
+        """
+        if not video_engine.disponible():
+            self.send_error(503, "motor interno de vídeo no disponible")
+            return
+        row = self._row(fid)
+        if row is None or not row["is_video"] or row["in_trash"]:
+            self.send_error(404, "archivo no encontrado en el catálogo")
+            return
+        ruta = row["path"]
+        if not os.path.isfile(ruta):
+            self.send_error(404, "el archivo ya no existe en disco")
+            return
+        motor = getattr(self.server, "video_engine", None)
+        if motor is None:
+            self.send_error(503, "motor interno no inicializado")
+            return
+        t_ms = max(0, self._param_int("t", 0))
+        try:
+            sesion = motor.obtener(fid, ruta)
+        except Exception:
+            self.send_error(500, "no se pudo abrir el vídeo en el motor interno")
+            return
+        if not cuerpo:
+            self.send_response(200)
+            self._enviar_cors()
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("X-VisionAI-Codec", sesion.codec_mime)
+            self.send_header("X-VisionAI-Start-Ms", str(t_ms))
+            if sesion.duracion_ms > 0:
+                self.send_header("X-VisionAI-Duration-Ms", str(sesion.duracion_ms))
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+
+        abort_http = threading.Event()
+        enviadas_cabeceras = False
+
+        def on_headers(codec_mime: str, start_ms: int, dur_ms: int):
+            nonlocal enviadas_cabeceras
+            if enviadas_cabeceras or abort_http.is_set():
+                return
+            enviadas_cabeceras = True
+            self.send_response(200)
+            self._enviar_cors()
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-VisionAI-Codec", codec_mime)
+            self.send_header("X-VisionAI-Start-Ms", str(int(start_ms)))
+            if dur_ms > 0:
+                self.send_header("X-VisionAI-Duration-Ms", str(int(dur_ms)))
+            self.end_headers()
+
+        def on_chunk(raw: bytes):
+            if abort_http.is_set() or not raw:
+                return
+            try:
+                self.wfile.write(f"{len(raw):x}\r\n".encode("ascii"))
+                self.wfile.write(raw)
+                self.wfile.write(b"\r\n")
+                self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                abort_http.set()
+                self.close_connection = True
+                raise BrokenPipeError()
+
+        try:
+            sesion.stream_fmp4(t_ms, on_headers, on_chunk, abort_externo=abort_http)
+            if enviadas_cabeceras and not abort_http.is_set():
+                try:
+                    self.wfile.write(b"0\r\n\r\n")
+                    self.wfile.flush()
+                except OSError:
+                    self.close_connection = True
+            elif not enviadas_cabeceras and not abort_http.is_set():
+                self.send_error(500, "no se pudieron decodificar fotogramas")
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+            self.close_connection = True
 
     # --- GET/HEAD /thumb/<id>?tam=N (Fase 3: miniaturas de la galería) --------
     #: límites del parámetro ?tam=: no permitir pedir miniaturas descomunales.
@@ -465,7 +578,265 @@ class _Handler(BaseHTTPRequestHandler):
             try:
                 self.wfile.write(raw)
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
-                pass  # el cliente se fue: la miniatura ya se sirvió
+                pass
+
+    def _ruta_permitida_fm(self, ruta: str) -> bool:
+        """Comprueba (con caché TTL de 5 s) que `ruta` pertenezca a una carpeta
+        vinculada activa y no excluida cuando el catálogo tiene raíces configuradas."""
+        ahora = time.monotonic()
+        cache = getattr(self.server, "_fm_raices_cache", None)
+        if cache is None or (ahora - cache[0]) > 5.0:
+            vinc: list[str] = []
+            excl: list[str] = []
+            try:
+                pool = getattr(self.server, "pool_ro", None)
+                con = pool.obtener() if pool is not None else None
+                if con is not None:
+                    for r in con.execute("SELECT path FROM linked_folders").fetchall():
+                        if r[0]:
+                            p = os.path.normcase(os.path.abspath(str(r[0])))
+                            vinc.append(p)
+                    for r in con.execute("SELECT path FROM excluded_folders").fetchall():
+                        if r[0]:
+                            p = os.path.normcase(os.path.abspath(str(r[0])))
+                            excl.append(p)
+            except sqlite3.Error:
+                pass
+            cache = (ahora, vinc, excl)
+            self.server._fm_raices_cache = cache
+        _, vinc, excl = cache
+        if not vinc:
+            return True
+        rn = os.path.normcase(os.path.abspath(ruta))
+
+        def _dentro(path_n: str, raiz_n: str) -> bool:
+            if path_n == raiz_n:
+                return True
+            if raiz_n.endswith(os.sep):
+                return path_n.startswith(raiz_n)
+            return path_n.startswith(raiz_n + os.sep)
+
+        if not any(_dentro(rn, v) for v in vinc):
+            return False
+        if any(_dentro(rn, e) for e in excl):
+            return False
+        return True
+
+    def _servir_fmthumb(self, cuerpo: bool):
+        """Miniatura de solo lectura para imágenes/vídeos explorados en el Gestor de archivos."""
+        _, _, qs = self.path.partition("?")
+        p_b64 = ""
+        for parte in qs.split("&"):
+            clave, _, valor = parte.partition("=")
+            if clave == "p":
+                p_b64 = valor
+                break
+        ruta = decodificar_b64_ruta(p_b64)
+        if not ruta or not os.path.isfile(ruta):
+            self.send_error(404, "archivo no encontrado")
+            return
+        ext = os.path.splitext(ruta)[1].lower()
+        if ext not in MEDIA_EXTS:
+            self.send_error(403, "solo imágenes y vídeos")
+            return
+        if not self._ruta_permitida_fm(ruta):
+            self.send_error(403, "fuera de carpetas vinculadas")
+            return
+        tam = self._tam_pedido()
+        try:
+            st = os.stat(ruta)
+        except OSError:
+            self.send_error(404, "inaccesible")
+            return
+        import zlib
+        crc_ruta = zlib.crc32(os.path.normcase(ruta).encode("utf-8")) & 0xFFFFFFFF
+        etag = f'"fm-{crc_ruta:x}-{st.st_mtime_ns}-{tam}"'
+        if self.headers.get("If-None-Match") == etag:
+            self.send_response(304)
+            self._enviar_cors()
+            self.end_headers()
+            return
+        es_vid = ext in _VIDEO_EXTS
+        raw = None
+        if not es_vid:
+            try:
+                import visionai_rust  # type: ignore
+                if hasattr(visionai_rust, "thumb_bytes_fast"):
+                    raw = visionai_rust.thumb_bytes_fast(ruta, int(tam), 82)
+            except Exception:
+                raw = None
+        if not raw:
+            d = getattr(self.server, "thumbs_dir", None)
+            fid_hash = (crc_ruta & 0x3FFFFFFF) + 900_000_000
+            if d:
+                raw = thumbs.obtener_bytes_cache(ruta, fid_hash, st.st_mtime, tam, d, es_video=es_vid)
+            if not raw:
+                sem = getattr(self.server, "thumb_gen_sem", None)
+                if sem is not None:
+                    sem.acquire()
+                try:
+                    if d:
+                        raw = thumbs.obtener_bytes(ruta, fid_hash, st.st_mtime, tam, d, es_video=es_vid)
+                    else:
+                        raw = thumbs.generar_bytes(ruta, tam, es_video=es_vid)
+                finally:
+                    if sem is not None:
+                        sem.release()
+        if not raw:
+            self.send_error(404, "sin miniatura")
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "image/jpeg")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "public, max-age=86400")
+        self.send_header("ETag", etag)
+        self._enviar_cors()
+        self.end_headers()
+        if cuerpo and self.command != "HEAD":
+            try:
+                self.wfile.write(raw)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass
+
+    def _servir_fmmedia(self, p_b64: str, cuerpo: bool):
+        """Sirve una imagen o vídeo en resolución completa para el visor interno de VisionAI."""
+        ruta = decodificar_b64_ruta(p_b64)
+        if not ruta or not os.path.isfile(ruta):
+            self.send_error(404, "archivo no encontrado")
+            return
+        ext = os.path.splitext(ruta)[1].lower()
+        if ext not in MEDIA_EXTS:
+            self.send_error(403, "solo imágenes y vídeos")
+            return
+        if not self._ruta_permitida_fm(ruta):
+            self.send_error(403, "fuera de carpetas vinculadas")
+            return
+        if ext in _VIDEO_EXTS:
+            ctype = mime_de(ext)
+            self._servir(ruta, ctype, cuerpo=cuerpo)
+            return
+        # Imágenes: servir directo si el navegador las soporta nativamente; si es HEIC/RAW/TIF, convertir a JPEG en vuelo
+        nativas = {
+            ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".jpe": "image/jpeg", ".jfif": "image/jpeg",
+            ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif", ".bmp": "image/bmp",
+            ".avif": "image/avif",
+        }
+        if ext in nativas:
+            self._servir(ruta, nativas[ext], cuerpo=cuerpo, cache="public, max-age=3600")
+            return
+        raw = None
+        try:
+            import visionai_rust  # type: ignore
+            if hasattr(visionai_rust, "thumb_bytes_fast"):
+                raw = visionai_rust.thumb_bytes_fast(ruta, 2400, 90)
+        except Exception:
+            raw = None
+        if not raw:
+            d = getattr(self.server, "thumbs_dir", None)
+            if d:
+                import zlib
+                fid_hash = (zlib.crc32(os.path.normcase(ruta).encode("utf-8")) & 0x3FFFFFFF) + 950_000_000
+                raw = thumbs.obtener_bytes(ruta, fid_hash, os.path.getmtime(ruta), 2048, d, es_video=False)
+            else:
+                raw = thumbs.generar_bytes(ruta, 2048, es_video=False)
+        if not raw:
+            self.send_error(415, "formato de imagen no decodificable")
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "image/jpeg")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "public, max-age=3600")
+        self._enviar_cors()
+        self.end_headers()
+        if cuerpo and self.command != "HEAD":
+            try:
+                self.wfile.write(raw)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass
+
+    def _servir_fmstream(self, p_b64: str, cuerpo: bool):
+        """Flujo fMP4 interno por GPU (video_engine) para cualquier vídeo explorado en Carpetas."""
+        if not video_engine.disponible():
+            self.send_error(503, "motor interno de vídeo no disponible")
+            return
+        ruta = decodificar_b64_ruta(p_b64)
+        if not ruta or not os.path.isfile(ruta):
+            self.send_error(404, "vídeo no encontrado")
+            return
+        ext = os.path.splitext(ruta)[1].lower()
+        if ext not in _VIDEO_EXTS:
+            self.send_error(403, "solo vídeos")
+            return
+        if not self._ruta_permitida_fm(ruta):
+            self.send_error(403, "fuera de carpetas vinculadas")
+            return
+        motor = getattr(self.server, "video_engine", None)
+        if motor is None:
+            self.send_error(503, "motor interno no inicializado")
+            return
+        import zlib
+        clave_neg = -int(zlib.crc32(os.path.normcase(ruta).encode("utf-8")) or 1)
+        t_ms = max(0, self._param_int("t", 0))
+        try:
+            sesion = motor.obtener(clave_neg, ruta)
+        except Exception:
+            self.send_error(500, "no se pudo abrir el vídeo en el motor interno")
+            return
+        if not cuerpo:
+            self.send_response(200)
+            self._enviar_cors()
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("X-VisionAI-Codec", sesion.codec_mime)
+            self.send_header("X-VisionAI-Start-Ms", str(t_ms))
+            if sesion.duracion_ms > 0:
+                self.send_header("X-VisionAI-Duration-Ms", str(sesion.duracion_ms))
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+
+        abort_http = threading.Event()
+        enviadas_cabeceras = False
+
+        def on_headers(codec_mime: str, start_ms: int, dur_ms: int):
+            nonlocal enviadas_cabeceras
+            if enviadas_cabeceras or abort_http.is_set():
+                return
+            enviadas_cabeceras = True
+            self.send_response(200)
+            self._enviar_cors()
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-VisionAI-Codec", codec_mime)
+            self.send_header("X-VisionAI-Start-Ms", str(start_ms))
+            if dur_ms > 0:
+                self.send_header("X-VisionAI-Duration-Ms", str(dur_ms))
+            self.end_headers()
+
+        def write_chunk(datos: bytes) -> bool:
+            if not datos or abort_http.is_set():
+                return False
+            try:
+                self.wfile.write(f"{len(datos):x}\r\n".encode("ascii"))
+                self.wfile.write(datos)
+                self.wfile.write(b"\r\n")
+                self.wfile.flush()
+                return True
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                abort_http.set()
+                return False
+
+        try:
+            sesion.transmitir_desde(t_ms, on_headers, write_chunk, abort_http)
+            if enviadas_cabeceras and not abort_http.is_set():
+                try:
+                    self.wfile.write(b"0\r\n\r\n")
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                    pass
+        except Exception:
+            if not enviadas_cabeceras:
+                self.send_error(500, "error en la transmisión interna")
 
     def _ruta_cache(self, fid, row):
         """MP4 transcodificado de la versión VIGENTE del archivo (o None).
@@ -681,6 +1052,20 @@ class MediaServer:
             return None
         return f"http://127.0.0.1:{self._srv.server_address[1]}/thumb/{self._srv.token}/"
 
+    @property
+    def url_fmthumbs(self) -> str | None:
+        """Endpoint de miniaturas de solo lectura del Gestor de archivos."""
+        if self._srv is None:
+            return None
+        return f"http://127.0.0.1:{self._srv.server_address[1]}/fmthumb/{self._srv.token}"
+
+    @property
+    def url_fmmedia(self) -> str | None:
+        """Prefijo de medios completos y streaming interno GPU del Gestor de archivos."""
+        if self._srv is None:
+            return None
+        return f"http://127.0.0.1:{self._srv.server_address[1]}/fmmedia/{self._srv.token}/"
+
     def start(self):
         if self._srv is not None:
             return self.url_base
@@ -692,6 +1077,7 @@ class MediaServer:
         srv.cache_filas = _CacheFilas()  # TTL 180 s; muere con el servidor
         srv.cache_fallos = _CacheFallos()
         srv.pool_ro = _PoolConexionesRO(self.ruta_catalogo)
+        srv.video_engine = video_engine.MotorVideoInterno() if video_engine.disponible() else None
         srv.thumb_gen_sem = threading.Semaphore(_MAX_GEN_THUMBS)
         srv.token = secrets.token_urlsafe(32)
         srv.daemon_threads = True
@@ -732,6 +1118,9 @@ class MediaServer:
             pool = getattr(srv, "pool_ro", None)
             if pool is not None:
                 pool.cerrar_todas()
+            motor = getattr(srv, "video_engine", None)
+            if motor is not None:
+                motor.cerrar()
             try:
                 srv.shutdown()
                 srv.server_close()

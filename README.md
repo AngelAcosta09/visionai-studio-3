@@ -1,25 +1,74 @@
 <div align="center">
 
+<img src="src/visionai/gui_web/web/assets/visionai.png" alt="Icono de VisionAI Studio 3" width="96" height="96">
+
 # VisionAI Studio 3
 
-**Gestor local de fotos y vídeos con IA acelerada por GPU y Rust — 100 % offline, tus originales nunca se mueven ni se suben a la nube.**
+**Gestor local de fotos y vídeos con IA acelerada por GPU y Rust — 100 % offline, tus originales nunca se suben a la nube.**
 
+[![Descargar Instalador Windows](https://img.shields.io/badge/Descargar%20Instalador-Windows%2010%2F11-B967FF?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/AngelAcosta09/visionai-studio-3/releases/latest)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![Rust PyO3](https://img.shields.io/badge/Rust-PyO3%20%2B%20Rayon-CE422B?style=for-the-badge&logo=rust&logoColor=white)](rust/visionai_rust/)
 [![CUDA GPU](https://img.shields.io/badge/CUDA-PyTorch%20%2B%20NVENC-76B900?style=for-the-badge&logo=nvidia&logoColor=white)](https://developer.nvidia.com/cuda-toolkit)
-[![SQLite WAL](https://img.shields.io/badge/SQLite-WAL%20Local-003B57?style=for-the-badge&logo=sqlite&logoColor=white)](https://www.sqlite.org/)
-[![Windows 10/11](https://img.shields.io/badge/Windows-10%20%2F%2011%20WebView2-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://developer.microsoft.com/microsoft-edge/webview2/)
 [![100% Local](https://img.shields.io/badge/Privacidad-100%25%20Local-16A34A?style=for-the-badge)](SECURITY.md)
 
-[Instalación](#-instalación-rápida) · [Características](#-características-principales) · [Arquitectura](#-arquitectura) · [Rendimiento](#-rendimiento-medido) · [Guía y modelos](README_es.md) · [Temas](src/visionai/gui_web/web/themes/README.md) · [Auditoría](docs/auditoria.md)
+[Descargar e instalar](#-descarga-e-instalación-para-windows) · [Vistas y temas](#-vistas-y-temas) · [Características](#-características-principales) · [Rendimiento](#-rendimiento-medido) · [Guía y modelos](README_es.md) · [Agentes MCP](docs/AGENT_INTERFACE.md)
 
 <br>
 
-![Interfaz de VisionAI Studio 3 con galería de demostración, temáticas y barra de acciones](docs/assets/revision.png)
+![Galería principal de VisionAI Studio 3 con tema Aurora claro](docs/assets/galeria-aurora.png)
 
-*Interfaz con catálogo de demostración de ilustraciones del proyecto. [Ver vista de referencia clásica](docs/assets/galeria.png).*
+*Vista principal de **Galería** (tema **Aurora claro**) con diseño Masonry en proporción real, búsqueda instantánea, modo etiquetar y barra de tamaño.*
 
 </div>
+
+---
+
+## 🎨 Vistas y temas
+
+VisionAI incluye temas en modo **claro y oscuro** (*Aurora*, *Liquid Glass*, *Vaporwave*, *Horror Neo*, *Neumorphism* y temas personalizados JSON en `web/themes/custom/`):
+
+| **Carpetas en Rust** *(Liquid Glass · oscuro)* | **Personas y Rostros** *(Vaporwave · oscuro)* |
+| :---: | :---: |
+| ![Carpetas vinculadas en Rust con tema Liquid Glass oscuro](docs/assets/carpetas-glass.png) | ![Personas y rostros con tema Vaporwave oscuro](docs/assets/personas-vaporwave.png) |
+
+| **Duplicados seguros** *(Horror Neo · oscuro)* | **Mejorar IA en GPU** *(Neumorphism · claro)* |
+| :---: | :---: |
+| ![Duplicados exactos y visuales con tema Horror Neo oscuro](docs/assets/duplicados-hneu.png) | ![Mejorar con IA en GPU con tema Neumorphism claro](docs/assets/mejorar-neu.png) |
+
+---
+
+## 📦 Descarga e instalación para Windows
+
+### Opción 1 · Instalador fácil *(recomendado para cualquier usuario)*
+
+No necesitas instalar Python, Git ni compiladores manualmente:
+
+1. Descarga **`VisionAI-Studio-3-Setup.exe`** desde la página de **[Último lanzamiento (Releases)](https://github.com/AngelAcosta09/visionai-studio-3/releases/latest)**.
+2. Ejecuta el instalador (instala en `%LOCALAPPDATA%\VisionAI Studio 3`, sin permisos de administrador).
+3. Al finalizar, el **asistente visual automático** detecta si tienes GPU NVIDIA (CUDA) o CPU estándar, prepara Python 3.12, activa la extensión nativa en **Rust precompilada** y crea los accesos directos en el **Escritorio** y **Menú Inicio** con el icono oficial de VisionAI.
+
+> También encontrarás **`VisionAI-Studio-3-Portable-win64.zip`** en Releases si prefieres descomprimir y abrir `VisionAI Studio 3.exe` sin instalador.
+
+### Opción 2 · Desde el código fuente *(desarrolladores)*
+
+Requisitos en Windows 10/11: **Python 3.12**, **[uv](https://docs.astral.sh/uv/)** y **[WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)**.
+
+```bat
+git clone https://github.com/AngelAcosta09/visionai-studio-3.git
+cd visionai-studio-3
+set "PYTHONPATH="
+uv venv --python 3.12 .venv
+uv pip install --python .venv\Scripts\python.exe -r requirements.txt
+VisionAI_Studio.bat
+```
+
+Para compilar la extensión nativa en Rust y generar el instalador `.exe` y el `.zip` portátil:
+
+```bat
+uv pip install --python .venv\Scripts\python.exe maturin
+powershell -ExecutionPolicy Bypass -File installer\build_installer.ps1 -RebuildRust
+```
 
 ---
 
@@ -27,27 +76,27 @@
 
 | Módulo | Qué hace |
 | :--- | :--- |
-| **Galería ultrarrápida** | Masonry en proporción real o **Cuadrícula perfecta**, scroll infinito con paginación keyset, **virtualización bidireccional** (descarga bloques fuera de pantalla y libera RAM/VRAM) e **hibernación automática de pestañas**. |
-| **Modo Etiquetar** | Flujo de revisión rápida para asignar temáticas, asociar personas o confirmar el etiquetado de la IA; los elementos revisados se ocultan de pendientes sin borrarse y su estado persiste en SQLite. |
-| **Carpetas y Álbumes** | Exploración por estructura real en disco (agrupando subcarpetas `Fotos` / `Vídeos`), desvinculación selectiva de carpetas/subcarpetas sin tocar el disco, y álbumes virtuales con selección múltiple por arrastre. |
-| **Personas y Rostros** | Detección en fotos y vídeos con `buffalo_l`, agrupación por centroides L2 (sin efecto bola de nieve), **Reorganizar rostros**, recorte facial centrado en tarjetas, elección de portada y recuadros interactivos estilo Facebook en el visor. |
-| **Duplicados seguros** | Separación estricta entre copias exactas (**SHA-256**) y visualmente similares (**pHash CUDA + DINOv2**). Filtrado instantáneo por carpeta protegida sobre resultados previos y borrado masivo limitado a exactos. |
-| **Mejorar IA en GPU** | Restauración y escalado local de fotos y vídeos (1080p / 4K) con **Real-ESRGAN**, **4x-UltraSharp**, filtros FFmpeg NVENC y soporte **SeedVR2**, con comparativa Antes/Después sin tocar el original. |
-| **Motor híbrido Rust + GPU** | Extensión nativa `visionai_rust` (PyO3 + Rayon + `zune-jpeg` SIMD + `fast_image_resize`) con fallback transparente a Python puro. Análisis paralelo **Duplicados + Rostros a la vez**. |
-| **Temas extensibles** | 6 temas integrados en modo claro y oscuro (**Aurora**, **Liquid Glass**, **Neumórfico**, **Vaporwave**, **Horror Neo** y **Minimal**), más registro automático de temas JSON en `web/themes/custom/`. |
+| **Galería ultrarrápida** | Masonry en proporción real o **Cuadrícula perfecta**, scroll infinito keyset, **virtualización bidireccional** (libera RAM/VRAM fuera de pantalla), orden por temáticas y **Modo Etiquetar**. |
+| **Carpetas en Rust** | Gestor nativo restringido a carpetas vinculadas con mosaicos 2×2, arrastrar y soltar para mover, crear/renombrar/agrupar/sacar de carpeta en disco, duplicados por carpeta y **actualización automática ante cambios externos en disco**. |
+| **Personas y Rostros** | Detección en fotos y vídeos (`buffalo_l`), agrupación por centroides L2, selección de minutos detectados con recuadro azul interactivo, dibujo manual de rostros, coexistencia de varias personas y fusión rápida. |
+| **Reproductor interno GPU** | Decodificación y transmisión fMP4 en proceso (PyAV/FFmpeg NVENC) para reproducir `.MOV`, HEVC, 10-bit y cualquier vídeo al instante sin saltos ni bloqueos al avanzar en la línea de tiempo. |
+| **Duplicados seguros** | Separación estricta entre copias exactas (**SHA-256**) y similares visuales (**pHash CUDA + DINOv2**), búsqueda dentro de una carpeta o de una carpeta contra el resto, y cálculo real de espacio a liberar. |
+| **Mejorar IA en GPU** | Restauración y escalado local de fotos y vídeos (1080p / 4K) con **Real-ESRGAN**, **4x-UltraSharp**, filtros NVENC y **SeedVR2**, con pausa/reanudación, cancelación y comparativa Antes/Después. |
+| **Motor híbrido Rust + MCP** | Extensión `visionai_rust` (PyO3 + Rayon + `zune-jpeg` SIMD) con fallback automático a Python puro, más interfaz **CLI y servidor MCP** lista para agentes en [docs/AGENT_INTERFACE.md](docs/AGENT_INTERFACE.md). |
 
 ---
 
 ## 🏗 Arquitectura
 
-El proyecto mantiene una separación estricta por capas: `engines/` nunca importa `core/` ni la interfaz, y `core/` nunca depende de la GUI.
+Separación estricta por capas: `engines/` nunca importa `core/` ni la interfaz, y `core/` nunca depende de la GUI.
 
 ```mermaid
 flowchart LR
     UI["WebView2 UI\n(HTML/CSS + JS modular\n+ virtual_chunks.js)"] <-->|"puente pywebview"| API["Capa Api\n(gui_web/api*.py)"]
-    UI <-->|"HTTP loopback 127.0.0.1\nRange / HLS / ?face="| MS["MediaServer\n(pool SQLite RO +\ncaché miniaturas)"]
+    UI <-->|"HTTP loopback 127.0.0.1\nRange / fMP4 / ?face="| MS["MediaServer\n(pool SQLite RO +\nvideo_engine GPU)"]
     API --> CORE["Núcleo\n(Catalog SQLite WAL,\nduplicates, library_analysis,\nsync_disco)"]
     API --> ENG["Motores IA y Rust\n(SigLIP 2 · DINOv2 · buffalo_l\nReal-ESRGAN · SeedVR2\nvisionai_rust SIMD/Rayon)"]
+    AGENT["Agente CLI / MCP\n(visionai.agent)"] --> API
     CORE --> DB[("salida/catalog.db\n(SQLite WAL)")]
     MS --> DB
 ```
@@ -70,34 +119,6 @@ Mediciones reales sobre un catálogo de **~66 000 archivos** en Windows 11 (Pyth
 
 ---
 
-## 🚀 Instalación rápida
-
-Requisitos en Windows 10/11: **Python 3.12**, **[uv](https://docs.astral.sh/uv/)**, **[WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)** y **FFmpeg / ffprobe** en `PATH` (para reproducción HLS y restauración de vídeo).
-
-```bat
-git clone https://github.com/AngelAcosta09/visionai-studio-3.git
-cd visionai-studio-3
-set "PYTHONPATH="
-uv venv --python 3.12 .venv
-uv pip install --python .venv\Scripts\python.exe -r requirements.txt
-VisionAI_Studio.bat
-```
-
-### Extensión nativa en Rust *(opcional, muy recomendada)*
-
-Si tienes [Rust](https://rustup.rs/) y MSVC Build Tools instalados, compila el módulo nativo en el entorno virtual (si no está compilado, la app usa automáticamente Python puro):
-
-```bat
-uv pip install --python .venv\Scripts\python.exe maturin
-.venv\Scripts\maturin.exe develop --release --manifest-path rust\visionai_rust\Cargo.toml
-```
-
-### Modelos locales
-
-La exploración y el registro rápido funcionan al instante sin descargar modelos. Para clasificación, duplicados visuales, rostros y restauración en GPU, consulta las rutas y comandos de preparación única en **[README_es.md](README_es.md#modelos)**.
-
----
-
 ## 📁 Estructura del repositorio
 
 ```text
@@ -105,16 +126,15 @@ visionai-studio-3/
 ├── src/visionai/
 │   ├── config.py              # Rutas, umbrales y configuración central
 │   ├── cli.py                 # Interfaz de línea de comandos (salida JSON)
-│   ├── gallery.py             # Coordinación de galería facial y correcciones
+│   ├── agent/                 # Servidor MCP stdio y CLI JSON para agentes
 │   ├── core/                  # Catálogo SQLite WAL, registro, sync, duplicados e informes
 │   ├── engines/               # SigLIP 2, DINOv2, buffalo_l, Real-ESRGAN, SeedVR2 y puente Rust
-│   └── gui_web/               # Ventana pywebview, API modular, MediaServer HTTP y frontend
-│       └── web/               # HTML/CSS, js/ (virtual_chunks, personas, mejorar, ajustes, themes)
-│                              # y themes/ (registry.json + carpeta custom/)
-├── rust/visionai_rust/        # Crate Rust (PyO3 + Rayon + zune-jpeg + fast_image_resize)
+│   └── gui_web/               # Ventana pywebview, API modular, MediaServer, video_engine y web/
+├── rust/visionai_rust/        # Crate Rust (PyO3 + Rayon + zune-jpeg + file_manager)
+├── installer/                 # Instalador Inno Setup 6, lanzador .exe nativo y asistente GUI
+├── scripts/                   # Generador del icono oficial, benchmarks y smoke tests
 ├── tests/                     # Suite de pruebas unitarias, integración, seguridad y paridad Rust
-├── benchmarks/                # Benchmarks reproducibles Rust vs Python
-├── docs/                      # Auditoría técnica, activos de demostración y especificaciones
+├── docs/                      # Auditoría técnica, guía MCP y capturas de demostración
 ├── VisionAI_Studio.bat        # Lanzador con consola de diagnóstico
 └── launcher.pyw               # Lanzador silencioso para escritorio de Windows
 ```
@@ -124,5 +144,5 @@ visionai-studio-3/
 ## 🔒 Privacidad y seguridad de tus originales
 
 - **100 % local en ejecución**: no se envía ninguna imagen, metadato ni telemetría fuera de tu equipo; el servidor multimedia interno escucha exclusivamente en `127.0.0.1` con token aleatorio y CORS limitado a loopback.
-- **Originales protegidos**: añadir carpetas, crear álbumes, etiquetar o mover a la papelera de la app nunca mueve ni renombra tus archivos. El borrado definitivo desde la papelera exige doble confirmación y verifica la huella del archivo (`mtime_ns + size + sha256`) antes de tocar el disco.
-- Consulta [SECURITY.md](SECURITY.md) y [README_es.md#licencias](README_es.md#licencias) para detalles de privacidad y licencias de modelos de terceros.
+- **Originales protegidos**: añadir carpetas, crear álbumes, etiquetar o mover a la papelera de la app nunca borra del disco hasta que confirmes en la Papelera (doble confirmación + verificación de huella `mtime_ns + size + sha256`).
+- Consulta [SECURITY.md](SECURITY.md) y [README_es.md](README_es.md) para modelos locales, diagnóstico y licencias de terceros.

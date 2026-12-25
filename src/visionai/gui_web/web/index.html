@@ -13,6 +13,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VisionAI</title>
+<link rel="icon" type="image/x-icon" href="favicon.ico">
+<link rel="icon" type="image/png" href="assets/visionai.png">
 <link rel="stylesheet" href="app.css">
 </head>
 <body data-th="aurora" class="arrancando">
@@ -118,10 +120,10 @@
     </div>
     <nav id="nav" aria-label="Secciones">
       <a href="#" data-vista="galeria" class="on" title="Galería"><svg class="ic"><use href="#i-grid"/></svg> <span class="nav-lbl">Galería</span> <span class="cnt" id="cntGaleria"></span></a>
-      <a href="#" data-vista="carpetas" title="Ver fotos y vídeos por carpetas"><svg class="ic"><use href="#i-folder"/></svg> <span class="nav-lbl">Carpetas</span> <span class="cnt" id="cntCarpetas"></span></a>
       <a href="#" data-vista="albumes" title="Álbumes"><svg class="ic"><use href="#i-book"/></svg> <span class="nav-lbl">Álbumes</span> <span class="cnt" id="cntAlbumes"></span></a>
       <a href="#" data-vista="personas" title="Personas"><svg class="ic"><use href="#i-people"/></svg> <span class="nav-lbl">Personas</span> <span class="cnt" id="cntPersonas"></span></a>
       <a href="#" data-vista="duplicados" title="Duplicados"><svg class="ic"><use href="#i-copy"/></svg> <span class="nav-lbl">Duplicados</span> <span class="badge" id="badgeDups" hidden></span></a>
+      <a href="#" data-vista="carpetas" title="Gestionar carpetas vinculadas en disco"><svg class="ic"><use href="#i-folder"/></svg> <span class="nav-lbl">Carpetas</span> <span class="cnt" id="cntCarpetas"></span></a>
       <a href="#" data-vista="mejorar" title="Mejorar fotos y vídeos con IA local"><svg class="ic"><use href="#i-sparkles"/></svg> <span class="nav-lbl">Mejorar IA</span> <span class="cnt" id="cntMejorar"></span></a>
       <a href="#" data-vista="papelera" title="Papelera"><svg class="ic"><use href="#i-trash"/></svg> <span class="nav-lbl">Papelera</span> <span class="cnt" id="cntPapelera"></span></a>
       <a href="#" data-vista="informe" title="Informe"><svg class="ic"><use href="#i-chart"/></svg> <span class="nav-lbl">Informe</span></a>
@@ -196,6 +198,8 @@
         <div class="dd-menu up" id="selMenu" role="menu" aria-label="Más acciones sobre la selección" hidden>
           <span class="dd-grp" aria-hidden="true">Organizar</span>
           <button class="dd-opt" role="menuitem" data-accion="album-add" aria-label="Añadir la selección a un álbum"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg> Añadir a álbum</button>
+          <button class="dd-opt" role="menuitem" data-accion="mover-carpeta" aria-label="Mover la selección a otra carpeta vinculada en disco"><svg class="ic" aria-hidden="true"><use href="#i-arrow"/></svg> Mover a carpeta…</button>
+          <button class="dd-opt" role="menuitem" data-accion="sacar-carpeta" aria-label="Sacar la selección a la carpeta padre en disco"><svg class="ic" aria-hidden="true"><use href="#i-chevl"/></svg> Sacar de su carpeta</button>
           <button class="dd-opt" role="menuitem" data-accion="tematica-asignar" aria-label="Mover la selección a una temática"><svg class="ic" aria-hidden="true"><use href="#i-sparkles"/></svg> Mover a temática</button>
           <button class="dd-opt" role="menuitem" data-accion="tematica-quitar" aria-label="Quitar la temática de la selección"><svg class="ic" aria-hidden="true"><use href="#i-minus"/></svg> Quitar temática</button>
           <span class="dd-grp" aria-hidden="true">Rostros</span>
@@ -218,16 +222,8 @@
       <button class="mini" data-accion="pers-sel-limpiar" title="Descartar selección"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
 
-    <!-- barra de selección de carpetas (pestaña Carpetas) -->
-    <div class="selbar glass" id="selbarCarp" hidden>
-      <span class="sb-n"><b id="selNCarp">0</b>&nbsp;<span id="selPalCarp">carpetas</span></span>
-      <span class="sb-sep" aria-hidden="true"></span>
-      <button class="mini" data-accion="carp-sel-todo" aria-label="Seleccionar todas las carpetas" title="Seleccionar todas las carpetas visibles"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg><span class="sb-t">Seleccionar todo</span></button>
-      <button class="mini" data-accion="carp-desvincular-lote" aria-label="Desvincular las carpetas seleccionadas del catálogo" title="Dejar de leer estas carpetas en la app (no borra archivos del disco)"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg><span class="sb-t">Desvincular</span></button>
-      <button class="mini danger" data-accion="carp-papelera-lote" aria-label="Enviar a la papelera los archivos de las carpetas seleccionadas" title="Enviar todos los archivos de estas carpetas a la papelera (recuperables 30 días)"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg><span class="sb-t">Papelera</span></button>
-      <span class="sb-sep" aria-hidden="true"></span>
-      <button class="mini sb-ico" data-accion="carp-sel-limpiar" aria-label="Descartar selección de carpetas" title="Descartar selección"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
-    </div>
+    <!-- barra de selección flotante de Carpetas en Rust (mismo patrón que el resto de la app) -->
+    <div class="selbar glass" id="selbarFm" hidden></div>
 
     <!-- barra de selección de álbumes (pestaña Álbumes) -->
     <div class="selbar glass" id="selbarAlb" hidden>
@@ -284,8 +280,10 @@
 <script src="js/themes.js"></script>
 <script src="js/virtual_chunks.js"></script>
 <script src="app.js"></script>
+<script src="js/gestor_archivos.js"></script>
 <script src="js/personas.js"></script>
 <script src="js/mejorar.js"></script>
 <script src="js/ajustes.js"></script>
+<script src="js/agent_bridge.js"></script>
 </body>
 </html>

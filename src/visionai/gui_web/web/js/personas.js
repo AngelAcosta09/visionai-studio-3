@@ -322,9 +322,9 @@ async function renderPersonas(vigente = () => S.vista === "personas") {
     : "";
   sec.innerHTML =
     `<div id="persIndiceVista">` +
-    `<div class="greet"><div class="gtext"><h1>Personas</h1>` +
+    `<div class="greet pers-head"><div class="gtext"><h1>Personas</h1>` +
     `<p>Haz clic en una persona para ver sus fotos y vídeos, o pulsa Seleccionar para fusionar o descartar en lote.</p></div>` +
-    `<div class="row-der">` +
+    `<div class="pers-actions">` +
     (personas.length ? `<button class="chip ${S.pers.modoSel ? "on" : ""}" data-accion="pers-modo-sel" title="Seleccionar una o varias personas para fusionar o marcar «no son personas»">${ic("check")} Seleccionar</button>` : "") +
     `<button class="btn" data-accion="deshacer" title="Deshacer la última corrección (fusión, «no son personas», etiqueta…)">` +
     `${ic("undo")} Deshacer</button>` +

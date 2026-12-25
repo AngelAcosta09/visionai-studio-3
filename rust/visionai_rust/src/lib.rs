@@ -1,6 +1,7 @@
 //! Módulo PyO3 `visionai_rust` (Fase 6 + optimizaciones P1/P2).
 //! Toda operación paralela o de E/S libera el GIL con `py.allow_threads`.
 
+mod file_manager;
 mod scanner;
 mod similarity;
 mod thumbs;
@@ -110,6 +111,84 @@ fn order_by_similarity_bytes(
     py.allow_threads(|| similarity::order_by_similarity_impl(&ids, &flat, dim))
 }
 
+#[pyfunction]
+fn fm_list_drives(py: Python<'_>) -> Vec<(String, String)> {
+    py.allow_threads(file_manager::fm_list_drives_impl)
+}
+
+#[pyfunction]
+fn fm_list_dir(
+    py: Python<'_>,
+    path: String,
+    sort_by: String,
+    desc: bool,
+    filter_kind: String,
+    query: String,
+) -> (
+    Vec<(String, String, u64, u64, u64, f64)>,
+    Vec<(String, String, bool, u64, f64, String)>,
+    Option<String>,
+) {
+    py.allow_threads(|| file_manager::fm_list_dir_impl(&path, &sort_by, desc, &filter_kind, &query))
+}
+
+#[pyfunction]
+fn fm_folder_stats(py: Python<'_>, root: String, recursive: bool) -> (u64, u64, u64, u64) {
+    py.allow_threads(|| file_manager::fm_folder_stats_impl(&root, recursive))
+}
+
+#[pyfunction]
+fn fm_find_dups_against(
+    py: Python<'_>,
+    origin_dir: String,
+    target_dirs: Vec<String>,
+    recursive: bool,
+) -> Vec<(String, String, u64, bool, Vec<(String, String, u64, f64)>)> {
+    py.allow_threads(|| file_manager::fm_find_dups_against_impl(&origin_dir, &target_dirs, recursive))
+}
+
+#[pyfunction]
+fn fm_folder_previews(
+    py: Python<'_>,
+    dir_paths: Vec<String>,
+    max_per_dir: usize,
+) -> Vec<(String, Vec<(String, bool)>)> {
+    py.allow_threads(|| file_manager::fm_folder_previews_impl(&dir_paths, max_per_dir))
+}
+
+#[pyfunction]
+fn fm_create_folder(py: Python<'_>, parent_dir: String, name: String) -> (bool, String, String) {
+    py.allow_threads(|| file_manager::fm_create_folder_impl(&parent_dir, &name))
+}
+
+#[pyfunction]
+fn fm_move_files(
+    py: Python<'_>,
+    paths: Vec<String>,
+    dest_dir: String,
+) -> Vec<(String, String, bool, String)> {
+    py.allow_threads(|| file_manager::fm_move_files_impl(&paths, &dest_dir))
+}
+
+#[pyfunction]
+fn fm_rename_folder(py: Python<'_>, folder_path: String, new_name: String) -> (bool, String, String) {
+    py.allow_threads(|| file_manager::fm_rename_folder_impl(&folder_path, &new_name))
+}
+
+#[pyfunction]
+fn fm_move_folders(
+    py: Python<'_>,
+    folder_paths: Vec<String>,
+    dest_dir: String,
+) -> Vec<(String, String, bool, String)> {
+    py.allow_threads(|| file_manager::fm_move_folders_impl(&folder_paths, &dest_dir))
+}
+
+#[pyfunction]
+fn fm_list_media_recursive(py: Python<'_>, root_dir: String) -> Vec<(String, bool, u64, f64)> {
+    py.allow_threads(|| file_manager::fm_list_media_recursive_impl(&root_dir))
+}
+
 #[pymodule]
 fn visionai_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(scan_media_fast, m)?)?;
@@ -123,5 +202,15 @@ fn visionai_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(find_phash_pairs, m)?)?;
     m.add_function(wrap_pyfunction!(order_by_similarity, m)?)?;
     m.add_function(wrap_pyfunction!(order_by_similarity_bytes, m)?)?;
+    m.add_function(wrap_pyfunction!(fm_list_drives, m)?)?;
+    m.add_function(wrap_pyfunction!(fm_list_dir, m)?)?;
+    m.add_function(wrap_pyfunction!(fm_folder_stats, m)?)?;
+    m.add_function(wrap_pyfunction!(fm_find_dups_against, m)?)?;
+    m.add_function(wrap_pyfunction!(fm_folder_previews, m)?)?;
+    m.add_function(wrap_pyfunction!(fm_create_folder, m)?)?;
+    m.add_function(wrap_pyfunction!(fm_move_files, m)?)?;
+    m.add_function(wrap_pyfunction!(fm_rename_folder, m)?)?;
+    m.add_function(wrap_pyfunction!(fm_move_folders, m)?)?;
+    m.add_function(wrap_pyfunction!(fm_list_media_recursive, m)?)?;
     Ok(())
 }

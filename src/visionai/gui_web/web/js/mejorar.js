@@ -132,7 +132,7 @@ function _htmlBannerEstadoMejora() {
   const cola = S.mej.cola || [];
   const jobCorriendo = cola.find(j => j.estado === "corriendo");
   const enCola = cola.filter(j => j.estado === "en_cola");
-  const jobActivo = jobCorriendo || enCola[0] || null;
+  const jobActivo = jobCorriendo || enCola[0] || cola.find(j => j.estado === "pausado") || null;
   if (!enPrev && !jobActivo) return "";
   if (enPrev) {
     const pe = S.mej.prevEstado || {};
@@ -153,15 +153,21 @@ function _htmlBannerEstadoMejora() {
   const pct = j.bloques_total > 0 ? Math.round((j.bloque_actual / j.bloques_total) * 100) : 0;
   const indet = j.estado === "en_cola" || pct === 0;
   const pendTxt = enCola.length ? ` (+${num(enCola.length)} en cola)` : "";
+  const esPausado = j.estado === "pausado";
   const titulo = j.estado === "en_cola"
     ? `En cola: ${j.nombre}${pendTxt}`
-    : `Restauración completa: ${j.nombre}${pendTxt}`;
+    : (esPausado
+      ? `Pausado: ${j.nombre}${pendTxt}`
+      : `Restauración completa: ${j.nombre}${pendTxt}`);
   const sub = `${j.perfil || ""} · Bloque ${j.bloque_actual}/${j.bloques_total}${j.restante ? " · " + j.restante : ""}`;
   return `<div class="mej-status-head">` +
-    `<div class="mej-status-info"><span class="mej-status-pill full">Restauración completa</span><span class="mej-status-txt" title="${esc(titulo)}">${esc(titulo)}</span></div>` +
+    `<div class="mej-status-info"><span class="mej-status-pill full">${esPausado ? "Pausado" : "Restauración completa"}</span><span class="mej-status-txt" title="${esc(titulo)}">${esc(titulo)}</span></div>` +
+    `<div style="display:flex;gap:6px;align-items:center">` +
+    `<button class="btn sm ${esPausado ? "pri" : ""}" data-accion="mej-toggle-job" data-v="${esc(j.id)}">${ic(esPausado ? "play" : "pause")} ${esPausado ? "Reanudar" : "Pausar"}</button>` +
     `<button class="btn sm danger" data-accion="mej-cancel-job" data-v="${esc(j.id)}">${ic("x")} Cancelar</button>` +
     `</div>` +
-    `<div class="mej-status-bar ${indet ? "indet" : ""}"><i style="width:${Math.max(4, Math.min(100, pct))}%"></i></div>` +
+    `</div>` +
+    `<div class="mej-status-bar ${indet && !esPausado ? "indet" : ""}"><i style="width:${Math.max(4, Math.min(100, pct))}%"></i></div>` +
     `<div class="mej-status-meta"><span>${esc(sub)}</span><span>${pct}%</span></div>`;
 }
 

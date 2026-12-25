@@ -34,6 +34,7 @@ from ..engines.similarity import order_by_similarity
 from . import thumbs
 from . import video_cache
 from .api_duplicados import ApiDuplicadosMixin
+from .api_gestor import ApiGestorMixin
 from .api_media import ApiMediaMixin
 from .api_mejora import ApiMejoraMixin
 from .api_organizacion import ApiOrganizacionMixin
@@ -42,6 +43,7 @@ from .api_personas import ApiPersonasMixin
 _log = logging.getLogger("visionai.gui_web")
 
 MANIFESTO_NOMBRE = "ultimo_manifest.json"
+_BYTES_EXTRA_MAX = 20_000
 from .themes_registry import (
     CUSTOM_THEMES_DIR,
     TEMAS_WEB,
@@ -50,6 +52,8 @@ from .themes_registry import (
     mapa_temas,
     resolver_tema_id,
 )
+
+__all__ = ["Api", "MANIFESTO_NOMBRE", "TEMAS_WEB", "TEMAS_WEB_INV"]
 
 _TEMATICA_EXPR = "CASE WHEN o.file_id IS NOT NULL THEN o.tematica ELSE a.category END"
 _ORDENES = {
@@ -91,7 +95,30 @@ def _json_lista(texto):
         return []
 
 
-class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMixin, ApiMejoraMixin):
+class _CatLease:
+    """Préstamo seguro de un `Catalog` thread-local que evita reabrir SQLite y
+    re-ejecutar 6 PRAGMAs en cada petición UI, cerrando/revirtiendo limpiamente."""
+
+    def __init__(self, cat: Catalog, slot: dict):
+        self._cat = cat
+        self._slot = slot
+
+    def __enter__(self) -> Catalog:
+        self._slot["in_use"] = True
+        return self._cat
+
+    def __exit__(self, exc_type, exc, tb) -> bool:
+        try:
+            if exc_type is not None and self._cat.con.in_transaction:
+                self._cat.con.rollback()
+        except sqlite3.Error:
+            pass
+        finally:
+            self._slot["in_use"] = False
+        return False
+
+
+class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMixin, ApiMejoraMixin, ApiGestorMixin):
     """Objeto expuesto a JavaScript como `window.pywebview.api`."""
 
     def __init__(self, catalogo=None, salida=None, classifier=None,
@@ -127,6 +154,11 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
         self._gen_emb = 0            # se incrementa al indexar/cambiar el catálogo
         self._media = None           # MediaServer perezoso (reproductor de vídeo)
         self._media_lock = threading.Lock()
+        # Pool thread-local de conexiones SQLite (R1): evita abrir/cerrar y
+        # re-ejecutar 6 PRAGMAs en cada llamada ligera de la UI.
+        self._cat_local = threading.local()
+        self._cat_pool_lock = threading.Lock()
+        self._cat_pool_all: list[Catalog] = []
         # Caché de transcodificación (Fase 11): HEVC/otros → H.264/AAC bajo
         # demanda con el ffmpeg ya instalado; los originales no se tocan.
         # Directorio plano compartido entre catálogos: la identidad de cada
@@ -149,10 +181,45 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
         return {"activa": False, "tipo": "", "hecho": 0, "total": 0,
                 "mensaje": "", "error": None, "resultado": None, "cancelar": False}
 
-    def _cat(self) -> Catalog:
-        cat = Catalog(self.ruta_catalogo)
-        cat.con.execute("PRAGMA busy_timeout = 15000")
-        return cat
+    def _cerrar_pool_cat(self) -> None:
+        """Cierra todas las conexiones SQLite mantenidas en el pool thread-local."""
+        with self._cat_pool_lock:
+            conns, self._cat_pool_all = self._cat_pool_all, []
+        self._cat_local = threading.local()
+        for c in conns:
+            try:
+                c.close()
+            except Exception:
+                pass
+
+    def _cat(self) -> Catalog | _CatLease:
+        ruta_actual = self.ruta_catalogo
+        slot = getattr(self._cat_local, "slot", None)
+        if slot is not None:
+            cat_cached = slot.get("cat")
+            if slot.get("ruta") == ruta_actual and cat_cached is not None:
+                if not slot.get("in_use"):
+                    try:
+                        # Comprobación O(1) de que la conexión sigue viva
+                        cat_cached.con.in_transaction
+                        return _CatLease(cat_cached, slot)
+                    except sqlite3.ProgrammingError:
+                        slot["cat"] = None
+                else:
+                    # Reentrada anidada `with self._cat()` en el mismo hilo: conexión dedicada
+                    return Catalog(ruta_actual)
+            elif cat_cached is not None and not slot.get("in_use"):
+                try:
+                    cat_cached.close()
+                except Exception:
+                    pass
+                slot["cat"] = None
+        cat = Catalog(ruta_actual)
+        nuevo_slot = {"ruta": ruta_actual, "cat": cat, "in_use": False}
+        self._cat_local.slot = nuevo_slot
+        with self._cat_pool_lock:
+            self._cat_pool_all.append(cat)
+        return _CatLease(cat, nuevo_slot)
 
     def _ruta_manifiesto(self) -> Path:
         return self.salida / MANIFESTO_NOMBRE
@@ -309,6 +376,7 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
             if self._tarea["activa"]:
                 return {"ok": False, "mensaje": "Espera a que termine la tarea en curso."}
             self.ruta_catalogo = r
+        self._cerrar_pool_cat()
         self._escribir_ajustes(catalogo=str(r))
         self._manifest_cache = None
         self._bytes_cache = None
@@ -595,6 +663,8 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
                                 p = r["path"]
                                 if p not in self._bytes_extra:
                                     try:
+                                        if len(self._bytes_extra) >= _BYTES_EXTRA_MAX:
+                                            self._bytes_extra.clear()
                                         self._bytes_extra[p] = Path(p).stat().st_size
                                     except OSError:
                                         continue
@@ -890,23 +960,149 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
             _log.warning("pintar_titulo falló: %s: %s", type(exc).__name__, exc)
             return {"ok": False, "mensaje": f"No se pudo tiñir la barra nativa: {type(exc).__name__}: {exc}"}
 
+    def aplicar_icono(self, ruta_ico=None, _reintentando: bool = False) -> dict:
+        """Aplica el icono oficial (.ico) a la barra de título, Alt+Tab y barra de tareas en Windows."""
+        if sys.platform != "win32":
+            return {"ok": False, "mensaje": "Solo disponible en Windows."}
+        ico = Path(ruta_ico) if ruta_ico else (Path(__file__).resolve().parent / "web" / "assets" / "visionai.ico")
+        if not ico.is_file():
+            return {"ok": False, "mensaje": f"No se encontró el icono: {ico}"}
+        hwnd = self._hwnd()
+        if not hwnd:
+            if not _reintentando:
+                self._diferir(lambda: bool(self.aplicar_icono(str(ico), True).get("ok")))
+            return {"ok": False, "mensaje": "Ventana nativa aún no inicializada; reintento diferido."}
+        try:
+            import ctypes
+
+            user32 = ctypes.windll.user32
+            user32.LoadImageW.argtypes = [
+                ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint,
+                ctypes.c_int, ctypes.c_int, ctypes.c_uint,
+            ]
+            user32.LoadImageW.restype = ctypes.c_void_p
+            user32.SendMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_void_p]
+            user32.SendMessageW.restype = ctypes.c_ssize_t
+
+            IMAGE_ICON = 1
+            LR_LOADFROMFILE = 0x0010
+            LR_DEFAULTSIZE = 0x0040
+            WM_SETICON = 0x0080
+            ICON_SMALL = 0
+            ICON_BIG = 1
+            SM_CXICON, SM_CYICON = 11, 12
+            SM_CXSMICON, SM_CYSMICON = 49, 50
+
+            cx_big = user32.GetSystemMetrics(SM_CXICON) or 32
+            cy_big = user32.GetSystemMetrics(SM_CYICON) or 32
+            cx_sm = user32.GetSystemMetrics(SM_CXSMICON) or 16
+            cy_sm = user32.GetSystemMetrics(SM_CYSMICON) or 16
+
+            h_big = user32.LoadImageW(None, str(ico), IMAGE_ICON, cx_big, cy_big, LR_LOADFROMFILE)
+            if not h_big:
+                h_big = user32.LoadImageW(None, str(ico), IMAGE_ICON, 0, 0, LR_LOADFROMFILE | LR_DEFAULTSIZE)
+            h_sm = user32.LoadImageW(None, str(ico), IMAGE_ICON, cx_sm, cy_sm, LR_LOADFROMFILE) or h_big
+
+            # Liberar iconos anteriores si existieran y conservar referencias vivas
+            for prev in getattr(self, "_hicons", ()):
+                try:
+                    if prev:
+                        user32.DestroyIcon(ctypes.c_void_p(prev))
+                except Exception:
+                    pass
+            self._hicons = tuple(h for h in {h_big, h_sm} if h)
+
+            if h_big:
+                user32.SendMessageW(ctypes.c_void_p(hwnd), WM_SETICON, ICON_BIG, ctypes.c_void_p(h_big))
+            if h_sm:
+                user32.SendMessageW(ctypes.c_void_p(hwnd), WM_SETICON, ICON_SMALL, ctypes.c_void_p(h_sm))
+            # Actualizar icono de la clase WinForms / ventana para Alt+Tab y barra de tareas
+            set_cls = getattr(user32, "SetClassLongPtrW", None) or getattr(user32, "SetClassLongW", None)
+            if set_cls is not None:
+                set_cls.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p]
+                set_cls.restype = ctypes.c_void_p
+                if h_big:
+                    set_cls(ctypes.c_void_p(hwnd), -14, ctypes.c_void_p(h_big))  # GCLP_HICON
+                if h_sm:
+                    set_cls(ctypes.c_void_p(hwnd), -34, ctypes.c_void_p(h_sm))  # GCLP_HICONSM
+            return {"ok": True}
+        except Exception as exc:
+            _log.warning("aplicar_icono falló: %s: %s", type(exc).__name__, exc)
+            return {"ok": False, "mensaje": f"No se pudo aplicar el icono: {type(exc).__name__}: {exc}"}
+
     # --- listado / facetas --------------------------------------------------------
-    def _construir_filtros_listar(self, f: dict) -> tuple[list[str], list]:
+    def _es_tematica_exacta(self, cat, q: str) -> bool:
+        """True si `q` coincide exactamente (case-insensitive) con el nombre de una
+        temática personalizada o efectiva existente en el catálogo."""
+        q_low = str(q or "").strip().lower()
+        if not q_low or "\\" in q_low or "/" in q_low:
+            return False
+        if cat.con.execute(
+            "SELECT 1 FROM custom_tematicas WHERE LOWER(TRIM(name)) = ? LIMIT 1", (q_low,)
+        ).fetchone() is not None:
+            return True
+        if cat.con.execute(
+            "SELECT 1 FROM file_tematica_override WHERE LOWER(TRIM(tematica)) = ? LIMIT 1", (q_low,)
+        ).fetchone() is not None:
+            return True
+        if cat.con.execute(
+            "SELECT 1 FROM analyses a WHERE LOWER(TRIM(a.category)) = ? "
+            "AND NOT EXISTS(SELECT 1 FROM file_tematica_override o WHERE o.file_id = a.file_id) LIMIT 1",
+            (q_low,),
+        ).fetchone() is not None:
+            return True
+        return False
+
+    def _construir_filtros_listar(self, f: dict, *, cat=None) -> tuple[list[str], list]:
         where: list = ["f.in_trash = ?"]
         args: list = [1 if f.get("papelera") else 0]
         q = str(f.get("q") or "").strip()
         if q:
             like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-            where.append("(f.path LIKE ? ESCAPE '\\' "
-                         "OR EXISTS(SELECT 1 FROM file_tags ft2 JOIN tags t2 ON t2.id=ft2.tag_id "
-                         "  WHERE ft2.file_id=f.id AND t2.name LIKE ? ESCAPE '\\') "
-                         "OR EXISTS(SELECT 1 FROM face_links fl3 JOIN persons p3 ON p3.id=fl3.person_id "
-                         "  WHERE fl3.file_id=f.id AND fl3.state!='rejected' AND p3.name LIKE ? ESCAPE '\\') "
-                         "OR EXISTS(SELECT 1 FROM file_tematica_override o2 WHERE o2.file_id=f.id "
-                         "  AND o2.tematica LIKE ? ESCAPE '\\') "
-                         "OR EXISTS(SELECT 1 FROM analyses a2 WHERE a2.file_id=f.id "
-                         "  AND (a2.category LIKE ? ESCAPE '\\' OR a2.top3 LIKE ? ESCAPE '\\')))")
-            args += [like] * 6
+            es_tema_exacto = False
+            if cat is not None:
+                es_tema_exacto = self._es_tematica_exacta(cat, q)
+            else:
+                with self._cat() as _c:
+                    es_tema_exacto = self._es_tematica_exacta(_c, q)
+            # Respetar siempre la temática EFECTIVA: si existe `file_tematica_override`,
+            # el viejo `analyses.category` NO debe hacer coincidir al archivo con otra temática;
+            # tampoco se busca en `analyses.top3` (candidatos descartados que metían otras temáticas).
+            if es_tema_exacto:
+                q_low = q.lower()
+                # Cuando el usuario busca una temática existente (p. ej. "porno" o "selfie"),
+                # evitar que el nombre de una carpeta padre (`F:\Porno\...`) contamine los resultados
+                # con archivos que pertenecen explícitamente a OTRA temática (Hentai, memes, etc.).
+                where.append(
+                    "("
+                    "EXISTS(SELECT 1 FROM file_tematica_override o2 WHERE o2.file_id=f.id "
+                    "  AND LOWER(TRIM(o2.tematica)) = ?) "
+                    "OR (NOT EXISTS(SELECT 1 FROM file_tematica_override o2n WHERE o2n.file_id=f.id) "
+                    "    AND EXISTS(SELECT 1 FROM analyses a2 WHERE a2.file_id=f.id "
+                    "      AND LOWER(TRIM(a2.category)) = ?)) "
+                    "OR EXISTS(SELECT 1 FROM file_tags ft2 JOIN tags t2 ON t2.id=ft2.tag_id "
+                    "  WHERE ft2.file_id=f.id AND t2.name LIKE ? ESCAPE '\\') "
+                    "OR EXISTS(SELECT 1 FROM face_links fl3 JOIN persons p3 ON p3.id=fl3.person_id "
+                    "  WHERE fl3.file_id=f.id AND fl3.state!='rejected' AND p3.name LIKE ? ESCAPE '\\') "
+                    "OR (CASE WHEN f.dir_path IS NOT NULL AND f.dir_path != '' "
+                    "    THEN SUBSTR(f.path, LENGTH(f.dir_path) + 2) ELSE f.path END LIKE ? ESCAPE '\\')"
+                    ")"
+                )
+                args += [q_low, q_low, like, like, like]
+            else:
+                where.append(
+                    "(f.path LIKE ? ESCAPE '\\' "
+                    "OR EXISTS(SELECT 1 FROM file_tags ft2 JOIN tags t2 ON t2.id=ft2.tag_id "
+                    "  WHERE ft2.file_id=f.id AND t2.name LIKE ? ESCAPE '\\') "
+                    "OR EXISTS(SELECT 1 FROM face_links fl3 JOIN persons p3 ON p3.id=fl3.person_id "
+                    "  WHERE fl3.file_id=f.id AND fl3.state!='rejected' AND p3.name LIKE ? ESCAPE '\\') "
+                    "OR EXISTS(SELECT 1 FROM file_tematica_override o2 WHERE o2.file_id=f.id "
+                    "  AND o2.tematica LIKE ? ESCAPE '\\') "
+                    "OR (NOT EXISTS(SELECT 1 FROM file_tematica_override o2n WHERE o2n.file_id=f.id) "
+                    "    AND EXISTS(SELECT 1 FROM analyses a2 WHERE a2.file_id=f.id "
+                    "      AND a2.category LIKE ? ESCAPE '\\')))"
+                )
+                args += [like] * 5
         if f.get("categoria"):
             cat_val = str(f["categoria"])
             if cat_val == "__sin_clasificar__":
@@ -1035,15 +1231,36 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
                 if cached is not None and cached[0] == cache_key:
                     ids_ordenados = cached[1]
                 else:
-                    # Solo id y temática efectiva para construir el orden (evita traer f.* de toda la biblioteca)
+                    # Solo id y temática efectiva para construir el orden (evita traer f.* de toda la biblioteca).
+                    # Si hay búsqueda `q`, la temática que coincide exactamente (o parcialmente) con `q`
+                    # va PRIMERO; luego las temáticas personalizadas (`custom_tematicas`) y el resto.
+                    q_busq = str(f.get("q") or "").strip().lower()
+                    extra_ord_args: list = []
+                    if q_busq:
+                        q_like = "%" + q_busq.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+                        orden_tema = (
+                            f"CASE WHEN ({_TEMATICA_EXPR}) IS NULL OR TRIM({_TEMATICA_EXPR})='' THEN 4 "
+                            f"WHEN LOWER(TRIM({_TEMATICA_EXPR})) = ? THEN 0 "
+                            f"WHEN LOWER(TRIM({_TEMATICA_EXPR})) LIKE ? ESCAPE '\\' THEN 1 "
+                            f"WHEN ct.id IS NOT NULL THEN 2 ELSE 3 END ASC, "
+                            f"({_TEMATICA_EXPR}) COLLATE NOCASE ASC, f.mtime DESC, f.id DESC"
+                        )
+                        extra_ord_args = [q_busq, q_like]
+                    else:
+                        orden_tema = (
+                            f"CASE WHEN ({_TEMATICA_EXPR}) IS NULL OR TRIM({_TEMATICA_EXPR})='' THEN 2 "
+                            f"WHEN ct.id IS NOT NULL THEN 0 ELSE 1 END ASC, "
+                            f"({_TEMATICA_EXPR}) COLLATE NOCASE ASC, f.mtime DESC, f.id DESC"
+                        )
                     sql_ids = (
                         f"SELECT f.id, {_TEMATICA_EXPR} AS tematica "
                         f"FROM files f "
                         f"LEFT JOIN analyses a ON a.file_id=f.id "
                         f"LEFT JOIN file_tematica_override o ON o.file_id=f.id "
-                        f"WHERE {' AND '.join(where)} ORDER BY {orden}"
+                        f"LEFT JOIN custom_tematicas ct ON LOWER(ct.name)=LOWER(TRIM({_TEMATICA_EXPR})) "
+                        f"WHERE {' AND '.join(where)} ORDER BY {orden_tema}"
                     )
-                    rows_light = cat.con.execute(sql_ids, args).fetchall()
+                    rows_light = cat.con.execute(sql_ids, [*args, *extra_ord_args]).fetchall()
                     grupos: dict[str, list[int]] = {}
                     orden_claves: list[str] = []
                     for r in rows_light:

@@ -338,10 +338,10 @@ def test_contratos_ui_carpetas_y_elegir_conservar():
     )
     css = (WEB / "app.css").read_text(encoding="utf-8")
 
-    # Pestaña Carpetas separada de Galería (y Galería sigue antes que Indexar)
+    # Pestaña Carpetas separada de Galería y situada debajo de Duplicados
     assert 'data-vista="carpetas"' in html
     assert 'id="v-carpetas"' in html
-    assert html.index('data-vista="galeria"') < html.index('data-vista="carpetas"') < html.index('data-vista="albumes"')
+    assert html.index('data-vista="galeria"') < html.index('data-vista="duplicados"') < html.index('data-vista="carpetas"')
 
     # Se retiró la barra de chips aleatorios en Mejorar IA
     assert 'class="mej-top-tabs"' not in js
@@ -355,9 +355,8 @@ def test_contratos_ui_carpetas_y_elegir_conservar():
         'decoding="async"',
         'observarScrollInfinito',
         'scroll-sentinel',
-        'data-accion="carp-abrir"',
-        'data-accion="carp-conservar-sel"',
-        'data-accion="carp-dups-otras"',
+        'data-accion="fm-dups-carpeta"',
+        'data-accion="fm-dups-aqui"',
         'data-accion="dups-carpeta-elegir"',
         'data-accion="dups-excluir-carpeta"',
         'data-accion="dups-quitar-carpeta"',
@@ -371,7 +370,7 @@ def test_contratos_ui_carpetas_y_elegir_conservar():
         'safe("album_ids"',
         'safe("mejora_archivos_info"',
         'safe("dups_elegir"',
-        'safe("carpetas_contenido")',
+        'safe("gestor_listar"',
     ):
         assert marca in js, f"falta {marca} en app.js"
 

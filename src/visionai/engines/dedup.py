@@ -413,15 +413,25 @@ def calcular_hashes(paths, *, workers: int = 1, on_progress=None, cancelar=None,
     return out
 
 
+def _a_vec_np(v):
+    if v is None:
+        return None
+    if hasattr(v, "detach") and hasattr(v, "cpu"):
+        v = v.detach().cpu().numpy()
+    return np.asarray(v, dtype=np.float32).ravel()
+
+
 def _cos(a, b) -> float:
-    """Similitud coseno entre dos embeddings. Sin embedding -> 0.0 (Fase 5.4)."""
-    if a is None or b is None:
+    """Similitud coseno entre dos embeddings (acepta numpy o tensor CUDA/CPU). Sin embedding -> 0.0."""
+    va = _a_vec_np(a)
+    vb = _a_vec_np(b)
+    if va is None or vb is None or va.size == 0 or va.shape != vb.shape:
         return 0.0
-    na = float(np.linalg.norm(a))
-    nb = float(np.linalg.norm(b))
+    na = float(np.linalg.norm(va))
+    nb = float(np.linalg.norm(vb))
     if na == 0.0 or nb == 0.0:
         return 0.0
-    return float(np.dot(a, b) / (na * nb))
+    return float(np.dot(va, vb) / (na * nb))
 
 
 def _compatible_aspecto(dims_a, dims_b, max_rel: float = 0.10) -> bool:

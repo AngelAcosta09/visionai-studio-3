@@ -1,0 +1,15 @@
+# VisionAI Studio 3 — dependencias base (independientes del acelerador GPU/CPU)
+# PyTorch y torchvision se instalan automáticamente según el hardware detectado
+# (CUDA 12.8 en GPU NVIDIA o CPU en equipos sin GPU dedicada).
+open-clip-torch>=3.0.0
+transformers>=4.45.0
+numpy>=2.0.0
+opencv-python>=4.10.0
+pillow>=11.0.0
+imagehash>=4.3.1
+scipy>=1.14.0
+scikit-image>=0.24.0
+insightface>=0.7.3
+onnxruntime>=1.19.0
+pywebview>=5.3.0
+av>=14.0.0

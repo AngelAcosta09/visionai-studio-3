@@ -317,13 +317,13 @@ class ApiDuplicadosMixin:
         backup = getattr(self, "_dups_global_backup", None)
         if backup is not None and backup.get("grupos") is not None:
             return backup
-        if self._dups is not None and self._dups.get("fuente") != "carpeta":
+        if self._dups is not None and self._dups.get("fuente") not in ("carpeta", "carpeta_interna"):
             return self._dups
         guardado = self._cargar_dups()
-        if guardado is not None and guardado.get("fuente") != "carpeta":
+        if guardado is not None and guardado.get("fuente") not in ("carpeta", "carpeta_interna"):
             return guardado
         est = self._dups_estado()
-        if est is not None and est.get("fuente") != "carpeta":
+        if est is not None and est.get("fuente") not in ("carpeta", "carpeta_interna"):
             return est
         return None
 
@@ -485,7 +485,7 @@ class ApiDuplicadosMixin:
             except Cancelada:
                 return {"cancelado": True, "grupos": 0}
             salida.sort(key=lambda g: (0 if g.get("tipo") == "exacto" else 1, g.get("grupo", 0)))
-            if self._dups and self._dups.get("fuente") != "carpeta":
+            if self._dups and self._dups.get("fuente") not in ("carpeta", "carpeta_interna"):
                 self._dups_global_backup = self._dups
             self._dups = {
                 "fuente": "carpeta",
@@ -499,6 +499,175 @@ class ApiDuplicadosMixin:
             return {"cancelado": False, "grupos": len(salida), "carpeta_origen": carp_limpia, "medicion": stats}
 
         return self._lanzar("duplicados", fn, f"Buscando duplicados de «{nombre_carp}» en otras carpetas…")
+
+    def duplicados_dentro_carpeta(self, carpeta_origen, incluir_subcarpetas=True,
+                                  forzar_reanalisis=False) -> dict:
+        """Busca duplicados DENTRO DE LA MISMA CARPETA (`carpeta_origen`), sin mezclar con el resto
+        de la biblioteca. Si hay análisis global previo y no se pide reanálisis, filtra al instante."""
+        carp_raw = str(carpeta_origen or "").strip().strip('"').replace("/", "\\")
+        if len(carp_raw) == 2 and carp_raw[1] == ":":
+            carp_limpia = carp_raw + "\\"
+        else:
+            carp_limpia = carp_raw.rstrip("\\") if len(carp_raw) > 3 else carp_raw
+        if not carp_limpia:
+            return {"ok": False, "mensaje": "Elige una carpeta para buscar duplicados internos."}
+        incluir_sub = bool(incluir_subcarpetas)
+        nombre_carp = os.path.basename(carp_limpia.rstrip("\\")) or carp_limpia
+        d_norm = os.path.normcase(carp_limpia.rstrip("\\") if len(carp_limpia) > 3 else carp_limpia)
+        pref_bs = d_norm if d_norm.endswith("\\") else (d_norm + "\\")
+        pref_sl = pref_bs.replace("\\", "/")
+
+        def _pertenece(carp_m: str) -> bool:
+            dp = os.path.normcase(str(carp_m or "").replace("/", "\\"))
+            if len(dp) > 3:
+                dp = dp.rstrip("\\")
+            return (dp == d_norm) or (incluir_sub and (dp.startswith(pref_bs) or dp.startswith(pref_sl)))
+
+        # Vía rápida instantánea sobre resultados ya analizados
+        if not forzar_reanalisis:
+            base = self._dups_base_global()
+            if base is not None and isinstance(base.get("grupos"), list):
+                salida = []
+                for g in base["grupos"]:
+                    dentro = []
+                    for m in g.get("miembros") or []:
+                        carp_m = m.get("carpeta") or os.path.dirname(str(m.get("path") or ""))
+                        if _pertenece(carp_m):
+                            mc = dict(m)
+                            mc["carpeta"] = carp_m
+                            mc["en_origen"] = True
+                            dentro.append(mc)
+                    if len(dentro) < 2:
+                        continue
+                    dentro.sort(key=lambda x: -self._clave_mejor(x)[0])
+                    mejor = max(dentro, key=self._clave_mejor)
+                    for x in dentro:
+                        x["mejor"] = x is mejor
+                    salida.append({
+                        "grupo": g.get("grupo", len(salida)),
+                        "tipo": g.get("tipo", "similar"),
+                        "miembros": dentro,
+                    })
+                salida.sort(key=lambda x: (0 if x.get("tipo") == "exacto" else 1, x.get("grupo", 0)))
+                if self._dups and self._dups.get("fuente") not in ("carpeta", "carpeta_interna"):
+                    self._dups_global_backup = self._dups
+                self._dups = {
+                    "fuente": "carpeta_interna",
+                    "carpeta_origen": carp_limpia,
+                    "incluir_subcarpetas": incluir_sub,
+                    "grupos": salida,
+                }
+                self._dups_filtrado_cache = None
+                self._guardar_dups(self._dups)
+                return {
+                    "ok": True,
+                    "directo": True,
+                    "grupos": len(salida),
+                    "carpeta_origen": carp_limpia,
+                    "mensaje": (
+                        f"{len(salida)} grupo(s) de duplicados dentro de «{nombre_carp}»."
+                        if salida else f"No hay duplicados dentro de «{nombre_carp}» en el análisis actual."
+                    ),
+                }
+
+        # Reanálisis dedicado únicamente a los archivos dentro de `carpeta_origen`
+        def fn(reportar, cancelar):
+            from ..core.duplicates import catalog_groups_typed
+            from ..engines.work_queue import Cancelada, comprobar
+            try:
+                with self._cat() as cat:
+                    cat.ensure_dir_paths()
+                    keeps = cat.dup_keep_ids()
+                    keeps_h = cat.dup_keep_hashes()
+                    rows_carp = []
+                    por_ruta = {}
+                    for r in cat.con.execute(
+                        "SELECT id, path, hash, is_video, duration, width, height, size, dir_path "
+                        "FROM files WHERE in_trash=0 ORDER BY id"
+                    ):
+                        comprobar(cancelar)
+                        if r["id"] in keeps or (r["hash"] and r["hash"] in keeps_h):
+                            continue
+                        if _pertenece(r["dir_path"] or os.path.dirname(r["path"])):
+                            rows_carp.append(r)
+                            por_ruta[r["path"]] = r
+                    if len(rows_carp) < 2:
+                        if self._dups and self._dups.get("fuente") not in ("carpeta", "carpeta_interna"):
+                            self._dups_global_backup = self._dups
+                        self._dups = {
+                            "fuente": "carpeta_interna",
+                            "carpeta_origen": carp_limpia,
+                            "incluir_subcarpetas": incluir_sub,
+                            "grupos": [],
+                        }
+                        self._dups_filtrado_cache = None
+                        self._guardar_dups(self._dups)
+                        return {"cancelado": False, "grupos": 0, "carpeta_origen": carp_limpia}
+
+                    grupos, _stats, fingerprints = catalog_groups_typed(
+                        cat, rows_carp, cancelar=cancelar, reportar=reportar,
+                    )
+                    ids = [por_ruta[str(p)]["id"] for g in grupos for p in g["paths"] if str(p) in por_ruta]
+                    scores = {}
+                    for i in range(0, len(ids), 900):
+                        comprobar(cancelar)
+                        batch = ids[i:i + 900]
+                        for r in cat.con.execute(
+                            f"SELECT file_id, quality FROM analyses WHERE file_id IN ({','.join('?' * len(batch))})",
+                            batch,
+                        ):
+                            try:
+                                scores[r["file_id"]] = round(float(json.loads(r["quality"] or "{}").get("score", 0)), 3)
+                            except (ValueError, TypeError, AttributeError):
+                                pass
+                    salida = []
+                    for gi, group in enumerate(grupos):
+                        comprobar(cancelar)
+                        miembros = []
+                        for p in group["paths"]:
+                            p_str = str(p)
+                            r = por_ruta.get(p_str)
+                            if r is None:
+                                continue
+                            huella = fingerprints.get(p_str)
+                            miembros.append({
+                                "file_id": r["id"],
+                                "path": p_str,
+                                "nombre": p.name,
+                                "carpeta": os.path.dirname(p_str),
+                                "en_origen": True,
+                                "score": scores.get(r["id"], 0.0),
+                                "hash": (huella.full if huella else None) or r["hash"],
+                                "video": bool(r["is_video"]),
+                                "duracion": r["duration"],
+                                "ancho": r["width"],
+                                "alto": r["height"],
+                            })
+                        if len(miembros) < 2:
+                            continue
+                        miembros.sort(key=lambda m: -self._clave_mejor(m)[0])
+                        mejor = max(miembros, key=self._clave_mejor)
+                        for m in miembros:
+                            m["mejor"] = m is mejor
+                        salida.append({"grupo": gi, "tipo": group["tipo"], "miembros": miembros})
+                    comprobar(cancelar)
+            except Cancelada:
+                return {"cancelado": True}
+
+            salida.sort(key=lambda g: (0 if g["tipo"] == "exacto" else 1, g["grupo"]))
+            if self._dups and self._dups.get("fuente") not in ("carpeta", "carpeta_interna"):
+                self._dups_global_backup = self._dups
+            self._dups = {
+                "fuente": "carpeta_interna",
+                "carpeta_origen": carp_limpia,
+                "incluir_subcarpetas": incluir_sub,
+                "grupos": salida,
+            }
+            self._dups_filtrado_cache = None
+            self._guardar_dups(self._dups)
+            return {"cancelado": False, "grupos": len(salida), "carpeta_origen": carp_limpia}
+
+        return self._lanzar("duplicados", fn, f"Buscando duplicados dentro de «{nombre_carp}»…")
 
     def duplicados_quitar_carpeta(self) -> dict:
         """Deselecciona la carpeta protegida activa y vuelve a los duplicados globales

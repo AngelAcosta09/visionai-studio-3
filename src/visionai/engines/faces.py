@@ -210,8 +210,8 @@ class FaceEngine:
                     if (float(np.dot(prev[2], emb)) >= umbral_dedup
                             and _solapamiento(prev[1], face.bbox) >= 0.25):
                         if face.det_score > prev[3]:
-                            prev[1], prev[2], prev[3] = face.bbox, emb, face.det_score
-                        break  # mismo rostro ya rastreado: conserva el tiempo previo
+                            prev[0], prev[1], prev[2], prev[3] = time_ms, face.bbox, emb, face.det_score
+                        break  # mismo rostro ya rastreado: conserva el par (tiempo, caja) del mejor fotograma
                 else:
                     detections.append([time_ms, face.bbox, emb, face.det_score])
 

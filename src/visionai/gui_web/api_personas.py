@@ -372,42 +372,159 @@ class ApiPersonasMixin:
                 return _reorg(cat, reportar, cancelar)
         return self._lanzar("reorganizar_rostros", fn, "Reorganizando y limpiando rostros…")
 
-    def _asociar_directo(self, cat, ids: list[int], pid: int, *, fusionar_previas: bool = False) -> dict:
-        """Asocia archivos (fotos o vídeos, con o sin detección previa) a `pid` sin duplicar.
+    @staticmethod
+    def _crear_link_manual_unico(cat, fid: int, pid: int) -> int:
+        """Inserta un vínculo manual coexistente `(bbox=[0,0,0,0], time_ms<0 único)`
+        sin colisionar nunca con otras personas asignadas al mismo archivo."""
+        t_manual = -1
+        while cat.con.execute(
+            "SELECT 1 FROM face_links WHERE file_id=? AND bbox='[0, 0, 0, 0]' AND time_ms=?",
+            (fid, t_manual),
+        ).fetchone() is not None:
+            t_manual -= 1
+        return cat.add_face_link(fid, (0, 0, 0, 0), person_id=pid, state="accepted", time_ms=t_manual)
 
-        - Si un archivo ya estaba asignado a `pid` (state != 'rejected'), se omite (`ya_estaban`).
-        - Si no tiene ningún `face_link`, crea un vínculo manual (`bbox=[0,0,0,0]`, `state='accepted'`)
-          para permitir asociar cualquier foto o vídeo desde el visor en <5 ms sin bloquearse.
-        - Si `fusionar_previas=True` y todos los archivos seleccionados pertenecían a persona(s)
-          anónima(s) distinta(s), fusiona esas personas previas hacia `pid` para evitar duplicadas.
+    def _asociar_directo(self, cat, ids: list[int], pid: int, *,
+                         fusionar_previas: bool = False,
+                         link_ids: list[int] | None = None) -> dict:
+        """Asocia archivos (fotos o vídeos, con o sin detección previa) a `pid` sin duplicar
+        ni sustituir personas existentes.
+
+        - Si `link_ids` es una lista (incluso vacía `[]`), aplica selección explícita:
+          * Con IDs: asigna únicamente esos `face_links` concretos (p. ej. tiempos elegidos
+            en un vídeo), dejando intactas el resto de detecciones y personas del archivo.
+          * Vacía `[]`: crea un vínculo manual coexistente sin tocar ningún tiempo detectado.
+        - Si `link_ids is None`:
+          * Nunca sobreescribe vínculos de personas ya nombradas: crea un vínculo manual
+            coexistente para que varias personas puedan convivir en el mismo archivo.
+          * Solo reutiliza vínculos sin asignar activos (`person_id IS NULL AND state != 'rejected'`),
+            o fusiona personas anónimas previas cuando `fusionar_previas=True` y no hay personas
+            con nombre ya asignadas en el archivo.
         """
         cambios = []
         ya_estaban = 0
         prev_pids_anon: set[int] = set()
+        posibles_vacias: set[int] = set()
+        link_ids_list = (
+            list(dict.fromkeys(int(x) for x in link_ids if str(x).strip() != ""))
+            if link_ids is not None
+            else None
+        )
+
         for fid in ids:
             row = cat.get_file(fid)
             if row is None:
                 continue
-            links = cat.links_for_file(fid)
+            links = list(cat.links_for_file(fid))
+
+            # Modo explícito por tiempos / link_ids (p. ej. selector de tiempos de vídeo)
+            if link_ids_list is not None:
+                por_id = {int(l["id"]): l for l in links}
+                elegidos_fid = [lid for lid in link_ids_list if lid in por_id]
+                if elegidos_fid:
+                    hubo_en_fid = False
+                    for lid in elegidos_fid:
+                        l = por_id[lid]
+                        if l["person_id"] == pid and l["state"] != "rejected":
+                            continue
+                        prev_p = int(l["person_id"]) if l["person_id"] is not None else None
+                        if prev_p is not None and prev_p != pid:
+                            posibles_vacias.add(prev_p)
+                        cambios.append({
+                            "link_id": lid,
+                            "prev_person_id": l["person_id"],
+                            "prev_state": l["state"],
+                        })
+                        cat.set_link_person(lid, pid, "accepted")
+                        hubo_en_fid = True
+                    if not hubo_en_fid:
+                        ya_estaban += 1
+                    continue
+                # Lista vacía explícita: asociar al archivo sin reclamar ningún tiempo detectado
+                if any(l["person_id"] == pid and l["state"] != "rejected" for l in links):
+                    ya_estaban += 1
+                    continue
+                lid = self._crear_link_manual_unico(cat, fid, pid)
+                if lid > 0:
+                    cambios.append({
+                        "link_id": lid,
+                        "prev_person_id": None,
+                        "prev_state": "auto",
+                        "manual_creado": True,
+                    })
+                continue
+
+            # Modo general (sin selección explícita de tiempos)
             if any(l["person_id"] == pid and l["state"] != "rejected" for l in links):
                 ya_estaban += 1
                 continue
-            if not links:
-                lid = cat.add_face_link(fid, (0, 0, 0, 0), person_id=pid, state="accepted")
-                if lid > 0:
-                    cambios.append({"link_id": lid, "prev_person_id": None, "prev_state": "auto"})
-                continue
-            for l in links:
-                if l["person_id"] == pid and l["state"] != "rejected":
-                    continue
-                if l["person_id"] is not None and int(l["person_id"]) != pid:
-                    p_prev = cat.con.execute("SELECT name FROM persons WHERE id=?", (int(l["person_id"]),)).fetchone()
-                    if p_prev is not None and p_prev["name"] is None:
-                        prev_pids_anon.add(int(l["person_id"]))
-                cambios.append({"link_id": int(l["id"]), "prev_person_id": l["person_id"], "prev_state": l["state"]})
+
+            activos_otras = [
+                l for l in links
+                if l["state"] != "rejected" and l["person_id"] is not None and int(l["person_id"]) != pid
+            ]
+            sin_asignar = [
+                l for l in links
+                if l["state"] != "rejected" and l["person_id"] is None
+            ]
+
+            # Comprobar si todas las personas activas previas en este archivo son anónimas
+            solo_anonimas = False
+            if fusionar_previas and activos_otras:
+                pids_otras = sorted({int(l["person_id"]) for l in activos_otras})
+                ph = ",".join("?" * len(pids_otras))
+                filas_p = cat.con.execute(
+                    f"SELECT id, name FROM persons WHERE id IN ({ph})", pids_otras
+                ).fetchall()
+                solo_anonimas = bool(filas_p) and all(r["name"] is None for r in filas_p)
+                if solo_anonimas:
+                    prev_pids_anon.update(pids_otras)
+
+            if solo_anonimas:
+                for l in activos_otras + sin_asignar:
+                    cambios.append({
+                        "link_id": int(l["id"]),
+                        "prev_person_id": l["person_id"],
+                        "prev_state": l["state"],
+                    })
+                    cat.set_link_person(int(l["id"]), pid, "accepted")
+            elif sin_asignar:
+                for l in sin_asignar:
+                    cambios.append({
+                        "link_id": int(l["id"]),
+                        "prev_person_id": l["person_id"],
+                        "prev_state": l["state"],
+                    })
+                    cat.set_link_person(int(l["id"]), pid, "accepted")
+            elif (not fusionar_previas and len(activos_otras) == 1
+                  and activos_otras[0]["state"] == "auto"):
+                # Única detección automática sin confirmar por el usuario: corregirla conserva su recorte facial (`bbox`).
+                l = activos_otras[0]
+                cambios.append({
+                    "link_id": int(l["id"]),
+                    "prev_person_id": l["person_id"],
+                    "prev_state": l["state"],
+                })
                 cat.set_link_person(int(l["id"]), pid, "accepted")
+            else:
+                # Coexistencia garantizada: no tocamos personas confirmadas (`accepted`) ni reactivamos
+                # falsos positivos rechazados; creamos un vínculo manual independiente.
+                lid = self._crear_link_manual_unico(cat, fid, pid)
+                if lid > 0:
+                    cambios.append({
+                        "link_id": lid,
+                        "prev_person_id": None,
+                        "prev_state": "auto",
+                        "manual_creado": True,
+                    })
+
+        eliminadas = _podar_personas_vacias(cat, posibles_vacias - {pid}) if posibles_vacias else []
         if cambios:
-            cat.record_correction("face_assign", person_id=pid, payload={"cambios": cambios})
+            cat.record_correction(
+                "face_assign",
+                person_id=pid,
+                payload={"cambios": cambios, "personas_eliminadas": eliminadas},
+            )
         fusionadas = 0
         if fusionar_previas and prev_pids_anon:
             for orig in sorted(prev_pids_anon):
@@ -417,17 +534,28 @@ class ApiPersonasMixin:
                 except Exception:
                     continue
         cat.mark_files_reviewed(ids, True)
-        return {"cambios": len(cambios), "ya_estaban": ya_estaban, "fusionadas": fusionadas}
+        return {
+            "cambios": len(cambios),
+            "ya_estaban": ya_estaban,
+            "fusionadas": fusionadas,
+            "personas_eliminadas": [e["id"] for e in eliminadas],
+        }
 
-    def caras_asociar(self, ids, person_id, fusionar_previas: bool = False) -> dict:
+    def caras_asociar(self, ids, person_id, fusionar_previas: bool = False,
+                      link_ids=None) -> dict:
         """Acción ligera directa: asocia fotos o vídeos a `person_id` sin duplicados
-        y sin bloquearse aunque haya procesos pesados de IA/duplicados en curso."""
+        ni sustituir personas previas. Opcionalmente recibe `link_ids` para asignar
+        tiempos/rostros concretos."""
         ids = list(dict.fromkeys(int(i) for i in (ids or [])))
         pid = int(person_id)
         if not ids:
             return {"ok": False, "mensaje": "Selecciona primero fotos o vídeos."}
         with self._cat() as cat:
-            res = self._asociar_directo(cat, ids, pid, fusionar_previas=bool(fusionar_previas))
+            res = self._asociar_directo(
+                cat, ids, pid,
+                fusionar_previas=bool(fusionar_previas),
+                link_ids=link_ids,
+            )
         partes = []
         if res["cambios"]:
             partes.append(f"{res['cambios']} vínculo(s) asociados")
@@ -442,12 +570,14 @@ class ApiPersonasMixin:
             "cambios": res["cambios"],
             "ya_estaban": res["ya_estaban"],
             "fusionadas": res["fusionadas"],
+            "personas_eliminadas": res.get("personas_eliminadas", []),
             "mensaje": msg,
         }
 
-    def caras_crear_y_asociar(self, ids, nombre, fusionar_previas: bool = True) -> dict:
-        """Crea (o reutiliza) una persona por nombre y asocia los archivos seleccionados;
-        si venían de persona(s) anónima(s) previa(s), las fusiona automáticamente."""
+    def caras_crear_y_asociar(self, ids, nombre, fusionar_previas: bool = True,
+                              link_ids=None) -> dict:
+        """Crea (o reutiliza) una persona por nombre y asocia los archivos seleccionados
+        sin sustituir otras personas nombradas; opcionalmente asigna `link_ids` concretos."""
         ids = list(dict.fromkeys(int(i) for i in (ids or [])))
         nombre = str(nombre or "").strip()
         if not ids or not nombre:
@@ -455,7 +585,11 @@ class ApiPersonasMixin:
         with self._cat() as cat:
             persona = cat.get_person_by_name(nombre)
             pid = int(persona["id"]) if persona else cat.create_person(nombre)
-            res = self._asociar_directo(cat, ids, pid, fusionar_previas=bool(fusionar_previas))
+            res = self._asociar_directo(
+                cat, ids, pid,
+                fusionar_previas=bool(fusionar_previas),
+                link_ids=link_ids,
+            )
         suf_f = f" ({res['fusionadas']} persona(s) previas fusionadas)" if res["fusionadas"] else ""
         suf_y = f" · {res['ya_estaban']} ya estaba(n)" if res["ya_estaban"] else ""
         return {
@@ -464,6 +598,7 @@ class ApiPersonasMixin:
             "cambios": res["cambios"],
             "ya_estaban": res["ya_estaban"],
             "fusionadas": res["fusionadas"],
+            "personas_eliminadas": res.get("personas_eliminadas", []),
             "person_id": pid,
             "nombre": nombre,
             "mensaje": f"Asociado a «{nombre}»{suf_f}{suf_y}. Deshacible.",
@@ -534,6 +669,82 @@ class ApiPersonasMixin:
             "personas_eliminadas": elim_ids,
             "mensaje": (f"Quitadas {len(pids)} persona(s) de este archivo ({len(cambios)} rostro(s)).{suf_el} Deshacible."
                         if cambios else "Esas personas ya no estaban asignadas a este archivo."),
+        }
+
+    def caras_rechazar_personas_lote(self, file_ids, person_ids=None, todas: bool = False) -> dict:
+        """Quita en lote las personas indicadas (o todas las asignadas si `todas=True`)
+        de múltiples archivos en una sola transacción SQLite atómica y deshacible,
+        eliminando automáticamente las personas que se queden sin archivos."""
+        fids = list(dict.fromkeys(int(i) for i in (file_ids or []) if str(i).strip() != ""))
+        if not fids:
+            return {"ok": False, "mensaje": "Indica al menos un archivo."}
+        pids = sorted({int(p) for p in (person_ids or []) if str(p).strip() != ""})
+        if not pids and not todas:
+            return {"ok": False, "mensaje": "Indica `person_ids` o activa `todas=True`."}
+
+        cambios = []
+        afectadas: set[int] = set()
+        link_ids_a_rechazar: list[int] = []
+        with self._cat() as cat:
+            for i in range(0, len(fids), 900):
+                lote_f = fids[i:i + 900]
+                ph_f = ",".join("?" * len(lote_f))
+                if pids:
+                    ph_p = ",".join("?" * len(pids))
+                    sql = (
+                        f"SELECT id, file_id, person_id, state FROM face_links "
+                        f"WHERE file_id IN ({ph_f}) AND person_id IN ({ph_p}) AND state != 'rejected'"
+                    )
+                    params = (*lote_f, *pids)
+                else:
+                    sql = (
+                        f"SELECT id, file_id, person_id, state FROM face_links "
+                        f"WHERE file_id IN ({ph_f}) AND person_id IS NOT NULL AND state != 'rejected'"
+                    )
+                    params = tuple(lote_f)
+                for l in cat.con.execute(sql, params).fetchall():
+                    lid = int(l["id"])
+                    lpid = int(l["person_id"])
+                    afectadas.add(lpid)
+                    link_ids_a_rechazar.append(lid)
+                    cambios.append({
+                        "link_id": lid,
+                        "prev_person_id": lpid,
+                        "prev_state": l["state"],
+                    })
+
+            if link_ids_a_rechazar:
+                for i in range(0, len(link_ids_a_rechazar), 900):
+                    lote_l = link_ids_a_rechazar[i:i + 900]
+                    ph_l = ",".join("?" * len(lote_l))
+                    cat.con.execute(
+                        f"UPDATE face_links SET person_id = NULL, state = 'rejected' WHERE id IN ({ph_l})",
+                        lote_l,
+                    )
+                cat.con.commit()
+
+            eliminadas = _podar_personas_vacias(cat, afectadas) if cambios else []
+            if cambios:
+                cat.record_correction(
+                    "face_reject",
+                    file_id=fids[0] if len(fids) == 1 else None,
+                    payload={"cambios": cambios, "personas_eliminadas": eliminadas},
+                )
+
+        elim_ids = [e["id"] for e in eliminadas]
+        suf_el = (f" {len(elim_ids)} persona(s) eliminada(s) al quedarse sin archivos."
+                  if elim_ids else "")
+        return {
+            "ok": True,
+            "directo": True,
+            "archivos": len(fids),
+            "cambios": len(cambios),
+            "personas_afectadas": sorted(afectadas),
+            "personas_eliminadas": elim_ids,
+            "mensaje": (
+                f"Quitados {len(cambios)} vínculo(s) de {len(afectadas)} persona(s) en {len(fids)} archivo(s).{suf_el} Deshacible."
+                if cambios else "No había vínculos activos que quitar en esos archivos."
+            ),
         }
 
     def caras_reasignar(self, ids, origen_person_id, destino_person_id=None, nombre_destino=None) -> dict:
@@ -810,6 +1021,57 @@ class ApiPersonasMixin:
             "link_id": lid,
             "personas_eliminadas": [e["id"] for e in eliminadas],
             "mensaje": "Recuadro descartado como «no es rostro». Deshacible.",
+        }
+
+    def cara_links_rechazar(self, link_ids) -> dict:
+        """Descarta varios recuadros/minutos concretos en una sola transacción deshacible."""
+        lids = list(dict.fromkeys(int(x) for x in (link_ids or []) if str(x).strip() != ""))
+        if not lids:
+            return {"ok": False, "mensaje": "Selecciona al menos un minuto o recuadro para descartar."}
+        cambios = []
+        afectadas: set[int] = set()
+        fids: set[int] = set()
+        with self._cat() as cat:
+            for i in range(0, len(lids), 900):
+                lote = lids[i:i + 900]
+                ph = ",".join("?" * len(lote))
+                for fl in cat.con.execute(
+                    f"SELECT id, file_id, person_id, state FROM face_links WHERE id IN ({ph})", lote
+                ).fetchall():
+                    if fl["state"] == "rejected" and fl["person_id"] is None:
+                        continue
+                    lid = int(fl["id"])
+                    fids.add(int(fl["file_id"]))
+                    if fl["person_id"] is not None:
+                        afectadas.add(int(fl["person_id"]))
+                    cambios.append({
+                        "link_id": lid,
+                        "prev_person_id": fl["person_id"],
+                        "prev_state": fl["state"],
+                    })
+                    cat.con.execute("UPDATE face_links SET person_id = NULL, state = 'rejected' WHERE id = ?", (lid,))
+            if cambios:
+                cat.con.commit()
+            eliminadas = _podar_personas_vacias(cat, afectadas) if cambios else []
+            if cambios:
+                cat.record_correction(
+                    "face_reject",
+                    file_id=next(iter(fids)) if len(fids) == 1 else None,
+                    payload={"cambios": cambios, "personas_eliminadas": eliminadas},
+                )
+        elim_ids = [e["id"] for e in eliminadas]
+        suf_el = (f" {len(elim_ids)} persona(s) eliminada(s) al quedarse sin archivos."
+                  if elim_ids else "")
+        return {
+            "ok": True,
+            "directo": True,
+            "cambios": len(cambios),
+            "personas_afectadas": sorted(afectadas),
+            "personas_eliminadas": elim_ids,
+            "mensaje": (
+                f"{len(cambios)} minuto(s)/rostro(s) descartados.{suf_el} Deshacible."
+                if cambios else "Esos minutos ya estaban descartados."
+            ),
         }
 
     def caras_fijar_personas(self, ids, person_ids=None, nombres_nuevos=None) -> dict:

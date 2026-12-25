@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
 import sqlite3
 import stat
 import sys
@@ -190,6 +191,27 @@ class ApiOrganizacionMixin:
         lista = [int(i) for i in (ids or [])]
         with self._cat() as cat:
             n = cat.restore_files(lista)
+            # Si algún archivo restaurado pertenecía a una carpeta enviada a la papelera, reactivarla
+            if lista:
+                try:
+                    trows = cat.con.execute("SELECT path FROM trashed_folders").fetchall()
+                    if trows:
+                        ph = ",".join("?" * len(lista))
+                        fpaths = [
+                            os.path.normcase(r["path"])
+                            for r in cat.con.execute(f"SELECT path FROM files WHERE id IN ({ph})", lista).fetchall()
+                        ]
+                        quitar = []
+                        for tr in trows:
+                            tp = str(tr["path"] or "")
+                            tn = os.path.normcase(tp.rstrip("\\/"))
+                            if any(fp == tn or fp.startswith(tn + "\\") or fp.startswith(tn + "/") for fp in fpaths):
+                                quitar.append((tp,))
+                        if quitar:
+                            cat.con.executemany("DELETE FROM trashed_folders WHERE path=?", quitar)
+                            cat.con.commit()
+                except sqlite3.Error:
+                    pass
         self._invalidar_caches_catalogo(limpiar_dups=False)
         return {"ok": True, "n": n}
 
@@ -349,6 +371,33 @@ class ApiOrganizacionMixin:
                     for pfid in pendientes_purga:
                         fallidos.append({"id": pfid, "ruta": "", "motivo": f"error_catalogo: {e}"})
                 pendientes_purga.clear()
+
+            # Limpiar carpetas enviadas a la papelera que ya quedaron vacías tras borrar del disco
+            if borrados:
+                try:
+                    trows = cat.con.execute("SELECT path FROM trashed_folders").fetchall()
+                    for tr in trows:
+                        tp = str(tr["path"] or "")
+                        if not tp:
+                            continue
+                        if not os.path.exists(tp):
+                            cat.con.execute("DELETE FROM trashed_folders WHERE path=?", (tp,))
+                        elif os.path.isdir(tp):
+                            quedan = False
+                            for _, _, fns in os.walk(tp):
+                                if fns:
+                                    quedan = True
+                                    break
+                            if not quedan:
+                                try:
+                                    shutil.rmtree(tp)
+                                    cat.con.execute("DELETE FROM trashed_folders WHERE path=?", (tp,))
+                                    cat.con.execute("DELETE FROM linked_folders WHERE path=?", (tp,))
+                                except OSError:
+                                    pass
+                    cat.con.commit()
+                except sqlite3.Error:
+                    pass
 
         if borrados:
             self._invalidar_caches_catalogo()
@@ -678,11 +727,38 @@ class ApiOrganizacionMixin:
                 args,
             ).fetchall()
         conteos: dict[str, int] = {r["t"]: int(r["n"]) for r in filas}
-        nombres = sorted(
-            {k for k in conteos if k} | customs,
-            key=lambda s: s.casefold(),
-        )
-        out = [{"nombre": n, "n": conteos.get(n, 0), "custom": n in customs} for n in nombres]
+        # Mapear case-insensitive para que overrides con distinta capitalización sumen en su temática custom
+        customs_ci: dict[str, str] = {c.casefold(): c for c in customs}
+        conteos_norm: dict[str, int] = {}
+        canon: dict[str, str] = {}
+        for k, n_k in conteos.items():
+            if not k:
+                continue
+            cf = k.casefold()
+            nombre_canon = customs_ci.get(cf) or canon.get(cf) or k
+            canon[cf] = nombre_canon
+            conteos_norm[nombre_canon] = conteos_norm.get(nombre_canon, 0) + n_k
+        q_busq = str(f.get("q") or "").strip().casefold()
+        for c in customs:
+            if not q_busq or q_busq in c.casefold():
+                conteos_norm.setdefault(c, 0)
+
+        def _clave_ord_tema(s: str) -> tuple:
+            sf = s.casefold()
+            if q_busq:
+                if sf == q_busq:
+                    prio = 0
+                elif q_busq in sf:
+                    prio = 1
+                elif s in customs:
+                    prio = 2
+                else:
+                    prio = 3
+                return (prio, sf)
+            return (0 if s in customs else 1, sf)
+
+        nombres = sorted(conteos_norm.keys(), key=_clave_ord_tema)
+        out = [{"nombre": n, "n": conteos_norm.get(n, 0), "custom": n in customs} for n in nombres]
         if conteos.get("", 0) > 0:
             out.append({"nombre": "", "n": conteos[""], "custom": False})
         return {"ok": True, "tematicas": out}
@@ -874,6 +950,8 @@ class ApiOrganizacionMixin:
         self._keeps = None
         self._keeps_hashes = None
         self._carpetas_cache = None
+        self._fm_dirs_cache = None
+        self._fm_muestras_cache = None
         self._facetas_cache = None
         self._tematica_orden_cache = None
         if limpiar_dups:
@@ -883,6 +961,7 @@ class ApiOrganizacionMixin:
         self._manifest_cache = None
         with self._lock:
             self._gen_emb = getattr(self, "_gen_emb", 0) + 1
+            self._gen_cat = getattr(self, "_gen_cat", 0) + 1
         srv = getattr(getattr(self, "_media", None), "_srv", None)
         if srv is not None:
             cache_filas = getattr(srv, "cache_filas", None)

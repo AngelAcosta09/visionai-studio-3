@@ -4,13 +4,16 @@
 
 ## Inicio en Windows
 
-Sigue la [instalación rápida](README.md#-instalación-rápida) desde una carpeta con permisos de escritura. El entorno `.venv` debe residir en la raíz del proyecto.
+Para la mayoría de usuarios, descarga **`VisionAI-Studio-3-Setup.exe`** desde [GitHub Releases](https://github.com/AngelAcosta09/visionai-studio-3/releases/latest): instala la app en `%LOCALAPPDATA%\VisionAI Studio 3`, configura Python 3.12 + GPU/CPU + Rust automáticamente y crea accesos directos con el icono oficial de VisionAI.
+
+Si trabajas desde el repositorio fuente, sigue la [instalación desde código fuente](README.md#opción-2--desde-el-código-fuente-desarrolladores) con el entorno `.venv` en la raíz del proyecto:
 
 | Entrada | Uso |
 | :--- | :--- |
+| `VisionAI Studio 3.exe` | Lanzador nativo de Windows sin consola y con el icono oficial (si falta `.venv`, abre el asistente gráfico). |
 | `VisionAI_Studio.bat` | Abre la ventana con consola para diagnóstico. |
 | `.venv\Scripts\pythonw.exe launcher.pyw` | Inicia en modo escritorio sin ventana de consola (`salida/error.log` registra incidencias). |
-| `.venv\Scripts\python.exe -m visionai.gui_web` | Inicia desde CMD tras `set "PYTHONPATH=src"`. |
+| `.venv\Scripts\python.exe -m visionai.gui_web` | Inicia desde CMD directamente (el `.pth` en `.venv` resuelve `src`). |
 
 No abras `web/index.html` por separado: la interfaz requiere el puente `pywebview` y el servidor multimedia loopback.
 

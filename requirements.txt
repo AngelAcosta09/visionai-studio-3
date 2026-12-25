@@ -19,4 +19,6 @@ onnxruntime==1.32.0
 customtkinter==6.0.0
 # F8/R8 GUI web: ventana nativa (WebView2 en Windows) para la app VisionAI Studio 3
 pywebview==6.2.1
+# Motor interno de reproducción de vídeo (bibliotecas FFmpeg/C integradas en proceso)
+av==19.1.0
 pytest==9.2.0

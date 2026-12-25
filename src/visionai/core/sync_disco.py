@@ -177,6 +177,14 @@ def sincronizar_disco(
         reportar(0, len(montadas), f"Comprobando cambios en {len(montadas)} carpeta(s)…")
 
     excluidas_raw = [c["ruta"] for c in cat.list_excluded_folders()] if hasattr(cat, "list_excluded_folders") else []
+    try:
+        for tr_row in cat.con.execute(
+            "SELECT path FROM trashed_folders"
+        ).fetchall():
+            if tr_row["path"]:
+                excluidas_raw.append(str(tr_row["path"]))
+    except Exception:
+        pass
     excluidas = excluidas_raw
     if carpetas is not None and excluidas_raw:
         # Si el usuario pidió sincronizar explícitamente una carpeta, solo omitir

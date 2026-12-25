@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from ..core.catalog import Catalog
-from . import chrome, thumbs, video_cache
+from . import chrome, thumbs, video_cache, video_engine
 from .media_server import MediaServer
 
 _log = logging.getLogger("visionai.gui_web")
@@ -77,15 +77,39 @@ class ApiMediaMixin:
                 return {"ok": True, "src": src, "modo": "probar_nativo",
                         "reproducible": True, "duracion_ms": dur_ms}
             return {"ok": False, "mensaje": "No se pudo iniciar el servidor de medios."}
-        if not self._vcache.ffmpeg:
+        stream_url = None
+        if not forzar_cache and video_engine.disponible():
+            srv_media = self._servidor_media()
+            url_base = srv_media.url_base
+            if url_base:
+                stream_url = f"{url_base}{fid}/stream"
+                # Precalentar demuxer + CUDA NVDEC + NVENC en segundo plano
+                # mientras el visor termina de abrirse (ahorra ~400 ms al inicio).
+                motor = getattr(getattr(srv_media, "_srv", None), "video_engine", None)
+                if motor is not None:
+                    motor.precalentar_async(fid, ruta)
+        if not self._vcache.ffmpeg and not stream_url:
             return {"ok": False, "reproducible": False,
                     "mensaje": ("El navegador no decodifica este vídeo y no se "
-                                "encontró ffmpeg para convertirlo. Ábrelo con "
+                                "encontró motor para convertirlo. Ábrelo con "
                                 "«Abrir archivo» o instala ffmpeg.")}
-        return {"ok": False, "transcodificar": True, "reproducible": False,
-                "duracion_ms": dur_ms,
-                "mensaje": ("Este vídeo usa un códec que el navegador no "
-                            "decodifica; se convertirá a MP4 automáticamente.")}
+        out_tc = {"ok": False, "transcodificar": True, "reproducible": bool(stream_url),
+                  "duracion_ms": dur_ms,
+                  "mensaje": ("Este vídeo usa un códec que el navegador no "
+                              "decodifica; se reproducirá con el motor interno.")}
+        if stream_url:
+            out_tc["stream_url"] = stream_url
+        return out_tc
+
+    def video_stream_url(self, file_id: int) -> dict:
+        """URL del flujo fMP4 directo del motor interno de vídeo (sin caché en disco)."""
+        if not video_engine.disponible():
+            return {"ok": False, "mensaje": "Motor interno de vídeo no disponible."}
+        fid = int(file_id)
+        url_base = self._servidor_media().url_base
+        if not url_base:
+            return {"ok": False, "mensaje": "No se pudo iniciar el servidor de medios."}
+        return {"ok": True, "url": f"{url_base}{fid}/stream"}
 
     def video_preparar(self, file_id: int) -> dict:
         """Arranca (o consulta) la transcodificación a H.264/AAC del vídeo."""
@@ -153,9 +177,15 @@ class ApiMediaMixin:
         return out
 
     def video_cancelar(self, file_id: int) -> dict:
-        """Cancela el trabajo de vídeo en curso (MP4 o HLS) de `fid` (Fase 4.4)."""
+        """Cancela el trabajo de vídeo en curso (stream interno, MP4 o HLS) de `fid`."""
         fid = int(file_id)
-        return {"ok": True, "cancelado": self._vcache.cancelar(fid)}
+        cancelado = self._vcache.cancelar(fid)
+        with self._media_lock:
+            srv = getattr(self._media, "_srv", None) if self._media is not None else None
+            motor = getattr(srv, "video_engine", None) if srv is not None else None
+        if motor is not None:
+            cancelado = bool(motor.cancelar(fid)) or cancelado
+        return {"ok": True, "cancelado": cancelado}
 
     def video_tamano_cache(self) -> dict:
         """Bytes del caché de vídeos (transcodificados + HLS) para Ajustes."""
@@ -179,6 +209,8 @@ class ApiMediaMixin:
             ex, self._thumbs_ex = self._thumbs_ex, None
         if ex is not None:
             ex.shutdown(wait=False, cancel_futures=True)
+        if hasattr(self, "_cerrar_pool_cat"):
+            self._cerrar_pool_cat()
         try:
             from ..engines import enhance
             enhance.liberar_cache_mejora(detener_seedvr2=True)

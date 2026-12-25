@@ -23,6 +23,20 @@ from .themes_registry import fondo_tema
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 INDEX = WEB_DIR / "index.html"
+ICONO_ICO = WEB_DIR / "assets" / "visionai.ico"
+APP_USER_MODEL_ID = "VisionAI.Studio.3"
+
+
+def _fijar_app_user_model_id() -> None:
+    """Registra un AppUserModelID propio en Windows para que la barra de tareas
+    muestre el icono de VisionAI en lugar del icono genérico de Python."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_USER_MODEL_ID)
+    except Exception:
+        pass
 
 
 def _hex_a_colorref(hex_rgb: str) -> int:
@@ -40,6 +54,7 @@ def _color_fondo_inicial(api: Api) -> str:
 
 
 def main() -> int:
+    _fijar_app_user_model_id()
     api = Api()
     bg_inicial = _color_fondo_inicial(api)
     try:
@@ -67,6 +82,8 @@ def main() -> int:
 
     def _al_mostrar():
         try:
+            if ICONO_ICO.is_file():
+                api.aplicar_icono(str(ICONO_ICO))
             api.pintar_titulo(_hex_a_colorref(bg_inicial), modo_inicial != "claro")
         except Exception:
             pass
@@ -88,7 +105,10 @@ def main() -> int:
         pass  # versiones antiguas sin EventContainer: el proceso muere igual
 
     try:
-        webview.start(debug="--debug" in sys.argv)
+        start_kw: dict = {"debug": "--debug" in sys.argv}
+        if ICONO_ICO.is_file():
+            start_kw["icon"] = str(ICONO_ICO)
+        webview.start(**start_kw)
     except Exception as exc:  # p. ej. runtime WebView2 ausente
         print(f"No se pudo abrir la ventana: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1
