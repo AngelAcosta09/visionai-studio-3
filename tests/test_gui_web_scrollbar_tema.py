@@ -12,7 +12,12 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[1]
 CSS = RAIZ / "src" / "visionai" / "gui_web" / "web" / "app.css"
+CSS_THEMES = RAIZ / "src" / "visionai" / "gui_web" / "web" / "css" / "themes.css"
 JS = RAIZ / "src" / "visionai" / "gui_web" / "web" / "app.js"
+
+
+def _leer_css_completo() -> str:
+    return CSS.read_text(encoding="utf-8") + "\n" + CSS_THEMES.read_text(encoding="utf-8")
 
 
 def _bloques(css: str):
@@ -36,7 +41,7 @@ def test_regla_universal_de_scrollbar():
 
 
 def test_cada_tema_define_los_tokens_de_scrollbar():
-    bl = _bloques(CSS.read_text(encoding="utf-8"))
+    bl = _bloques(_leer_css_completo())
     temas = _temas_declarados()
     assert temas, "TEMAS_INFO no declaró ningún tema"
 

@@ -1,6 +1,8 @@
-# VisionAI Studio 3 — dependencias base (independientes del acelerador GPU/CPU)
-# PyTorch y torchvision se instalan automáticamente según el hardware detectado
-# (CUDA 12.8 en GPU NVIDIA o CPU en equipos sin GPU dedicada).
+# Saturn — dependencias base (independientes del acelerador GPU/CPU)
+# PyTorch y torchvision se instalan fijados a la misma serie probada
+# (`torch==2.11.0`, `torchvision==0.26.0`) desde el índice CUDA 12.8 en GPU
+# NVIDIA o desde el índice CPU en equipos sin GPU dedicada (ver `setup_env.ps1`
+# y `requirements.txt`).
 open-clip-torch>=3.0.0
 transformers>=4.45.0
 numpy>=2.0.0

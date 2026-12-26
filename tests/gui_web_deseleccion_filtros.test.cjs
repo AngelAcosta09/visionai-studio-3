@@ -3,7 +3,8 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { test } = require('node:test');
 const { createContext, runInContext } = require('node:vm');
-const source = readFileSync(join(__dirname, '../src/visionai/gui_web/web/app.js'), 'utf8');
+const { leerAppBundle } = require('./_gui_web_bundle.cjs');
+const source = leerAppBundle();
 
 // Regresiones de deselección de filtros de galería (queja del usuario dic 2026:
 // al deseleccionar tema, etiqueta, categoría o formato se quedaba viendo el

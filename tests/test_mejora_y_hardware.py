@@ -163,14 +163,17 @@ def test_ui_sin_etiquetas_con_mejorar_ia_y_sin_destello_aurora(tmp_path):
     try:
         api.guardar_ajustes("vaporwave", "oscuro")
         assert gui_app._color_fondo_inicial(api) == "#0d0221"
-        api.guardar_ajustes("glass", "claro")
-        assert gui_app._color_fondo_inicial(api) == "#EEF2F7"
+        api.guardar_ajustes("hyperglass", "claro")
+        assert gui_app._color_fondo_inicial(api) == "#F0F0F3"
     finally:
         api.cerrar()
 
     html = (WEB / "index.html").read_text(encoding="utf-8")
     css = (WEB / "app.css").read_text(encoding="utf-8")
-    js = (WEB / "app.js").read_text(encoding="utf-8")
+    js = "\n".join(
+        p.read_text(encoding="utf-8")
+        for p in (WEB / "app.js", WEB / "js" / "vistas_secundarias.js", WEB / "js" / "visor.js")
+    )
 
     # Sin pestaña ni sección de Etiquetas en la UI
     assert 'data-vista="etiquetas"' not in html
@@ -191,7 +194,7 @@ def test_ui_sin_etiquetas_con_mejorar_ia_y_sin_destello_aurora(tmp_path):
     assert "function transicionTema()" in js
     assert "function revelarApp()" in js
     # Paleta exacta de barra de título DWM para los 5 temas × 2 modos (sin rgba(0,0,0,0))
-    for tema in ("aurora", "vaporwave", "neu", "hneu", "glass"):
+    for tema in ("aurora", "vaporwave", "neu", "hneu", "hyperglass"):
         for modo in ("oscuro", "claro"):
             assert f'"{tema}:{modo}"' in js
     # Reproductor HLS actualiza duración dinámicamente

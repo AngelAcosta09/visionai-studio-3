@@ -38,12 +38,22 @@ namespace VisionAILauncher
             string setupPs1 = Path.Combine(baseDir, "installer", "setup_env.ps1");
 
             bool forzarSetup = false;
+            bool modoServer = false;
+            var extraArgs = new System.Collections.Generic.List<string>();
             foreach (string a in args)
             {
                 if (string.Equals(a, "--setup", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(a, "/setup", StringComparison.OrdinalIgnoreCase))
                 {
                     forzarSetup = true;
+                }
+                else
+                {
+                    if (string.Equals(a, "--server", StringComparison.OrdinalIgnoreCase))
+                    {
+                        modoServer = true;
+                    }
+                    extraArgs.Add(a.Contains(" ") || a.Contains("\"") ? "\"" + a.Replace("\"", "\\\"") + "\"" : a);
                 }
             }
 
@@ -99,13 +109,16 @@ namespace VisionAILauncher
 
             try
             {
+                string pythonCli = Path.Combine(baseDir, ".venv", "Scripts", "python.exe");
+                string exeElegido = (modoServer && File.Exists(pythonCli)) ? pythonCli : pythonw;
+                string argStr = "\"" + launcherPy + "\"" + (extraArgs.Count > 0 ? " " + string.Join(" ", extraArgs.ToArray()) : "");
                 var psi = new ProcessStartInfo
                 {
-                    FileName = pythonw,
-                    Arguments = "\"" + launcherPy + "\"",
+                    FileName = exeElegido,
+                    Arguments = argStr,
                     WorkingDirectory = baseDir,
                     UseShellExecute = false,
-                    CreateNoWindow = true,
+                    CreateNoWindow = !modoServer,
                 };
                 psi.EnvironmentVariables["PYTHONPATH"] = Path.Combine(baseDir, "src");
                 psi.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";

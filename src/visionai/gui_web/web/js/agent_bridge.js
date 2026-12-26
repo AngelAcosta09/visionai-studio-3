@@ -1,6 +1,6 @@
 "use strict";
 /* ============================================================================
-   VisionAI Studio 3 — Puente estructurado para agentes (`window.VisionAIAgent`)
+   Saturn — Puente estructurado para agentes (`window.VisionAIAgent`)
    Permite que un agente de automatización de interfaz inspeccione el estado
    actual de la app y ejecute acciones deterministas sin depender de selectores
    CSS frágiles. 100 % local, sin red.

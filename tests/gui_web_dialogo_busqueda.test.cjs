@@ -3,7 +3,8 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { test } = require('node:test');
 const { createContext, runInContext } = require('node:vm');
-const source = readFileSync(join(__dirname, '../src/visionai/gui_web/web/app.js'), 'utf8');
+const { leerAppBundle } = require('./_gui_web_bundle.cjs');
+const source = leerAppBundle();
 
 // Barra de búsqueda en dlgLista («Fusionar personas» con cientos de personas).
 // DOM mínimo fiel: asignar innerHTML DESTRUGE los hijos (identidad nueva),

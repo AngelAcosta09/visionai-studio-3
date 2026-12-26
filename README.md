@@ -16,7 +16,7 @@
 
 <br>
 
-![Galería principal de VisionAI Studio 3 con tema Aurora claro](docs/assets/galeria-aurora.png)
+![Galería principal de Saturn con tema Aurora claro](docs/assets/galeria-aurora.png)
 
 *Vista principal de **Galería** (tema **Aurora claro**) con diseño Masonry en proporción real, búsqueda instantánea, modo etiquetar y barra de tamaño.*
 
@@ -26,11 +26,11 @@
 
 ## 🎨 Vistas y temas
 
-VisionAI incluye temas en modo **claro y oscuro** (*Aurora*, *Liquid Glass*, *Vaporwave*, *Horror Neo*, *Neumorphism* y temas personalizados JSON en `web/themes/custom/`):
+Saturn incluye **5 temas oficiales** en modo **claro y oscuro** (*Aurora*, *Vaporwave*, *Neumorphism*, *Horror Neo* y **HyperGlass GPU** con refracción óptica Direct3D 11 vía `rf-glass`, licencia MIT) además de temas personalizados JSON en `web/themes/custom/`:
 
-| **Carpetas en Rust** *(Liquid Glass · oscuro)* | **Personas y Rostros** *(Vaporwave · oscuro)* |
+| **Carpetas en Rust** *(tema oscuro)* | **Personas y Rostros** *(Vaporwave · oscuro)* |
 | :---: | :---: |
-| ![Carpetas vinculadas en Rust con tema Liquid Glass oscuro](docs/assets/carpetas-glass.png) | ![Personas y rostros con tema Vaporwave oscuro](docs/assets/personas-vaporwave.png) |
+| ![Carpetas vinculadas en Rust](docs/assets/carpetas-glass.png) | ![Personas y rostros con tema Vaporwave oscuro](docs/assets/personas-vaporwave.png) |
 
 | **Duplicados seguros** *(Horror Neo · oscuro)* | **Mejorar IA en GPU** *(Neumorphism · claro)* |
 | :---: | :---: |
@@ -52,7 +52,7 @@ No necesitas instalar Python, Git ni compiladores manualmente:
 
 ### Opción 2 · Desde el código fuente *(desarrolladores)*
 
-Requisitos en Windows 10/11: **Python 3.12**, **[uv](https://docs.astral.sh/uv/)** y **[WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)**.
+Requisitos en Windows 10/11: **Python 3.12** *(3.12–3.13 para compilar la extensión nativa Rust `visionai_rust`)*, **[uv](https://docs.astral.sh/uv/)** y **[WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)**.
 
 ```bat
 git clone https://github.com/AngelAcosta09/visionai-studio-3.git
@@ -60,10 +60,13 @@ cd visionai-studio-3
 set "PYTHONPATH="
 uv venv --python 3.12 .venv
 uv pip install --python .venv\Scripts\python.exe -r requirements.txt
-VisionAI_Studio.bat
+uv pip install --python .venv\Scripts\python.exe --no-deps -e .
+.venv\Scripts\python.exe -m visionai.gui_web
 ```
 
-Para compilar la extensión nativa en Rust y generar el instalador `.exe` y el `.zip` portátil:
+También puedes iniciar con `VisionAI_Studio.bat` o `Saturn.exe`.
+
+Para compilar la extensión nativa en Rust (`visionai_rust` + `rf-glass` HyperGlass GPU) y generar el instalador `.exe` y el `.zip` portátil:
 
 ```bat
 uv pip install --python .venv\Scripts\python.exe maturin
@@ -76,7 +79,8 @@ powershell -ExecutionPolicy Bypass -File installer\build_installer.ps1 -RebuildR
 
 | Módulo | Qué hace |
 | :--- | :--- |
-| **Galería ultrarrápida** | Masonry en proporción real o **Cuadrícula perfecta**, scroll infinito keyset, **virtualización bidireccional** (libera RAM/VRAM fuera de pantalla), orden por temáticas y **Modo Etiquetar**. |
+| **Galería ultrarrápida** | Masonry en proporción real o **Cuadrícula perfecta**, scroll infinito keyset, **virtualización bidireccional** (libera RAM/VRAM fuera de pantalla), búsqueda instantánea **FTS5 trigram**, **búsqueda semántica local con SigLIP 2**, orden por temáticas y **Modo Etiquetar**. |
+| **Servidor Saturn & PWA móvil** | Accede a tu biblioteca y a la GPU del PC desde móvil, tablet u otro PC por LAN o Tailscale, con **interfaz móvil nativa instalable (PWA)**, **subida de fotos y vídeos al PC** y **HTTPS local opcional (TLS)**. |
 | **Carpetas en Rust** | Gestor nativo restringido a carpetas vinculadas con mosaicos 2×2, arrastrar y soltar para mover, crear/renombrar/agrupar/sacar de carpeta en disco, duplicados por carpeta y **actualización automática ante cambios externos en disco**. |
 | **Personas y Rostros** | Detección en fotos y vídeos (`buffalo_l`), agrupación por centroides L2, selección de minutos detectados con recuadro azul interactivo, dibujo manual de rostros, coexistencia de varias personas y fusión rápida. |
 | **Reproductor interno GPU** | Decodificación y transmisión fMP4 en proceso (PyAV/FFmpeg NVENC) para reproducir `.MOV`, HEVC, 10-bit y cualquier vídeo al instante sin saltos ni bloqueos al avanzar en la línea de tiempo. |

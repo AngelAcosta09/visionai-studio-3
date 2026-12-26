@@ -1,0 +1,1815 @@
+/* ============================================================================
+   Saturn Mobile 2.0 — Sistema de diseño móvil nativo (<= 768 px)
+   Diseñado desde cero como aplicación móvil de fotos/vídeos (estilo iOS/M3),
+   aislado bajo `body.modo-movil` para no alterar en absoluto el escritorio.
+   - Barra superior nativa contextual (#mobAppBar) con búsqueda desplegable
+     y modo selección integrado (SIN botón de deshacer en móvil).
+   - Barra de pestañas inferior (#mobileTabBar) + hoja «Más» + Action Sheets.
+   - Pantallas replanteadas: Galería 3-col edge-to-edge, Personas 3-col
+     circulares, Álbumes/Carpetas limpias con menú ⋯, Duplicados, Mejorar IA
+     (con cola GPU en línea), Papelera, Informe y Ajustes agrupados.
+   - Visor táctil de cine a pantalla completa con barra rápida inferior,
+     zoom doble toque, swipe interactivo y cajón deslizable de detalles.
+   ==========================================================================*/
+
+/* ---- Elementos móviles ocultos en escritorio (> 768 px) ---- */
+.mob-appbar,
+.mob-tabbar,
+.mob-visor-top,
+.mob-visor-bar,
+.mob-info-handle,
+.mob-card-more,
+.mob-mej-cola-host {
+  display: none;
+}
+
+/* ---- Hojas inferiores universales («Más» y Action Sheets) ---- */
+.mob-sheet-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(6, 5, 12, .64);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  opacity: 1;
+}
+.mob-sheet-scrim[hidden] {
+  display: none !important;
+}
+.mob-sheet {
+  width: 100%;
+  max-width: 520px;
+  max-height: 84dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 26px 26px 0 0;
+  padding: 10px 16px calc(18px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  background: color-mix(in srgb, var(--page, #14111f) 96%, var(--glass, #1d1830));
+  border-top: 1px solid var(--bd);
+  box-shadow: 0 -20px 60px rgba(0, 0, 0, .55);
+  transform: translateY(0);
+}
+.mob-sheet-handle {
+  width: 38px;
+  height: 4px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--tx) 26%, transparent);
+  margin: 0 auto 2px;
+  flex: none;
+}
+.mob-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 2px;
+}
+.mob-sheet-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.mob-sheet-brand b {
+  display: block;
+  font-size: 17px;
+  line-height: 1.15;
+  letter-spacing: -.01em;
+}
+.mob-sheet-brand span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--mu);
+  margin-top: 2px;
+}
+.mob-sheet-close {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--bd-soft);
+  background: var(--glass-soft);
+  color: var(--tx);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.mob-sheet-close .ic {
+  width: 16px;
+  height: 16px;
+}
+
+/* Rejilla de secciones en la hoja «Más» */
+.mob-sheet-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+.mob-sheet-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 12px 13px;
+  border-radius: 16px;
+  border: 1px solid var(--bd-soft);
+  background: color-mix(in srgb, var(--glass-soft) 92%, transparent);
+  color: var(--tx);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 560;
+  cursor: pointer;
+  text-align: left;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform .12s ease, background .14s ease, border-color .14s ease;
+}
+.mob-sheet-item:active {
+  transform: scale(.98);
+}
+.mob-sheet-item.on {
+  border-color: var(--acc1);
+  background: color-mix(in srgb, var(--acc1) 18%, var(--glass-soft));
+}
+.mob-sheet-item .ic {
+  width: 19px;
+  height: 19px;
+  flex: none;
+  color: var(--acc1);
+}
+.mob-cnt {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 11.5px;
+  font-weight: 650;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--acc1) 18%, transparent);
+  color: var(--tx);
+}
+.mob-cnt:empty {
+  display: none;
+}
+
+/* Apariencia rápida dentro de «Más» */
+.mob-sheet-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.mob-sheet-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.mob-sheet-sec-head .lab {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--mu);
+}
+.mob-seg-modo {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 99px;
+  background: var(--glass-soft);
+  border: 1px solid var(--bd-soft);
+  gap: 2px;
+}
+.mob-seg-modo button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border: none;
+  border-radius: 99px;
+  background: transparent;
+  color: var(--mu);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.mob-seg-modo button.on {
+  background: var(--acc1);
+  color: #fff;
+}
+.mob-seg-modo button .ic {
+  width: 13px;
+  height: 13px;
+}
+.mob-sheet-temas {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+.mob-sheet-temas::-webkit-scrollbar {
+  display: none;
+}
+.mob-sheet-temas .chip {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+.mob-sheet-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--bd-soft);
+}
+.mob-sheet-foot:empty {
+  display: none;
+}
+.mob-sheet-rem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Action Sheet universal (#mobileActionSheet) */
+.mob-act-head {
+  padding: 2px 4px 6px;
+  border-bottom: 1px solid var(--bd-soft);
+}
+.mob-act-head b {
+  display: block;
+  font-size: 15.5px;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mob-act-head span {
+  display: block;
+  font-size: 12px;
+  color: var(--mu);
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mob-act-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.mob-act-grp {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--mu);
+  padding: 10px 8px 4px;
+}
+.mob-act-row {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--tx);
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 520;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.mob-act-row:active {
+  background: color-mix(in srgb, var(--tx) 9%, transparent);
+}
+.mob-act-row .ic {
+  width: 19px;
+  height: 19px;
+  flex: none;
+  color: var(--acc1);
+}
+.mob-act-row.on {
+  background: color-mix(in srgb, var(--acc1) 16%, transparent);
+  color: var(--tx);
+  font-weight: 620;
+}
+.mob-act-row .mob-act-chk {
+  margin-left: auto;
+  width: 17px;
+  height: 17px;
+  color: var(--acc1);
+}
+.mob-act-row.danger {
+  color: var(--danger);
+}
+.mob-act-row.danger .ic {
+  color: var(--danger);
+}
+.mob-act-cancel {
+  width: 100%;
+  min-height: 46px;
+  margin-top: 4px;
+  border-radius: 14px;
+  border: 1px solid var(--bd-soft);
+  background: var(--glass-soft);
+  color: var(--tx);
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* ============================================================================
+   MODO MÓVIL ACTIVO (body.modo-movil, <= 768 px)
+   ==========================================================================*/
+body.modo-movil {
+  --gut-scroll: 10px;
+  --mob-bar-h: 56px;
+  --mob-tab-h: 64px;
+  overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
+}
+body.modo-movil.mob-drag-sel,
+body.modo-movil.mob-drag-sel * {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  -webkit-touch-callout: none !important;
+}
+body.modo-movil .ph,
+body.modo-movil .ph img,
+body.modo-movil .fm-media-item,
+body.modo-movil .folder-card,
+body.modo-movil .album-card,
+body.modo-movil .pers-card {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Quitar botón de deshacer en toda la versión móvil (petición explícita) */
+body.modo-movil #btnDeshacerGlobal,
+body.modo-movil [data-accion="deshacer"] {
+  display: none !important;
+}
+
+/* Ocultar chrome de escritorio */
+body.modo-movil .tbar,
+body.modo-movil .topbar,
+body.modo-movil .col-side,
+body.modo-movil .col-right,
+body.modo-movil .galeria-tam,
+body.modo-movil .tam-ctl {
+  display: none !important;
+}
+
+body.modo-movil .app {
+  display: block !important;
+  height: 100dvh;
+  padding: 0 !important;
+  gap: 0 !important;
+}
+body.modo-movil .col-mid {
+  display: flex !important;
+  flex-direction: column;
+  height: 100dvh;
+  border-radius: 0 !important;
+  padding: 0 !important;
+  gap: 0 !important;
+  min-height: 0;
+}
+
+/* ---- 1. BARRA SUPERIOR MÓVIL NATIVA (#mobAppBar) ---- */
+body.modo-movil .mob-appbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  min-height: calc(var(--mob-bar-h) + env(safe-area-inset-top, 0px));
+  padding: calc(6px + env(safe-area-inset-top, 0px)) 12px 6px;
+  background: color-mix(in srgb, var(--page, #14111f) 84%, transparent);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border-bottom: 1px solid color-mix(in srgb, var(--bd) 55%, transparent);
+}
+body.modo-movil .mob-ab-main,
+body.modo-movil .mob-ab-search,
+body.modo-movil .mob-ab-sel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+body.modo-movil .mob-ab-main[hidden],
+body.modo-movil .mob-ab-search[hidden],
+body.modo-movil .mob-ab-sel[hidden] {
+  display: none !important;
+}
+body.modo-movil .mob-ab-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+}
+body.modo-movil .mob-ab-titles {
+  min-width: 0;
+  flex: 1;
+}
+body.modo-movil .mob-ab-title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -.02em;
+  line-height: 1.15;
+  color: var(--tx);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body.modo-movil .mob-ab-sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--mu);
+  line-height: 1.2;
+  margin-top: 1px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body.modo-movil .mob-ab-sub:empty {
+  display: none;
+}
+body.modo-movil .mob-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--green, #34d399);
+  box-shadow: 0 0 6px var(--green, #34d399);
+  flex: none;
+}
+body.modo-movil .mob-ab-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+body.modo-movil .mob-ab-btn {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--bd-soft) 80%, transparent);
+  background: color-mix(in srgb, var(--glass-soft) 85%, transparent);
+  color: var(--tx);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex: none;
+  padding: 0;
+  transition: background .14s ease, transform .1s ease, border-color .14s ease;
+}
+body.modo-movil .mob-ab-btn:active {
+  transform: scale(.92);
+}
+body.modo-movil .mob-ab-btn .ic {
+  width: 18px;
+  height: 18px;
+}
+body.modo-movil .mob-ab-btn.on {
+  background: color-mix(in srgb, var(--acc1) 24%, var(--glass-soft));
+  border-color: var(--acc1);
+  color: var(--acc1);
+}
+body.modo-movil .mob-ab-btn .mob-ab-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--acc1);
+}
+body.modo-movil .mob-ab-pill {
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 99px;
+  border: 1px solid var(--bd-soft);
+  background: var(--glass-soft);
+  color: var(--tx);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  flex: none;
+}
+body.modo-movil .mob-ab-pill.pri {
+  background: var(--acc1);
+  border-color: var(--acc1);
+  color: #fff;
+}
+body.modo-movil .mob-ab-pill.danger {
+  background: color-mix(in srgb, var(--danger) 18%, var(--glass-soft));
+  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
+  color: var(--danger);
+}
+body.modo-movil .mob-ab-pill .ic {
+  width: 14px;
+  height: 14px;
+}
+
+/* Estado búsqueda desplegable en la barra superior */
+body.modo-movil .mob-search-field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 99px;
+  background: var(--glass-soft);
+  border: 1px solid var(--acc1);
+}
+body.modo-movil .mob-search-field .ic {
+  width: 16px;
+  height: 16px;
+  color: var(--mu);
+  flex: none;
+}
+body.modo-movil .mob-search-field input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--tx);
+  font: inherit;
+  font-size: 15px;
+  outline: none;
+}
+body.modo-movil .mob-search-clear {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: none;
+  background: color-mix(in srgb, var(--tx) 14%, transparent);
+  color: var(--tx);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  flex: none;
+}
+body.modo-movil .mob-search-clear .ic {
+  width: 13px;
+  height: 13px;
+  color: var(--tx);
+}
+body.modo-movil .mob-search-cancel {
+  border: none;
+  background: transparent;
+  color: var(--acc1);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 6px 4px;
+  cursor: pointer;
+  flex: none;
+}
+
+/* Estado selección contextual en la barra superior */
+body.modo-movil .mob-appbar.mob-sel-on {
+  background: color-mix(in srgb, var(--acc1) 14%, var(--page, #14111f));
+  border-bottom-color: color-mix(in srgb, var(--acc1) 36%, var(--bd));
+}
+body.modo-movil .mob-sel-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 16.5px;
+  font-weight: 700;
+  color: var(--tx);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- 2. CONTENEDOR DE SCROLL PRINCIPAL ---- */
+body.modo-movil .mid-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 8px 12px calc(var(--mob-tab-h) + 26px + env(safe-area-inset-bottom, 0px)) !important;
+  -webkit-overflow-scrolling: touch;
+  overflow-x: hidden;
+}
+body.modo-movil .vista {
+  min-width: 0;
+}
+/* Cambio de pestaña instantáneo en móvil (sin animación opacity:0 de escritorio) */
+body.modo-movil .vista.on {
+  animation: none !important;
+  opacity: 1 !important;
+  transform: none !important;
+}
+
+/* ---- 3. BARRA INFERIOR NATIVA (#mobileTabBar) ---- */
+body.modo-movil .mob-tabbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  align-items: center;
+  min-height: calc(var(--mob-tab-h) + env(safe-area-inset-bottom, 0px));
+  padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px));
+  background: color-mix(in srgb, var(--page, #14111f) 88%, transparent);
+  backdrop-filter: blur(24px) saturate(170%);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  border-top: 1px solid color-mix(in srgb, var(--bd) 65%, transparent);
+  border-radius: 0;
+  box-shadow: 0 -8px 28px rgba(0, 0, 0, .24);
+  transition: transform .22s cubic-bezier(.22, 1, .36, 1);
+}
+body.modo-movil.mob-en-sel .mob-tabbar {
+  transform: translateY(115%);
+  pointer-events: none;
+}
+body.modo-movil .mob-tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 4px 2px;
+  border: none;
+  background: transparent;
+  color: var(--mu);
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 560;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+body.modo-movil .mob-tab-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 28px;
+  border-radius: 99px;
+  transition: background .16s ease, color .16s ease;
+}
+body.modo-movil .mob-tab .ic {
+  width: 20px;
+  height: 20px;
+}
+body.modo-movil .mob-tab.on {
+  color: var(--tx);
+  font-weight: 660;
+}
+body.modo-movil .mob-tab.on .mob-tab-ic {
+  background: color-mix(in srgb, var(--acc1) 24%, transparent);
+  color: var(--acc1);
+}
+body.modo-movil .mob-dot {
+  position: absolute;
+  top: 4px;
+  right: calc(50% - 17px);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--badge, #f43f5e);
+  box-shadow: 0 0 0 2px var(--page, #14111f);
+}
+
+/* ---- 4. BARRA DE SELECCIÓN INFERIOR NATIVA (reemplaza la tab bar) ---- */
+body.modo-movil .selbar {
+  position: fixed !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  z-index: 56 !important;
+  transform: none !important;
+  max-width: none !important;
+  width: 100% !important;
+  border-radius: 20px 20px 0 0 !important;
+  border-left: none !important;
+  border-right: none !important;
+  border-bottom: none !important;
+  padding: 8px 8px calc(10px + env(safe-area-inset-bottom, 0px)) !important;
+  gap: 4px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-around !important;
+  overflow-x: auto !important;
+  scrollbar-width: none;
+  background: color-mix(in srgb, var(--page, #14111f) 94%, var(--glass, #1d1830)) !important;
+  backdrop-filter: blur(24px) saturate(170%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(170%) !important;
+  box-shadow: 0 -10px 34px rgba(0, 0, 0, .42) !important;
+}
+body.modo-movil .selbar[hidden] {
+  display: none !important;
+}
+body.modo-movil .selbar::-webkit-scrollbar {
+  display: none;
+}
+body.modo-movil .selbar .sb-n,
+body.modo-movil .selbar .sb-sep,
+body.modo-movil .selbar [data-accion="sel-todo"],
+body.modo-movil .selbar [data-accion="sel-limpiar"],
+body.modo-movil .selbar [data-accion="pers-sel-limpiar"],
+body.modo-movil .selbar [data-accion="album-sel-todo"],
+body.modo-movil .selbar [data-accion="album-sel-limpiar"],
+body.modo-movil .selbar [data-accion="pap-sel-todo"],
+body.modo-movil .selbar [data-accion="fm-sel-todo"],
+body.modo-movil .selbar [data-accion="fm-sel-todo-dirs"],
+body.modo-movil .selbar [data-accion="fm-sel-todo-files"],
+body.modo-movil .selbar [data-accion="fm-sel-limpiar"] {
+  display: none !important;
+}
+body.modo-movil .selbar .mini,
+body.modo-movil .selbar .dd > .mini {
+  flex: 1 0 auto;
+  min-width: 64px;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 8px !important;
+  border: none !important;
+  border-radius: 12px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  font-size: 11px !important;
+  font-weight: 560 !important;
+  color: var(--tx) !important;
+}
+body.modo-movil .selbar .mini:active {
+  background: color-mix(in srgb, var(--tx) 10%, transparent) !important;
+}
+body.modo-movil .selbar .mini .ic {
+  width: 20px !important;
+  height: 20px !important;
+}
+body.modo-movil .selbar .mini.danger {
+  color: var(--danger) !important;
+}
+body.modo-movil .selbar .mini.pri {
+  color: var(--acc1) !important;
+}
+body.modo-movil .selbar .sb-t {
+  display: inline !important;
+}
+
+/* Botón volver arriba, toast y progreso: alineados encima de la barra inferior */
+body.modo-movil .btn-top {
+  right: 14px !important;
+  bottom: calc(var(--mob-tab-h) + 14px + env(safe-area-inset-bottom, 0px)) !important;
+  width: 42px;
+  height: 42px;
+}
+body.modo-movil #toast {
+  bottom: calc(var(--mob-tab-h) + 14px + env(safe-area-inset-bottom, 0px)) !important;
+  max-width: calc(100vw - 24px);
+  font-size: 13px;
+}
+body.modo-movil .prog {
+  bottom: calc(var(--mob-tab-h) + 14px + env(safe-area-inset-bottom, 0px)) !important;
+}
+
+/* ---- 5. FILTROS COMPACTOS Y LIMPIEZA DE CABECERAS DE ESCRITORIO ---- */
+body.modo-movil .greet {
+  display: none !important;
+}
+body.modo-movil .filtros {
+  display: flex;
+  flex-wrap: nowrap !important;
+  overflow-x: auto !important;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  gap: 6px !important;
+  padding: 2px 0 10px !important;
+  margin: 0 !important;
+}
+body.modo-movil .filtros::-webkit-scrollbar {
+  display: none;
+}
+body.modo-movil .filtros > * {
+  flex: 0 0 auto;
+}
+body.modo-movil .filtros .chip {
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  font-weight: 560;
+  gap: 5px;
+}
+/* Ocultar chips propios de escritorio en la barra de filtros móvil
+   (Seleccionar vive en la barra superior; Añadir carpeta / Analizar viven en Ajustes) */
+body.modo-movil #v-galeria .filtros [data-accion="modo-sel"],
+body.modo-movil #v-galeria .filtros [data-accion="modo-etiquetar"],
+body.modo-movil #v-galeria .filtros [data-accion="ir-indexar"],
+body.modo-movil #v-personas .filtros [data-accion="modo-sel"],
+body.modo-movil #v-albumes .filtros [data-accion="modo-sel"],
+body.modo-movil #v-papelera .filtros [data-accion="modo-sel"] {
+  display: none !important;
+}
+
+/* Banners de selección para Mejorar IA / Modo Etiquetar */
+body.modo-movil .mej-pick-banner,
+body.modo-movil .etq-banner {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 12px 14px;
+  margin-bottom: 10px;
+  border-radius: 16px;
+}
+body.modo-movil .mej-pick-banner .row-der,
+body.modo-movil .etq-banner .row-der {
+  width: 100%;
+  justify-content: flex-end;
+}
+
+/* ---- 6. GALERÍA EDGE-TO-EDGE (3 COLUMNAS CUADRADAS LIMPIAS) ---- */
+body.modo-movil #grid,
+body.modo-movil #grid-album,
+body.modo-movil #grid-persona,
+body.modo-movil #grid-papelera {
+  width: calc(100% + 24px) !important;
+  margin-left: -12px !important;
+  margin-right: -12px !important;
+}
+body.modo-movil .vpage-grid {
+  gap: 2px !important;
+}
+body.modo-movil .vpage {
+  margin-bottom: 2px !important;
+}
+body.modo-movil .jrow {
+  gap: 2px !important;
+  margin-bottom: 2px !important;
+}
+body.modo-movil .masonry-cols {
+  gap: 2px !important;
+}
+body.modo-movil .masonry-cols .mcol,
+body.modo-movil .masonry-cols .mcol-chunk {
+  gap: 2px !important;
+}
+body.modo-movil #grid .ph,
+body.modo-movil #grid-album .ph,
+body.modo-movil #grid-persona .ph,
+body.modo-movil #grid-papelera .ph {
+  border-radius: 2px !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+body.modo-movil .ph .ov {
+  display: none !important;
+}
+body.modo-movil .ph .videob {
+  right: 5px;
+  bottom: 5px;
+  padding: 2px 6px;
+  font-size: 9.5px;
+}
+body.modo-movil .ph .fav-dot,
+body.modo-movil .ph .favb {
+  top: 5px;
+  right: 5px;
+}
+body.modo-movil .ph.sel {
+  outline: 2.5px solid var(--acc1);
+  outline-offset: -2.5px;
+}
+body.modo-movil .ph.sel img {
+  transform: scale(.92);
+  border-radius: 8px;
+  transition: transform .15s ease, border-radius .15s ease;
+}
+body.modo-movil .ph .cbx {
+  top: 6px;
+  left: 6px;
+  width: 24px;
+  height: 24px;
+}
+/* Temáticas en Galería */
+body.modo-movil .tema-sticky {
+  padding: 8px 10px !important;
+  border-radius: 12px !important;
+  margin-bottom: 6px;
+}
+body.modo-movil .tema-sticky h2 {
+  font-size: 15px !important;
+}
+body.modo-movil .tema-sticky [data-accion="tematica-renombrar"],
+body.modo-movil .tema-sticky [data-accion="tematica-borrar"] {
+  display: none !important;
+}
+
+/* Botón discreto ⋯ inyectado en tarjetas móviles (Álbumes y Carpetas) */
+body.modo-movil .mob-card-more {
+  display: inline-flex !important;
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 6;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, .22);
+  background: rgba(12, 10, 22, .62);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #fff;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+body.modo-movil .mob-card-more .ic {
+  width: 16px;
+  height: 16px;
+}
+
+/* ---- 7. ÁLBUMES (TARJETAS 2-COL ESTILO iOS PHOTOS) ---- */
+body.modo-movil #albIndiceVista .grid-cards {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 14px 12px !important;
+  padding-top: 4px;
+}
+body.modo-movil .album-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  overflow: visible !important;
+}
+body.modo-movil .album-card .cover {
+  aspect-ratio: 1 / 1 !important;
+  height: auto !important;
+  border-radius: 16px !important;
+  overflow: hidden;
+  border: 1px solid var(--bd-soft);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .18);
+  background: var(--glass-soft);
+}
+body.modo-movil .album-card .card-t-info {
+  padding: 8px 2px 2px !important;
+}
+body.modo-movil .album-card .card-t-info b {
+  font-size: 14.5px;
+  font-weight: 640;
+  line-height: 1.2;
+}
+body.modo-movil .album-card .card-t-info span {
+  font-size: 12px;
+  color: var(--mu);
+}
+body.modo-movil .album-card .card-t-acc {
+  display: none !important;
+}
+
+/* ---- 8. PERSONAS (RETRATOS CIRCULARES 3-COL ESTILO APPLE/GOOGLE PHOTOS) ---- */
+body.modo-movil .pers-busq-bar {
+  display: flex !important;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 12px !important;
+  padding: 0 !important;
+  background: transparent !important;
+  border: none !important;
+}
+body.modo-movil .pers-busq-inp {
+  display: none !important; /* La búsqueda vive en el icono 🔍 de la barra superior */
+}
+body.modo-movil .pers-busq-chips {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 7px;
+  width: 100%;
+  padding-bottom: 2px;
+}
+body.modo-movil .pers-busq-chips::-webkit-scrollbar {
+  display: none;
+}
+body.modo-movil .pers-busq-chips > * {
+  flex: 0 0 auto;
+}
+body.modo-movil .pers-filtro-cnt {
+  display: none !important;
+}
+body.modo-movil #persGridZona .vgrid-chunk,
+body.modo-movil #persGridZona .grid-cards {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 16px 12px !important;
+}
+body.modo-movil .pers-card,
+body.modo-movil .pers-card.glass {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 2px !important;
+  overflow: visible !important;
+}
+body.modo-movil .pers-card .cover {
+  width: 100% !important;
+  aspect-ratio: 1 / 1 !important;
+  height: auto !important;
+  border-radius: 50% !important;
+  overflow: hidden;
+  border: 2px solid color-mix(in srgb, var(--bd) 80%, transparent);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .24);
+  background: var(--glass-soft);
+}
+body.modo-movil .pers-card.sel .cover {
+  border-color: var(--acc1) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--acc1) 40%, transparent);
+}
+body.modo-movil .pers-card .cover .cbx {
+  top: 4px;
+  right: 4px;
+  left: auto;
+  width: 24px;
+  height: 24px;
+}
+body.modo-movil .pers-card .card-t-info {
+  width: 100%;
+  padding: 7px 2px 0 !important;
+  text-align: center;
+}
+body.modo-movil .pers-card .card-t-info b {
+  display: block;
+  font-size: 13px;
+  font-weight: 620;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body.modo-movil .pers-card .card-t-info span {
+  display: block;
+  font-size: 11px;
+  color: var(--mu);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 2px;
+}
+body.modo-movil .pers-card .card-t-acc {
+  display: none !important;
+}
+
+/* ---- 9. CARPETAS (SIN BLOQUE GIGANTE DE DISCO NI RUTAS WINDOWS LARGAS) ---- */
+body.modo-movil .fm-wrap {
+  gap: 10px;
+  padding-bottom: 18px;
+}
+body.modo-movil .fm-drive-bar {
+  padding: 0 !important;
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: none !important;
+  box-shadow: none !important;
+  gap: 6px;
+}
+body.modo-movil .fm-drive-bar:has(.fm-drive-switch > .chip:only-child) {
+  display: none !important;
+}
+body.modo-movil .fm-drive-status {
+  display: none !important;
+}
+body.modo-movil .fm-drive-switch {
+  flex-wrap: nowrap !important;
+  overflow-x: auto !important;
+  scrollbar-width: none;
+  gap: 6px;
+  padding: 2px 0;
+}
+body.modo-movil .fm-drive-switch::-webkit-scrollbar {
+  display: none;
+}
+body.modo-movil .fm-drive-switch:empty,
+body.modo-movil .fm-drive-sep {
+  display: none !important;
+}
+body.modo-movil .fm-drive-switch > * {
+  flex: 0 0 auto;
+}
+/* Barra de búsqueda/filtro de Carpetas: búsqueda va en #mobAppBar; dejar solo pills Todo/Fotos/Vídeos */
+body.modo-movil .fm-toolbar,
+body.modo-movil .fm-bar {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  overflow-x: auto !important;
+  scrollbar-width: none;
+  gap: 6px !important;
+  padding: 0 0 6px !important;
+  background: transparent !important;
+  border: none !important;
+}
+body.modo-movil .fm-toolbar::-webkit-scrollbar,
+body.modo-movil .fm-bar::-webkit-scrollbar {
+  display: none;
+}
+body.modo-movil .fm-search,
+body.modo-movil #v-carpetas .carp-search,
+body.modo-movil .fm-toolbar .search,
+body.modo-movil #v-carpetas [data-accion="fm-modo-sel"],
+body.modo-movil .fm-toolbar [data-accion="fm-modo-sel"],
+body.modo-movil .fm-bar [data-accion="fm-modo-sel"] {
+  display: none !important;
+}
+body.modo-movil .fm-sec-lbl {
+  font-size: 11px;
+  letter-spacing: .05em;
+  margin: 6px 0 6px;
+}
+body.modo-movil .folder-grid {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 12px !important;
+}
+body.modo-movil .folder-card {
+  position: relative;
+  border-radius: 16px !important;
+  overflow: hidden;
+  border: 1px solid var(--bd-soft) !important;
+}
+body.modo-movil .folder-card .folder-mosaic {
+  aspect-ratio: 4 / 3 !important;
+  height: auto !important;
+}
+body.modo-movil .folder-card-info {
+  padding: 9px 10px 10px !important;
+}
+body.modo-movil .folder-card-info b {
+  font-size: 14px;
+  line-height: 1.2;
+}
+body.modo-movil .folder-card-info .folder-sub {
+  font-size: 11.5px;
+  color: var(--mu);
+}
+body.modo-movil .folder-card-info .folder-path {
+  display: none !important; /* Sin rutas C:\Users\... en móvil */
+}
+body.modo-movil .folder-card-acc {
+  display: none !important; /* Reemplazado por botón limpio ⋯ */
+}
+
+/* Archivos dentro de Carpetas: idénticos a Galería (3-col cuadradas edge-to-edge) */
+body.modo-movil #fmMediaWrap {
+  width: calc(100% + 24px) !important;
+  margin-left: -12px !important;
+  margin-right: -12px !important;
+}
+body.modo-movil .fm-media-grid {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 2px !important;
+}
+body.modo-movil .fm-media-item {
+  border-radius: 2px !important;
+  border: none !important;
+  background: var(--glass-soft);
+}
+body.modo-movil .fm-media-item .fm-ph-box {
+  aspect-ratio: 1 / 1 !important;
+}
+body.modo-movil .fm-media-item .fm-ph-cap,
+body.modo-movil .fm-media-item .fm-img-badge {
+  display: none !important;
+}
+body.modo-movil .fm-media-item .fm-vid-badge {
+  font-size: 9px;
+  padding: 2px 5px;
+}
+/* Drawer de duplicados dentro de Carpetas */
+body.modo-movil .fm-dups-head,
+body.modo-movil .fm-dup-fhead {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+body.modo-movil .fm-dups-actions,
+body.modo-movil .fm-dup-facc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* ---- 10. DUPLICADOS ---- */
+body.modo-movil .dup-actions {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  overflow-x: auto !important;
+  scrollbar-width: none;
+  gap: 7px !important;
+  margin-bottom: 10px !important;
+}
+body.modo-movil .dup-actions::-webkit-scrollbar {
+  display: none;
+}
+body.modo-movil .dup-actions > * {
+  flex: 0 0 auto;
+}
+/* Dejar visible en la tira superior solo los botones principales (Analizar / Papelar exactos);
+   los filtros de carpeta viven en el menú ⋯ de #mobAppBar */
+body.modo-movil .dup-actions [data-accion="dups-carpeta-interna-elegir"],
+body.modo-movil .dup-actions [data-accion="dups-carpeta-elegir"],
+body.modo-movil .dup-actions [data-accion="dups-excluir-carpeta"] {
+  display: none !important;
+}
+body.modo-movil .dup-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 7px;
+  margin-bottom: 12px;
+}
+body.modo-movil .dup-tabs::-webkit-scrollbar {
+  display: none;
+}
+body.modo-movil .dup-tabs > * {
+  flex: 0 0 auto;
+}
+body.modo-movil .dup-origin-banner {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 16px;
+}
+body.modo-movil .dup-card {
+  border-radius: 18px !important;
+  padding: 12px !important;
+  margin-bottom: 12px !important;
+}
+body.modo-movil .dup-grid {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 8px !important;
+}
+body.modo-movil .dup-item img {
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  border-radius: 10px;
+}
+body.modo-movil .dup-item .dup-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+body.modo-movil .dup-item .dup-btns .mini {
+  flex: 1 1 auto;
+  min-height: 34px;
+  justify-content: center;
+}
+
+/* ---- 11. MEJORAR CON IA (FLUJO VERTICAL TÁCTIL + COLA GPU EN LÍNEA) ---- */
+body.modo-movil .mej-pick-bar {
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 10px !important;
+  padding: 12px !important;
+  border-radius: 18px !important;
+}
+body.modo-movil .mej-pick-bar .mpb-btns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+body.modo-movil .mej-pick-bar .mpb-btns .btn {
+  justify-content: center;
+  min-height: 40px;
+}
+body.modo-movil .mej-layout {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 12px !important;
+}
+body.modo-movil .mej-dual-wrap,
+body.modo-movil .mej-dual-grid {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+}
+body.modo-movil .mej-dual-ctrl {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+body.modo-movil .mej-mode-tabs {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+body.modo-movil .mej-mode-seg {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+body.modo-movil .mej-mode-seg .chip {
+  justify-content: center;
+}
+body.modo-movil .mej-cta,
+body.modo-movil .mej-panel .btn.pri {
+  width: 100%;
+  min-height: 46px;
+  justify-content: center;
+  font-size: 14.5px;
+}
+body.modo-movil .mob-mej-cola-host {
+  display: flex !important;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+}
+body.modo-movil .mob-mej-cola-host:empty {
+  display: none !important;
+}
+body.modo-movil .mob-mej-cola-host .card {
+  border-radius: 18px;
+  padding: 14px;
+}
+body.modo-movil .mob-mej-cola-host .card h3 {
+  margin: 0 0 8px;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--tx);
+}
+body.modo-movil .chip.on .ic {
+  color: currentColor !important;
+}
+
+/* ---- 12. PAPELERA E INFORME ---- */
+body.modo-movil .trash-note {
+  border-radius: 14px;
+  font-size: 12.5px;
+  padding: 10px 12px;
+}
+body.modo-movil .stats4 {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 10px !important;
+}
+body.modo-movil .stat {
+  border-radius: 16px !important;
+  padding: 14px !important;
+}
+body.modo-movil .stat b {
+  font-size: 24px !important;
+}
+body.modo-movil .tag-row .nm {
+  width: 96px !important;
+  font-size: 12.5px;
+}
+
+/* ---- 13. AJUSTES AGRUPADOS MÓVIL ---- */
+body.modo-movil #v-ajustes .sec-head {
+  margin: 14px 2px 8px !important;
+}
+body.modo-movil #v-ajustes .sec-head h2 {
+  font-size: 15px !important;
+}
+/* Selector de temas en fila horizontal deslizable (compacto, no ocupa 2 pantallas) */
+body.modo-movil .grid-temas {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  overflow-x: auto !important;
+  scrollbar-width: none;
+  gap: 10px !important;
+  padding: 2px 2px 6px !important;
+}
+body.modo-movil .grid-temas::-webkit-scrollbar {
+  display: none;
+}
+body.modo-movil .grid-temas > .tema-card {
+  flex: 0 0 132px !important;
+  padding: 10px !important;
+  border-radius: 16px !important;
+  text-align: left;
+}
+body.modo-movil .grid-temas > .tema-card .swatch {
+  height: 46px !important;
+  border-radius: 10px !important;
+  margin-bottom: 7px !important;
+}
+body.modo-movil .grid-temas > .tema-card b {
+  font-size: 13px !important;
+}
+body.modo-movil .grid-temas > .tema-card > span.mu {
+  display: none !important;
+}
+body.modo-movil .srv-grid {
+  grid-template-columns: 1fr !important;
+}
+body.modo-movil .kv {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 10px !important;
+}
+body.modo-movil .kv > div:has(.mono) {
+  grid-column: 1 / -1;
+}
+body.modo-movil #v-ajustes .panel,
+body.modo-movil #v-ajustes .card {
+  border-radius: 18px !important;
+}
+body.modo-movil #v-ajustes .btn {
+  min-height: 40px;
+}
+
+/* ---- 14. VISOR MÓVIL DE CINE A PANTALLA COMPLETA (#visor) ---- */
+body.modo-movil #visor {
+  padding: 0 !important;
+  background: #000 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+body.modo-movil #visor .visor-panel {
+  position: relative;
+  display: block !important;
+  width: 100vw !important;
+  height: 100dvh !important;
+  max-width: 100vw !important;
+  max-height: 100dvh !important;
+  border-radius: 0 !important;
+  border: none !important;
+  background: #000 !important;
+  overflow: hidden;
+  box-shadow: none !important;
+}
+body.modo-movil #visor .visor-img {
+  position: relative;
+  width: 100% !important;
+  height: 100% !important;
+  max-height: none !important;
+  background: #000 !important;
+  touch-action: none;
+}
+body.modo-movil #visor .visor-medio {
+  width: 100%;
+  height: 100%;
+  will-change: transform, opacity;
+}
+body.modo-movil #visor .visor-pic-wrap {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  touch-action: none;
+}
+body.modo-movil #visor .visor-pic-wrap img.visor-pic {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  transform-origin: center center;
+  will-change: transform;
+  -webkit-user-drag: none;
+}
+/* Reproductor de vídeo móvil a pantalla completa (corrige max-height: 42vh de escritorio) */
+body.modo-movil #visor .vp {
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  background: #000 !important;
+}
+body.modo-movil #visor .vp-video {
+  width: 100% !important;
+  height: 100% !important;
+  max-height: none !important;
+}
+body.modo-movil #visor .vp-bar {
+  position: relative;
+  z-index: 18;
+  gap: 6px;
+  padding: 8px 10px calc(10px + env(safe-area-inset-bottom, 0px));
+  background: rgba(12, 10, 20, .86);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-top: 1px solid rgba(255, 255, 255, .12);
+}
+body.modo-movil #visor .vp-vol {
+  display: none !important;
+}
+body.modo-movil #visor .vp-btn {
+  width: 38px;
+  height: 38px;
+  color: #fff;
+}
+body.modo-movil #visor .vp-t {
+  font-size: 11px;
+  color: rgba(255, 255, 255, .82);
+}
+body.modo-movil #visor .vp-vel {
+  height: 30px;
+  background: rgba(255, 255, 255, .12);
+  color: #fff;
+  border-color: rgba(255, 255, 255, .2);
+}
+body.modo-movil #visor.mob-video-fs .mob-visor-top,
+body.modo-movil #visor.mob-video-fs .mob-visor-bar {
+  opacity: 0;
+  pointer-events: none;
+}
+/* Ocultar chrome de escritorio del visor en móvil (flechas laterales y botones sueltos) */
+body.modo-movil #visor .visor-nav,
+body.modo-movil #visor .visor-x,
+body.modo-movil #visor .visor-info-tgl,
+body.modo-movil #visor .visor-contador {
+  display: none !important;
+}
+
+/* Barra superior nativa del visor móvil */
+body.modo-movil .mob-visor-top {
+  display: flex !important;
+  align-items: center;
+  gap: 8px;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 15;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 14px;
+  background: linear-gradient(180deg, rgba(0, 0, 0, .78) 0%, rgba(0, 0, 0, .35) 68%, transparent 100%);
+  color: #fff;
+  transition: opacity .2s ease, transform .22s ease;
+}
+body.modo-movil .mob-vt-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, .16);
+  background: rgba(18, 16, 28, .55);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex: none;
+  padding: 0;
+}
+body.modo-movil .mob-vt-btn .ic {
+  width: 19px;
+  height: 19px;
+}
+body.modo-movil .mob-vt-btn.on {
+  background: var(--acc1);
+  border-color: var(--acc1);
+}
+body.modo-movil .mob-vt-meta {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+}
+body.modo-movil .mob-vt-meta b {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 620;
+  color: #fff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body.modo-movil .mob-vt-meta span {
+  display: block;
+  font-size: 11px;
+  color: rgba(255, 255, 255, .72);
+  margin-top: 1px;
+}
+
+/* Barra rápida inferior del visor móvil (Favorito, Álbum, Mejorar IA, Descargar, Papelera) */
+body.modo-movil .mob-visor-bar {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-around;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 15;
+  padding: 10px 6px calc(10px + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(0deg, rgba(0, 0, 0, .86) 0%, rgba(0, 0, 0, .54) 72%, transparent 100%);
+  transition: opacity .2s ease, transform .22s ease;
+}
+body.modo-movil #visor.mob-es-video .mob-visor-bar {
+  bottom: calc(60px + env(safe-area-inset-bottom, 0px));
+  padding: 6px 6px 8px;
+  background: linear-gradient(0deg, rgba(0, 0, 0, .58) 0%, transparent 100%);
+}
+body.modo-movil .mob-vb-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 58px;
+  padding: 6px 6px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: rgba(255, 255, 255, .92);
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 560;
+  cursor: pointer;
+}
+body.modo-movil .mob-vb-btn:active {
+  background: rgba(255, 255, 255, .14);
+}
+body.modo-movil .mob-vb-btn .ic {
+  width: 21px;
+  height: 21px;
+}
+body.modo-movil .mob-vb-btn.fav-on {
+  color: #fb7185;
+}
+body.modo-movil .mob-vb-btn.fav-on .ic {
+  fill: #fb7185;
+}
+body.modo-movil .mob-vb-btn.danger {
+  color: #fca5a5;
+}
+
+/* Modo inmersivo en visor (al tocar la foto se ocultan barras) */
+body.modo-movil #visor.mob-chrome-hide .mob-visor-top {
+  opacity: 0;
+  transform: translateY(-100%);
+  pointer-events: none;
+}
+body.modo-movil #visor.mob-chrome-hide .mob-visor-bar {
+  opacity: 0;
+  transform: translateY(100%);
+  pointer-events: none;
+}
+
+/* Cajón inferior de detalles en el visor (#visorInfo) */
+body.modo-movil #visor .visor-info {
+  position: absolute !important;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100% !important;
+  max-height: 78dvh !important;
+  z-index: 20;
+  border-left: none !important;
+  border-top: 1px solid var(--bd);
+  border-radius: 26px 26px 0 0;
+  background: color-mix(in srgb, var(--page, #14111f) 96%, #000) !important;
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  transform: translateY(105%);
+  transition: transform .26s cubic-bezier(.22, 1, .36, 1);
+  box-shadow: 0 -18px 48px rgba(0, 0, 0, .62);
+}
+body.modo-movil #visor.mob-info-on .visor-info {
+  transform: translateY(0);
+}
+body.modo-movil .mob-info-handle {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 0 6px;
+  cursor: pointer;
+  flex: none;
+}
+body.modo-movil .mob-info-handle i {
+  display: block;
+  width: 40px;
+  height: 4px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--tx) 28%, transparent);
+}
+body.modo-movil #visor .visor-info-scroll {
+  padding: 4px 16px 16px !important;
+}
+body.modo-movil #visor .visor-info .ruta {
+  display: none; /* Ocultar ruta técnica C:\Users\... en el resumen móvil */
+}
+body.modo-movil #visor .visor-acc {
+  padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px)) !important;
+  gap: 8px !important;
+}
+body.modo-movil #visor .visor-acc .btn {
+  min-height: 38px;
+}
+
+/* ---- 15. DIÁLOGOS Y LOGIN EN MÓVIL ---- */
+body.modo-movil #scrim {
+  align-items: flex-end !important;
+  padding: 0 !important;
+}
+body.modo-movil .dialog {
+  width: 100% !important;
+  max-width: 100% !important;
+  max-height: 86dvh !important;
+  border-radius: 26px 26px 0 0 !important;
+  padding: 18px 18px calc(22px + env(safe-area-inset-bottom, 0px)) !important;
+}
+body.modo-movil .dialog .dlg-btns .btn {
+  min-height: 44px;
+}
+body.modo-movil .saturn-login-card {
+  border-radius: 24px;
+  padding: 26px 22px 22px;
+}
+body.modo-movil .saturn-login-card .btn.pri {
+  width: 100%;
+  min-height: 46px;
+  justify-content: center;
+}
+body.modo-movil .saturn-login-btns {
+  flex-direction: column-reverse;
+}
+
+/* HyperGlass móvil (fiel a rustyfiles: cristal acromático + lentes elevadas) */
+body.modo-movil[data-th=hyperglass] .mob-appbar,
+body.modo-movil[data-th=hyperglass] .mob-tabbar {
+  background: rgba(20, 20, 24, 0.78);
+  backdrop-filter: blur(22px) saturate(185%);
+  -webkit-backdrop-filter: blur(22px) saturate(185%);
+  border-color: rgba(255, 255, 255, 0.10);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 -8px 26px rgba(0, 0, 0, 0.42);
+}
+body.modo-movil[data-th=hyperglass].light .mob-appbar,
+body.modo-movil[data-th=hyperglass].light .mob-tabbar {
+  background: rgba(245, 246, 248, 0.84);
+  border-color: rgba(0, 0, 0, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.94), 0 -6px 20px rgba(0, 0, 0, 0.09);
+}
+body.modo-movil[data-th=hyperglass] .mob-sheet {
+  background: rgba(28, 28, 30, 0.88);
+  backdrop-filter: blur(26px) saturate(185%);
+  -webkit-backdrop-filter: blur(26px) saturate(185%);
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 -18px 54px rgba(0, 0, 0, 0.56);
+}
+body.modo-movil[data-th=hyperglass].light .mob-sheet {
+  background: rgba(246, 246, 248, 0.92);
+  border-top: 1px solid rgba(0, 0, 0, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 -16px 46px rgba(0, 0, 0, 0.12);
+}
+body.modo-movil[data-th=hyperglass] .app::after {
+  display: none;
+}
+

@@ -11,11 +11,20 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#14111f">
 <title>Saturn</title>
 <link rel="icon" type="image/x-icon" href="favicon.ico">
 <link rel="icon" type="image/png" href="assets/visionai.png">
-<link rel="stylesheet" href="app.css">
+<link rel="apple-touch-icon" href="assets/visionai.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="app.css?v=20261225d">
+<link rel="stylesheet" href="css/themes.css?v=20261225d">
+<link rel="stylesheet" href="css/mobile.css?v=20261225d">
+<link rel="stylesheet" href="css/apariencia.css?v=20261225d">
 </head>
 <body data-th="aurora" class="arrancando">
 <script>
@@ -25,6 +34,7 @@
   try {
     var b = document.body;
     var th = window.localStorage && localStorage.getItem("visionai_tema");
+    if (th === "glass") th = "hyperglass";
     var md = window.localStorage && localStorage.getItem("visionai_modo");
     var cn = window.localStorage && localStorage.getItem("visionai_chrome_nativo");
     var col = window.localStorage && localStorage.getItem("visionai_nav_colapsada");
@@ -36,6 +46,7 @@
     }
     if (col !== "0") b.classList.add("nav-colapsada");
     if (rcol !== "0") b.classList.add("right-colapsada");
+    if (window.innerWidth && window.innerWidth <= 768) b.classList.add("modo-movil");
   } catch (e) {}
 })();
 </script>
@@ -87,6 +98,12 @@
     <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
     <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 5.8v5.4c0 4.4 2.9 7.6 7 9.3 4.1-1.7 7-4.9 7-9.3V5.8z"/><path d="M9 12l2.2 2.2L15.5 9.8"/></symbol>
     <symbol id="i-panel-right" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol>
+    <symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><circle cx="7" cy="7" r="1"/><circle cx="7" cy="17" r="1"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.3 0 2.1-1 1.7-2.1-.5-1.5.6-2.9 2.2-2.9H18a3 3 0 0 0 3-3c0-5-4-10-9-10z"/><circle cx="8" cy="10" r="1.1" fill="currentColor" stroke="none"/><circle cx="12" cy="7.4" r="1.1" fill="currentColor" stroke="none"/><circle cx="16" cy="10" r="1.1" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.6" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5.5M11.5 6l-6 6 6 6"/></symbol>
   </defs>
 </svg>
 
@@ -138,22 +155,43 @@
   <!-- ============ COLUMNA CENTRAL ============ -->
   <div class="col-mid">
     <div class="topbar glass">
+      <button class="icon-btn mobile-nav-btn" id="btnMobileNav" data-accion="colapsar-side" title="Mostrar u ocultar menú" aria-label="Menú">
+        <svg class="ic"><use href="#i-menu"/></svg>
+      </button>
       <div class="search" style="flex:1;min-width:0">
-        <svg class="ic"><use href="#i-search"/></svg>
-        <input id="q" type="search" placeholder="Buscar por nombre, temática, persona…" autocomplete="off" spellcheck="false">
+        <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
+        <input id="q" type="search" aria-label="Buscar por nombre, temática o persona" placeholder="Buscar por nombre, temática, persona…" autocomplete="off" spellcheck="false">
+        <button type="button" class="search-ia-btn" id="btnBusquedaIA" data-accion="busqueda-ia-toggle" aria-pressed="false" title="Alternar búsqueda semántica con IA local (SigLIP 2)"><svg class="ic" aria-hidden="true"><use href="#i-sparkles"/></svg><span>IA</span></button>
         <span class="kbd">Ctrl+K</span>
       </div>
-      <span class="pill" id="pillLocal" title="Todo el análisis ocurre en este equipo"><span class="gdot"></span> 100 % local</span>
-      <div class="dots" id="dotsTemas" role="group" aria-label="Estética">
-        <button class="dot-th on" data-tema="aurora" title="Aurora" aria-label="Aurora"></button>
-        <button class="dot-th" data-tema="vaporwave" title="Vaporwave" aria-label="Vaporwave"></button>
-        <button class="dot-th" data-tema="neu" title="Neumorphism" aria-label="Neumorphism"></button>
-        <button class="dot-th" data-tema="hneu" title="Horror Neo" aria-label="Horror Neo"></button>
-        <button class="dot-th" data-tema="glass" title="Liquid Glass" aria-label="Liquid Glass"></button>
-      </div>
-      <button class="icon-btn" id="tglModo" title="Cambiar modo claro/oscuro" aria-label="Cambiar modo">
-        <svg class="ic" id="icSol"><use href="#i-sun"/></svg>
-        <svg class="ic" id="icLuna" hidden><use href="#i-moon"/></svg>
+      <button type="button" class="pill pill-click" id="pillLocal" data-accion="abrir-servidor" title="Configurar servidor Saturn o conectar a otro equipo"><span class="gdot"></span> Servidor · local</button>
+      <!-- Apariencia consolidada: un único popover agrupa temas + modo (NN/g #8 y
+           M3 app bar: menos controles en la barra; lo demás vive en su contexto). -->
+      <span class="dd" id="ddApariencia">
+        <button type="button" class="icon-btn" id="btnApariencia" aria-haspopup="true" aria-expanded="false" aria-controls="popApariencia" title="Apariencia: tema y modo" aria-label="Apariencia">
+          <svg class="ic"><use href="#i-palette"/></svg>
+        </button>
+        <div class="dd-menu" id="popApariencia" role="menu" aria-label="Apariencia" hidden>
+          <span class="dd-grp" aria-hidden="true">Tema</span>
+          <div class="dots ap-dots" id="dotsTemas" role="group" aria-label="Estética">
+            <button class="dot-th on" data-tema="aurora" title="Aurora" aria-label="Tema Aurora"><i class="dot-sw"></i><span class="dot-lbl">Aurora</span></button>
+            <button class="dot-th" data-tema="vaporwave" title="Vaporwave" aria-label="Tema Vaporwave"><i class="dot-sw"></i><span class="dot-lbl">Vaporwave</span></button>
+            <button class="dot-th" data-tema="neu" title="Neumorphism" aria-label="Tema Neumorphism"><i class="dot-sw"></i><span class="dot-lbl">Neumorphism</span></button>
+            <button class="dot-th" data-tema="hneu" title="Horror Neo" aria-label="Tema Horror Neo"><i class="dot-sw"></i><span class="dot-lbl">Horror Neo</span></button>
+            <button class="dot-th" data-tema="hyperglass" title="HyperGlass" aria-label="Tema HyperGlass"><i class="dot-sw"></i><span class="dot-lbl">HyperGlass</span></button>
+          </div>
+          <span class="dd-grp" aria-hidden="true">Modo</span>
+          <div class="ap-modo">
+            <button class="icon-btn" id="tglModo" title="Cambiar modo claro/oscuro" aria-label="Cambiar modo">
+              <svg class="ic" id="icSol"><use href="#i-sun"/></svg>
+              <svg class="ic" id="icLuna" hidden><use href="#i-moon"/></svg>
+            </button>
+            <span class="ap-modo-lbl" id="modoLbl">Oscuro</span>
+          </div>
+        </div>
+      </span>
+      <button class="icon-btn" id="btnDeshacerGlobal" data-accion="deshacer" title="Deshacer la última acción (Ctrl+Z)" aria-label="Deshacer la última acción">
+        <svg class="ic"><use href="#i-undo"/></svg>
       </button>
       <button class="icon-btn" id="btnRightColapsar" data-accion="colapsar-right" title="Mostrar panel derecho" aria-label="Mostrar u ocultar panel derecho" aria-controls="colRight" aria-expanded="false">
         <svg class="ic"><use href="#i-panel-right"/></svg>
@@ -189,8 +227,8 @@
       <span class="sb-sep" aria-hidden="true"></span>
       <button class="mini" data-accion="sel-todo" aria-label="Seleccionar todo" title="Seleccionar todo"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg><span class="sb-t">Seleccionar todo</span></button>
       <button class="mini" data-accion="sel-mejorar" id="btnSelMejorar" aria-label="Cargar selección en Mejorar IA" title="Cargar la selección directamente en Mejorar IA"><svg class="ic" aria-hidden="true"><use href="#i-sparkles"/></svg><span class="sb-t" id="selMejTxt">Mejorar IA</span></button>
-      <button class="mini" data-accion="pers-foto-reasignar" id="btnSelCambiarPersona" aria-label="Cambiar estas fotos a otra persona" title="Mover los archivos seleccionados a otra persona (deshacible)" hidden><svg class="ic" aria-hidden="true"><use href="#i-people"/></svg><span class="sb-t">Cambiar persona</span></button>
-      <button class="mini danger" data-accion="pers-foto-rechazar" id="btnSelNoPertenece" aria-label="Indicar que no pertenece a esta persona" title="Quitar de esta persona (no pertenece a este grupo; deshacible)" hidden><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg><span class="sb-t" id="selNoPertTxt">No pertenece</span></button>
+      <button class="mini" data-accion="pers-foto-reasignar" id="btnSelCambiarPersona" aria-label="Cambiar estas fotos a otra persona" title="Mover los archivos seleccionados a otra persona (se puede deshacer con Ctrl+Z)" hidden><svg class="ic" aria-hidden="true"><use href="#i-people"/></svg><span class="sb-t">Cambiar persona</span></button>
+      <button class="mini danger" data-accion="pers-foto-rechazar" id="btnSelNoPertenece" aria-label="Indicar que no pertenece a esta persona" title="Quitar de esta persona (se puede deshacer con Ctrl+Z)" hidden><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg><span class="sb-t" id="selNoPertTxt">No pertenece</span></button>
       <button class="mini" data-accion="fav" aria-label="Marcar la selección como favorita" title="Marcar como favorita"><svg class="ic" aria-hidden="true"><use href="#i-heart"/></svg><span class="sb-t">Favorito</span></button>
       <button class="mini danger" data-accion="papelera" aria-label="Mover la selección a la papelera, recuperable durante 30 días" title="Mover a la papelera"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg><span class="sb-t">Papelera</span></button>
       <span class="dd">
@@ -209,7 +247,7 @@
         </div>
       </span>
       <span class="sb-sep" aria-hidden="true"></span>
-      <button class="mini sb-ico" data-accion="deshacer" aria-label="Deshacer la última corrección" title="Deshacer la última corrección"><svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg></button>
+      <button class="mini sb-ico" data-accion="deshacer" aria-label="Deshacer la última corrección (Ctrl+Z)" title="Deshacer la última corrección (Ctrl+Z)"><svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg></button>
       <button class="mini sb-ico" data-accion="sel-limpiar" aria-label="Cerrar y descartar la selección" title="Descartar selección"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
 
@@ -218,7 +256,7 @@
       <span class="sb-n" id="selNPers">0</span>
       <button class="mini" data-accion="pers-fusionar-lote" title="Fusionar la(s) persona(s) seleccionada(s) con otra persona del catálogo"><svg class="ic"><use href="#i-people"/></svg> Fusionar con…</button>
       <button class="mini danger" data-accion="pers-rechazar-lote" title="Marcar sus rostros como «no son personas»"><svg class="ic"><use href="#i-x"/></svg> No son personas</button>
-      <button class="mini" data-accion="deshacer" title="Deshacer la última corrección"><svg class="ic"><use href="#i-undo"/></svg></button>
+      <button class="mini" data-accion="deshacer" title="Deshacer la última corrección (Ctrl+Z)"><svg class="ic"><use href="#i-undo"/></svg></button>
       <button class="mini" data-accion="pers-sel-limpiar" title="Descartar selección"><svg class="ic"><use href="#i-x"/></svg></button>
     </div>
 
@@ -276,14 +314,26 @@
 <div id="toast" role="status"></div>
 <!-- Reproductor HLS local (hls.js 1.5.13, Apache-2.0): empaquetado en vendor/
      para no depender de la red (const. #5). Se carga antes que app.js. -->
-<script src="vendor/hls.min.js"></script>
-<script src="js/themes.js"></script>
-<script src="js/virtual_chunks.js"></script>
-<script src="app.js"></script>
-<script src="js/gestor_archivos.js"></script>
-<script src="js/personas.js"></script>
-<script src="js/mejorar.js"></script>
-<script src="js/ajustes.js"></script>
-<script src="js/agent_bridge.js"></script>
+<script defer src="vendor/hls.min.js"></script>
+<script src="js/themes.js?v=20261225d"></script>
+<script src="js/virtual_chunks.js?v=20261225d"></script>
+<script src="js/remote_bridge.js?v=20261225d"></script>
+<script src="app.js?v=20261225d"></script>
+<script src="js/vistas_secundarias.js?v=20261225d"></script>
+<script src="js/visor.js?v=20261225d"></script>
+<script src="js/gestor_archivos.js?v=20261225d"></script>
+<script src="js/personas.js?v=20261225d"></script>
+<script src="js/mejorar.js?v=20261225d"></script>
+<script src="js/ajustes.js?v=20261225d"></script>
+<script src="js/mobile.js?v=20261225d"></script>
+<script src="js/agent_bridge.js?v=20261225d"></script>
+<script>
+if (typeof window !== "undefined" && !window.pywebview && "serviceWorker" in navigator
+    && (window.location.protocol === "http:" || window.location.protocol === "https:")) {
+  window.addEventListener("load", function () {
+    navigator.serviceWorker.register("sw.js", { scope: "/" }).catch(function () {});
+  });
+}
+</script>
 </body>
 </html>

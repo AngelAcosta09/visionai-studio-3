@@ -237,6 +237,7 @@ class CacheVideos:
                  presupuesto_bytes: int = _PRESUPUESTO_BYTES,
                  sondear: bool = True):
         self.dir = Path(salida)
+        self._ffprobe_custom = ffprobe is not _AUTO
         # None explícito = «no disponible» (contrato del docstring); sin
         # argumento = auto-detectar. Con default None no habría forma de
         # probar la rama «sin ffmpeg» sin tocar el PATH del host.
@@ -286,14 +287,60 @@ class CacheVideos:
         # Instancia separada del catálogo activo (D-1): ver desconectar().
         self._desconectado = False
 
+    @staticmethod
+    def _sondar_pyav(ruta) -> dict | None:
+        """Sonda ultrarrápida en proceso (~3–15 ms) con PyAV, sin lanzar subproceso ffprobe."""
+        try:
+            from . import video_engine
+            if not video_engine.disponible():
+                return None
+            video_engine._cargar_av()
+            av_mod = video_engine.av
+            if av_mod is None:
+                return None
+            with av_mod.open(
+                str(ruta),
+                options={"probesize": "200000", "analyzeduration": "200000"},
+            ) as ic:
+                vs = ic.streams.video[0] if ic.streams.video else None
+                aus = ic.streams.audio[0] if ic.streams.audio else None
+                v_codec = getattr(vs.codec_context, "name", None) if vs is not None else None
+                a_codec = getattr(aus.codec_context, "name", None) if aus is not None else None
+                w = int(vs.codec_context.width or 0) if vs is not None else 0
+                h = int(vs.codec_context.height or 0) if vs is not None else 0
+                pix = getattr(vs.codec_context, "pix_fmt", None) if vs is not None else None
+                cr_raw = getattr(vs.codec_context, "color_range", None) if vs is not None else None
+                # AVColorRange: 2 = JPEG / full-range ("pc"), 1 = MPEG / limited ("tv")
+                color_range = "pc" if cr_raw == 2 else ("tv" if cr_raw == 1 else None)
+                dur_ms = None
+                if ic.duration and ic.duration > 0:
+                    dur_ms = int(round(ic.duration / 1000.0))
+                elif vs is not None and vs.duration and vs.time_base:
+                    dur_ms = int(round(float(vs.duration * vs.time_base) * 1000.0))
+                if v_codec is None and a_codec is None:
+                    return None
+                return {
+                    "video": v_codec,
+                    "audio": a_codec,
+                    "w": w or None,
+                    "h": h or None,
+                    "pix": pix,
+                    "color_range": color_range,
+                    "duracion_ms": dur_ms,
+                }
+        except Exception:
+            return None
+
     # --- sondas de códec (la extensión no garantiza nada) ----------------------
     def sondar(self, ruta):
-        """{video, audio, w, h, pix, duracion_ms} vía ffprobe; None si falla.
+        """{video, audio, w, h, pix, duracion_ms} en proceso vía PyAV (o ffprobe); None si falla.
 
         Cached por (ruta, mtime, tamaño): el archivo puede cambiar sin
         renombre y la clave lo detecta.
         """
-        if not self.sondear_activo or not self.ffprobe:
+        if not self.sondear_activo:
+            return None
+        if self._ffprobe_custom and not self.ffprobe:
             return None
         try:
             st = os.stat(ruta)
@@ -304,27 +351,30 @@ class CacheVideos:
             if clave in self._sondas:
                 return self._sondas[clave]
         info = None
-        try:
-            p = subprocess.run(
-                [self.ffprobe, "-v", "error",
-                 "-probesize", "500000", "-analyzeduration", "1000000",
-                 "-show_streams", "-show_format",
-                 "-of", "json", str(ruta)],
-                capture_output=True, text=True, timeout=30,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            if p.returncode == 0:
-                data = json.loads(p.stdout or "{}")
-                streams = data.get("streams", [])
-                v = next((s for s in streams if s.get("codec_type") == "video"), {})
-                a = next((s for s in streams if s.get("codec_type") == "audio"), {})
-                dur = (data.get("format") or {}).get("duration")
-                info = {"video": v.get("codec_name"), "audio": a.get("codec_name"),
-                        "w": v.get("width"), "h": v.get("height"),
-                        "pix": v.get("pix_fmt"),
-                        "color_range": v.get("color_range"),
-                        "duracion_ms": int(float(dur) * 1000) if dur else None}
-        except Exception:
-            _log.exception("ffprobe falló para %s", ruta)
+        if not self._ffprobe_custom:
+            info = self._sondar_pyav(ruta)
+        if info is None and self.ffprobe:
+            try:
+                p = subprocess.run(
+                    [self.ffprobe, "-v", "error",
+                     "-probesize", "500000", "-analyzeduration", "1000000",
+                     "-show_streams", "-show_format",
+                     "-of", "json", str(ruta)],
+                    capture_output=True, text=True, timeout=8,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                if p.returncode == 0:
+                    data = json.loads(p.stdout or "{}")
+                    streams = data.get("streams", [])
+                    v = next((s for s in streams if s.get("codec_type") == "video"), {})
+                    a = next((s for s in streams if s.get("codec_type") == "audio"), {})
+                    dur = (data.get("format") or {}).get("duration")
+                    info = {"video": v.get("codec_name"), "audio": a.get("codec_name"),
+                            "w": v.get("width"), "h": v.get("height"),
+                            "pix": v.get("pix_fmt"),
+                            "color_range": v.get("color_range"),
+                            "duracion_ms": int(float(dur) * 1000) if dur else None}
+            except Exception:
+                _log.exception("ffprobe falló para %s", ruta)
         with self._lock:
             self._sondas[clave] = info
         return info

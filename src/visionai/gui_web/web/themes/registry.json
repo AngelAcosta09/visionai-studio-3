@@ -42,13 +42,13 @@
       }
     },
     {
-      "id": "glass",
-      "nombre": "Liquid Glass",
-      "descripcion": "Cristal líquido translúcido",
-      "muestra": "linear-gradient(135deg,#7CC6FF,#E2F1FF)",
+      "id": "hyperglass",
+      "nombre": "HyperGlass",
+      "descripcion": "Cristal óptico GPU en vivo, refracción real y lentes claras",
+      "muestra": "linear-gradient(135deg,#101014 0%,#24252C 34%,#B49BFF 52%,#E4E6EC 76%,#FFFFFF 100%)",
       "fondos": {
-        "oscuro": "#080B12",
-        "claro": "#EEF2F7"
+        "oscuro": "#16161A",
+        "claro": "#F0F0F3"
       }
     }
   ]

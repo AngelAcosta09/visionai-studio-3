@@ -49,353 +49,7 @@ body.light{
   --sh-card:0 6px 16px rgba(40,30,60,.08);
   --cap-hov:rgba(0,0,0,.06);
 }
-/* ============ TEMA VAPORWAVE (stylekit «Neon Retro» — 17 dic 2026) ============
-   #ff71ce/#01cdfe/#0d0221 + mint #05ffa1 + violeta #b967ff + sunlight #fffb96.
-   Space Grotesk (display) + JetBrains Mono (cuerpo/labels mayúsculas 0.24em).
-   Glow fantasma a dos colores, scanlines + grid, radios 4 px, drift 600 ms,
-   glitch 2 px al pulsar. Modo dual (DD-14): oscuro = la referencia; claro =
-   «neón de día» (acentos oscurecidos para AA, brillos reducidos). */
-body[data-th=vaporwave]{
-  --page:#0d0221; --app-bg:#0d0221;
-  --mesh:radial-gradient(700px 500px at 14% 8%, rgba(255,113,206,.30) 0%, transparent 62%),
-         radial-gradient(640px 480px at 86% 10%, rgba(1,205,254,.22) 0%, transparent 58%),
-         radial-gradient(720px 520px at 70% 92%, rgba(185,103,255,.28) 0%, transparent 60%),
-         radial-gradient(560px 420px at 24% 86%, rgba(5,255,161,.10) 0%, transparent 58%);
-  --glass:rgba(255,113,206,.06); --glass-strong:rgba(23,7,46,.94); --glass-soft:rgba(255,113,206,.05);
-  --bd:rgba(1,205,254,.30); --bd-soft:rgba(1,205,254,.15); --inset:rgba(255,113,206,.10);
-  --tx:#F5E9F7; --mu:#C9A8D8; --ic:#E8B4D8; --ph:#9A7FB0;
-  --acc1:#ff71ce; --acc2:#b967ff; --link:#01cdfe; --acc-ink:#160530;
-  --pill1:rgba(255,113,206,.16); --pill2:rgba(1,205,254,.12);
-  --warmc:rgba(255,251,150,.08); --track:rgba(255,113,206,.16);
-  --sb:rgba(255,113,206,.38); --sb-hi:rgba(1,205,254,.55);
-  --green:#05ffa1; --badge:#ff71ce; --danger:#ff3860;
-  --sh-win:0 30px 70px rgba(0,0,0,.65), 0 0 46px rgba(255,113,206,.14);
-  --sh-card:0 0 0 rgba(0,0,0,0);
-  --sh-acc:0 0 18px rgba(255,113,206,.45);
-  --cap-hov:rgba(255,113,206,.14);
-  --gut-scroll:12px; /* sombra dura de 3px + halos de hover: sin más alcance */
-}
-body[data-th=vaporwave]{font-family:'JetBrains Mono',ui-monospace,'Cascadia Mono','Courier New',monospace}
-body[data-th=vaporwave] .logo,body[data-th=vaporwave] .greet h1,body[data-th=vaporwave] .sec-head h2,body[data-th=vaporwave] .card h3{font-family:'Space Grotesk','Segoe UI',system-ui,sans-serif}
-body[data-th=vaporwave] nav a,body[data-th=vaporwave] .chip,body[data-th=vaporwave] .mini,body[data-th=vaporwave] .btn,body[data-th=vaporwave] .pill,body[data-th=vaporwave] .tlab,body[data-th=vaporwave] .kbd{text-transform:uppercase;letter-spacing:.18em}
-body[data-th=vaporwave] .card h3{font-size:10.5px;letter-spacing:.24em}
-body[data-th=vaporwave] nav a{font-size:12px}
-body[data-th=vaporwave] .greet h1{font-weight:700;letter-spacing:.02em;background:linear-gradient(90deg,#ff71ce 0%,#b967ff 48%,#01cdfe 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 10px rgba(255,113,206,.55)) drop-shadow(0 0 20px rgba(1,205,254,.35))}
-body[data-th=vaporwave] .sec-head h2,body[data-th=vaporwave] .logo{text-shadow:0 0 10px rgba(255,113,206,.6),0 0 20px rgba(1,205,254,.4)}
-body[data-th=vaporwave] .glass{border-radius:4px;backdrop-filter:blur(8px) saturate(130%);-webkit-backdrop-filter:blur(8px) saturate(130%);box-shadow:3px 3px 0 rgba(1,205,254,.50),-3px -3px 0 rgba(255,113,206,.40)}
-body[data-th=vaporwave] .search,body[data-th=vaporwave] .act,body[data-th=vaporwave] .dialog,body[data-th=vaporwave] #toast,body[data-th=vaporwave] nav a,body[data-th=vaporwave] .chip,body[data-th=vaporwave] .mini,body[data-th=vaporwave] .btn{border-radius:4px}
-body[data-th=vaporwave] .act,body[data-th=vaporwave] .btn{border:1px solid var(--acc1);color:var(--acc1);background:transparent;text-shadow:0 0 10px rgba(255,113,206,.6),0 0 20px rgba(1,205,254,.4);box-shadow:2px 2px 0 rgba(1,205,254,.5),-2px -2px 0 rgba(255,113,206,.3)}
-body[data-th=vaporwave] .act:hover,body[data-th=vaporwave] .btn:hover{background:rgba(255,113,206,.12);transform:translateY(-4px);box-shadow:0 0 24px rgba(255,113,206,.5),3px 3px 0 rgba(1,205,254,.55),-3px -3px 0 rgba(255,113,206,.45)}
-body[data-th=vaporwave] .act:active,body[data-th=vaporwave] .btn:active{animation:vw-glitch .12s steps(2,end) 1}
-@keyframes vw-glitch{0%{transform:translate(0,0)}50%{transform:translate(2px,-2px)}100%{transform:translate(0,0)}}
-body[data-th=vaporwave] .act,body[data-th=vaporwave] .btn,body[data-th=vaporwave] .chip,body[data-th=vaporwave] .mini,body[data-th=vaporwave] .glass{transition-duration:.6s;transition-timing-function:ease-out}
-body[data-th=vaporwave] .chip.on,body[data-th=vaporwave] .mini.on,body[data-th=vaporwave] .tabs button.on{background:rgba(255,113,206,.16);color:#FFD9F2;border:1px solid var(--acc1);box-shadow:0 0 14px rgba(255,113,206,.45);text-shadow:0 0 8px rgba(255,113,206,.5)}
-body[data-th=vaporwave] nav a.on{background:rgba(255,113,206,.14);border:1px solid rgba(255,113,206,.55);box-shadow:0 0 16px rgba(255,113,206,.35),inset 0 0 12px rgba(1,205,254,.10);color:#FFD9F2}
-body[data-th=vaporwave] .bar i{background:linear-gradient(90deg,#ff71ce,#b967ff 50%,#01cdfe);box-shadow:0 0 8px rgba(255,113,206,.6)}
-body[data-th=vaporwave] .sim{background:transparent;border:1px solid #fffb96;color:#fffb96;box-shadow:0 0 14px rgba(255,251,150,.4);text-shadow:0 0 8px rgba(255,251,150,.5)}
-body[data-th=vaporwave] .orb{background:radial-gradient(circle at 32% 28%, #FFFFFF 0%, #ff71ce 38%, #b967ff 66%, #01cdfe 100%);box-shadow:0 0 14px rgba(255,113,206,.7)}
-body[data-th=vaporwave] .orb::after{border-color:rgba(1,205,254,.85)}
-body[data-th=vaporwave] .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #FFFFFF 0%, #ff71ce 42%, #01cdfe 100%)}
-body[data-th=vaporwave] .ph{border-radius:4px;border:1px solid rgba(1,205,254,.22);box-shadow:none}
-body[data-th=vaporwave] .ph:hover{box-shadow:0 0 18px rgba(255,113,206,.45)}
-body[data-th=vaporwave] .ph img{filter:saturate(1.25) contrast(1.06)}
-body[data-th=vaporwave] .dup img{border-radius:4px}
-body[data-th=vaporwave] .dialog{clip-path:polygon(0 0,100% 0,100% calc(100% - 2rem),calc(100% - 2rem) 100%,0 100%)}
-body[data-th=vaporwave] .app::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(1,205,254,.12) 0 1px,transparent 1px 4px),repeating-linear-gradient(90deg,rgba(255,113,206,.12) 0 1px,transparent 1px 40px)}
-body[data-th=vaporwave] .stage::after{content:"";position:absolute;left:-25%;right:-25%;bottom:-40px;height:150px;pointer-events:none;opacity:.62;background:repeating-linear-gradient(90deg,rgba(255,113,206,.55) 0 1px,transparent 1px 44px),repeating-linear-gradient(0deg,rgba(1,205,254,.50) 0 1px,transparent 1px 26px);transform:perspective(400px) rotateX(58deg);transform-origin:bottom}
-/* ============ VAPORWAVE — variante CLARA (R8 / DD-14: «neón de día») ============
-   La referencia es dark, pero el usuario exige versión clara y obscura para las
-   4 estéticas (DD-14). El claro conserva la identidad (rosa/cian/violeta, mono,
-   radios 4 px, glitch, offset-shadow sticker) sobre lavanda pálida con acentos
-   oscurecidos para mantener AA: texto #C22A88 4.8:1, link #0B6E94 5.2:1,
-   chip.on #A02570 6.4:1 (medido). Los brillos neón se atenúan: en día no hay
-   fantasma que modelar.
-   */
-body[data-th=vaporwave].light{
-  --page:#F1E9F7; --app-bg:#F7F2FB;
-  --mesh:radial-gradient(700px 500px at 14% 8%, rgba(255,113,206,.20) 0%, transparent 62%),
-         radial-gradient(640px 480px at 86% 10%, rgba(1,205,254,.16) 0%, transparent 58%),
-         radial-gradient(720px 520px at 70% 92%, rgba(185,103,255,.20) 0%, transparent 60%),
-         radial-gradient(560px 420px at 24% 86%, rgba(5,255,161,.10) 0%, transparent 58%);
-  --glass:rgba(255,255,255,.62); --glass-strong:rgba(255,255,255,.92); --glass-soft:rgba(255,255,255,.45);
-  --bd:rgba(185,103,255,.32); --bd-soft:rgba(1,205,254,.22); --inset:rgba(255,255,255,.75);
-  --tx:#241038; --mu:#5E4A78; --ic:#4A3564; --ph:#6E5E85;
-  --acc1:#C22A88; --acc2:#7A3FD1; --link:#0B6E94; --acc-ink:#FFFFFF;
-  --pill1:rgba(255,113,206,.16); --pill2:rgba(1,205,254,.14);
-  --warmc:rgba(255,214,102,.20); --track:rgba(36,16,56,.12);
-  --sb:rgba(194,42,136,.38); --sb-hi:rgba(122,63,209,.55);
-  --green:#0E9F6E; --badge:#C22A88; --danger:#D92B4B;
-  --sh-win:0 30px 60px rgba(90,60,130,.20), 0 0 40px rgba(255,113,206,.14);
-  --sh-card:0 0 0 rgba(0,0,0,0);
-  --sh-acc:0 0 14px rgba(194,42,136,.30);
-  --cap-hov:rgba(194,42,136,.10);
-}
-body[data-th=vaporwave].light .greet h1{background-image:linear-gradient(90deg,#C22A88 0%,#7A3FD1 48%,#0B6E94 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 8px rgba(194,42,136,.30)) drop-shadow(0 0 16px rgba(11,110,148,.22))}
-body[data-th=vaporwave].light .sec-head h2,body[data-th=vaporwave].light .logo{text-shadow:0 0 8px rgba(194,42,136,.22),0 0 16px rgba(11,110,148,.16)}
-body[data-th=vaporwave].light .act,body[data-th=vaporwave].light .btn{text-shadow:0 0 8px rgba(194,42,136,.30),0 0 16px rgba(11,110,148,.22);box-shadow:2px 2px 0 rgba(11,110,148,.35),-2px -2px 0 rgba(194,42,136,.28)}
-body[data-th=vaporwave].light .act:hover,body[data-th=vaporwave].light .btn:hover{background:rgba(194,42,136,.10);box-shadow:0 0 18px rgba(194,42,136,.30),3px 3px 0 rgba(11,110,148,.40),-3px -3px 0 rgba(194,42,136,.32)}
-body[data-th=vaporwave].light .chip.on,body[data-th=vaporwave].light .mini.on,body[data-th=vaporwave].light .tabs button.on{background:rgba(194,42,136,.13);color:#A02570;border:1px solid var(--acc1);box-shadow:0 0 10px rgba(194,42,136,.25);text-shadow:none}
-body[data-th=vaporwave].light nav a.on{background:rgba(194,42,136,.12);border:1px solid rgba(194,42,136,.55);box-shadow:0 0 12px rgba(194,42,136,.22),inset 0 0 10px rgba(11,110,148,.08);color:#A02570}
-body[data-th=vaporwave].light .sim{background:linear-gradient(135deg,#C22A88,#7A3FD1);border:none;color:#FFFFFF;box-shadow:0 0 12px rgba(194,42,136,.30);text-shadow:none}
-body[data-th=vaporwave].light .ph{border:1px solid rgba(11,110,148,.25)}
-body[data-th=vaporwave].light .ph:hover{box-shadow:0 0 14px rgba(194,42,136,.30)}
-body[data-th=vaporwave].light .app::after{background:repeating-linear-gradient(0deg,rgba(122,63,209,.07) 0 1px,transparent 1px 4px),repeating-linear-gradient(90deg,rgba(194,42,136,.07) 0 1px,transparent 1px 40px)}
-body[data-th=vaporwave].light .stage::after{opacity:.5;background:repeating-linear-gradient(90deg,rgba(194,42,136,.42) 0 1px,transparent 1px 44px),repeating-linear-gradient(0deg,rgba(11,110,148,.38) 0 1px,transparent 1px 26px)}
-/* ============ TEMA NEUMORPHISM (stylekit «Neumorphism» — modo dual, R8) ============
-   Monocromo #e0e5ec: cada elemento comparte el color del fondo; una única luz
-   arriba-izquierda (brillo #ffffff, sombra #b8bcc2 abajo-derecha). Convexo =
-   elevado/clicable, cóncavo = pulsado/contenido. Sin bordes, sin degradados en
-   elementos, radio ≥16 px. Acento violeta #6d5dfc solo en texto o filete.
-   Segoe UI como sustituto de Inter (pesos ≤600). Modo dual (DD-14): la
-   referencia prohíbe fondo oscuro, pero el usuario exige versión clara y
-   obscura para las 4 estéticas — la variante oscura adapta el par de luces
-   a base grafito (excepción documentada en plan.md). */
-body[data-th=neu]{
-  --page:#e0e5ec; --app-bg:#e0e5ec;
-  --mesh:none;
-  --glass:#e0e5ec; --glass-strong:#e0e5ec; --glass-soft:#e0e5ec;
-  --bd:rgba(224,229,236,0); --bd-soft:rgba(184,188,194,.22); --inset:rgba(255,255,255,.90);
-  /* contraste medido (auditoría dic 2026): --mu 3.66:1 y --ph 2.07:1 sobre
-     #e0e5ec no cumplían ni AA texto (4.5:1) ni componentes (3:1). Los nuevos
-     valores dan 4.70:1 (--mu, texto secundario/placeholder de la .tbar) y
-     3.04:1 (--ph, placeholders/iconos desactivados). hneu claro ya pasaba
-     (5.55/4.26) y no se toca. */
-  --tx:#414652; --mu:#5E6470; --ic:#565C69; --ph:#7C8290;
-  --acc1:#5546E0; --acc2:#4436C8; --link:#5546E0; --acc-ink:#FFFFFF;
-  --pill1:#e0e5ec; --pill2:#e0e5ec;
-  --warmc:#e0e5ec; --track:#d3d8e0;
-  --sb:rgba(109,93,252,.35); --sb-hi:rgba(109,93,252,.60);
-  --green:#3AA79E; --badge:#ff6b6b; --danger:#E05555;
-  --sh-win:12px 12px 24px #b8bcc2,-12px -12px 24px #ffffff;
-  --sh-card:8px 8px 16px #b8bcc2,-8px -8px 16px #ffffff;
-  --sh-acc:4px 4px 10px #b8bcc2,-4px -4px 10px #ffffff;
-  --cap-hov:rgba(184,188,194,.28);
-  /* doble luz neu: 8px de offset + 16px de blur = 24px de alcance en toda dirección */
-  --pad-app:26px; --gut-scroll:24px;
-}
-body[data-th=neu] .app{background:#e0e5ec}
-body[data-th=neu] .app::before{display:none}
-body[data-th=neu] .glass{background:#e0e5ec;border:none;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:8px 8px 16px #b8bcc2,-8px -8px 16px #ffffff;border-radius:24px;transition:box-shadow .3s ease-in-out}
-body[data-th=neu] .win{border:none;border-radius:20px}
-/* .tbar se pinta con los tokens del tema (--glass-soft/--bd-soft/--mu/--tx/
-   --ic/--cap-hov): la regla base de .tbar ya se adapta a LOS OCHO temas/modos;
-   los overrides solo ajustan estructura (bordes/sombras), nunca colores fijos. */
-body[data-th=neu] .tbar{border-bottom:none}
-body[data-th=neu] .search{background:#e0e5ec;border:none;box-shadow:inset 4px 4px 8px #b8bcc2,inset -4px -4px 8px #ffffff;border-radius:999px}
-body[data-th=neu] .act{background:#e0e5ec;border:none;border-radius:16px;box-shadow:8px 8px 16px #b8bcc2,-8px -8px 16px #ffffff;transition:box-shadow .3s ease-in-out,transform .3s}
-body[data-th=neu] .act:hover{transform:none;box-shadow:4px 4px 8px #b8bcc2,-4px -4px 8px #ffffff}
-body[data-th=neu] .act:active{transform:none;box-shadow:inset 4px 4px 8px #b8bcc2,inset -4px -4px 8px #ffffff}
-body[data-th=neu] .act.warm{border-left:4px solid #5546E0}
-body[data-th=neu] nav a{border:none;border-radius:999px}
-body[data-th=neu] nav a.on{background:#e0e5ec;border:none;box-shadow:inset 3px 3px 6px #b8bcc2,inset -3px -3px 6px #ffffff;color:#5546E0}
-body[data-th=neu] .chip,body[data-th=neu] .mini,body[data-th=neu] .btn,body[data-th=neu] .pill,body[data-th=neu] .icon-btn{border:none;border-radius:999px;background:#e0e5ec;box-shadow:4px 4px 8px #b8bcc2,-4px -4px 8px #ffffff}
-body[data-th=neu] .chip.on,body[data-th=neu] .mini.on,body[data-th=neu] .tabs button.on{background:#e0e5ec;color:#5546E0;box-shadow:inset 3px 3px 6px #b8bcc2,inset -3px -3px 6px #ffffff}
-body[data-th=neu] .btn.danger{background:#e0e5ec;color:#ff6b6b;box-shadow:4px 4px 8px #b8bcc2,-4px -4px 8px #ffffff}
-body[data-th=neu] .mini.danger:hover{background:#e0e5ec;color:#ff6b6b}
-body[data-th=neu] .bar{background:#e0e5ec;box-shadow:inset 2px 2px 5px #b8bcc2,inset -2px -2px 5px #ffffff}
-body[data-th=neu] .bar i{background:rgba(85,70,224,.85)}
-body[data-th=neu] .ph{border-radius:16px;box-shadow:6px 6px 12px #b8bcc2,-6px -6px 12px #ffffff}
-body[data-th=neu] .dup img{border-radius:16px;box-shadow:none}
-body[data-th=neu] .dialog{background:#e0e5ec;border:none;border-radius:24px;box-shadow:12px 12px 24px #b8bcc2,-12px -12px 24px #ffffff}
-body[data-th=neu] #toast{background:#e0e5ec;border:none;box-shadow:8px 8px 16px #b8bcc2,-8px -8px 16px #ffffff}
-body[data-th=neu] .scrim{background:rgba(65,70,82,.35)}
-body[data-th=neu] .user{background:#e0e5ec;border:none;box-shadow:inset 2px 2px 5px #b8bcc2,inset -2px -2px 5px #ffffff}
-body[data-th=neu] .badge{border-radius:999px;box-shadow:2px 2px 4px #b8bcc2,-2px -2px 4px #ffffff}
-body[data-th=neu] .orb{background:radial-gradient(circle at 32% 28%, #FFFFFF 0%, #EEF0F4 55%, #C6CCD6 100%);box-shadow:3px 3px 6px #b8bcc2,-3px -3px 6px #ffffff}
-body[data-th=neu] .orb::after{border-color:rgba(109,93,252,.45)}
-body[data-th=neu] .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #FFFFFF 0%, #DFE3EA 60%, #B8BCC2 100%)}
-/* ============ NEUMORPHISM — variante OSCURA (R8 / DD-14) ============
-   La referencia prohíbe fondo oscuro, pero DD-14 exige modo dual para las 4.
-   Se conserva el mecanismo íntegro —monocromo, luz única arriba-izquierda,
-   convexo/cóncavo, sin bordes, radio ≥16 px— sobre grafito #26292F: brillo
-   #424957 arriba-izquierda, sombra #15171B abajo-derecha. Acento violeta
-   aclarado a #9D8CFF (5.3:1 AA medido sobre grafito). */
-body[data-th=neu]:not(.light){
-  --page:#26292F; --app-bg:#26292F;
-  --mesh:none;
-  --glass:#26292F; --glass-strong:#2A2D34; --glass-soft:#26292F;
-  --bd:rgba(38,41,47,0); --bd-soft:rgba(20,22,26,.35); --inset:rgba(255,255,255,.06);
-  --tx:#E4E6EC; --mu:#9BA1AD; --ic:#C2C7D1; --ph:#7E8490;
-  --acc1:#9D8CFF; --acc2:#B3A1FF; --link:#9D8CFF; --acc-ink:#171A1F;
-  --pill1:#26292F; --pill2:#26292F;
-  --warmc:#26292F; --track:#1E2127;
-  --sb:rgba(157,140,255,.35); --sb-hi:rgba(157,140,255,.60);
-  --green:#45C97E; --badge:#FF6B6B; --danger:#E05555;
-  --sh-win:12px 12px 24px #15171B,-12px -12px 24px #424957;
-  --sh-card:8px 8px 16px #15171B,-8px -8px 16px #424957;
-  --sh-acc:4px 4px 10px #15171B,-4px -4px 10px #424957;
-  --cap-hov:rgba(21,23,27,.60);
-  --pad-app:26px; --gut-scroll:24px;
-}
-body[data-th=neu]:not(.light) .app{background:#26292F}
-body[data-th=neu]:not(.light) .glass{background:#26292F;box-shadow:8px 8px 16px #15171B,-8px -8px 16px #424957}
-/* (neu oscuro: el background ya lo da --glass-soft = #26292F del bloque de tokens) */
-body[data-th=neu]:not(.light) .search{background:#26292F;box-shadow:inset 4px 4px 8px #15171B,inset -4px -4px 8px #424957}
-body[data-th=neu]:not(.light) .act{background:#26292F;box-shadow:8px 8px 16px #15171B,-8px -8px 16px #424957}
-body[data-th=neu]:not(.light) .act:hover{box-shadow:4px 4px 8px #15171B,-4px -4px 8px #424957}
-body[data-th=neu]:not(.light) .act:active{box-shadow:inset 4px 4px 8px #15171B,inset -4px -4px 8px #424957}
-body[data-th=neu]:not(.light) .act.warm{border-left:4px solid #9D8CFF}
-body[data-th=neu]:not(.light) nav a.on{background:#26292F;box-shadow:inset 3px 3px 6px #15171B,inset -3px -3px 6px #424957;color:#9D8CFF}
-body[data-th=neu]:not(.light) .chip,body[data-th=neu]:not(.light) .mini,body[data-th=neu]:not(.light) .btn,body[data-th=neu]:not(.light) .pill,body[data-th=neu]:not(.light) .icon-btn{background:#2E323A;color:#E9EBF1;box-shadow:4px 4px 9px #101318,-4px -4px 9px #4A5160}
-body[data-th=neu]:not(.light) .chip:hover,body[data-th=neu]:not(.light) .mini:hover,body[data-th=neu]:not(.light) .btn:hover,body[data-th=neu]:not(.light) .pill:hover,body[data-th=neu]:not(.light) .icon-btn:hover{background:#353A43}
-body[data-th=neu]:not(.light) .icon-btn .ic{color:#D6DAE3}
-body[data-th=neu]:not(.light) .chip.on,body[data-th=neu]:not(.light) .mini.on,body[data-th=neu]:not(.light) .tabs button.on{background:#26292F;color:#9D8CFF;box-shadow:inset 3px 3px 6px #15171B,inset -3px -3px 6px #424957}
-body[data-th=neu]:not(.light) .btn.danger{background:#2E323A;color:#FF6B6B;box-shadow:4px 4px 9px #101318,-4px -4px 9px #4A5160}
-body[data-th=neu]:not(.light) .mini.danger:hover{background:#26292F;color:#FF6B6B}
-body[data-th=neu]:not(.light) .bar{background:#26292F;box-shadow:inset 2px 2px 5px #15171B,inset -2px -2px 5px #424957}
-body[data-th=neu]:not(.light) .bar i{background:rgba(157,140,255,.85)}
-body[data-th=neu]:not(.light) .ph{box-shadow:6px 6px 12px #15171B,-6px -6px 12px #424957}
-body[data-th=neu]:not(.light) .dialog{background:#2A2D34;box-shadow:12px 12px 24px #14161A,-12px -12px 24px #424957}
-body[data-th=neu]:not(.light) #toast{background:#2A2D34;box-shadow:8px 8px 16px #15171B,-8px -8px 16px #424957}
-body[data-th=neu]:not(.light) .scrim{background:rgba(12,14,18,.60)}
-body[data-th=neu]:not(.light) .user{background:#26292F;box-shadow:inset 2px 2px 5px #15171B,inset -2px -2px 5px #424957}
-body[data-th=neu]:not(.light) .badge{box-shadow:2px 2px 4px #15171B,-2px -2px 4px #424957}
-body[data-th=neu]:not(.light) .orb{background:radial-gradient(circle at 32% 28%, #4A505C 0%, #333842 55%, #22252B 100%);box-shadow:3px 3px 6px #15171B,-3px -3px 6px #424957}
-body[data-th=neu]:not(.light) .orb::after{border-color:rgba(157,140,255,.45)}
-body[data-th=neu]:not(.light) .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #454B57 0%, #31363F 60%, #22252B 100%)}
-/* ============ TEMA HORROR NEO (R7 — fusión de «Horror / Gothic Dark»
-   (designmd.app/library/horror-gothic-dark) con Neumorphism, a petición del
-   usuario 17 dic 2026) ============
-   Base monocroma #1A0000 «deep blood»: cada elemento comparte el color del fondo
-   y una única luz arriba-izquierda modela el relieve (brillo #2A0404, sombra
-   #0A0000). Blackletter Pirata One en títulos (nunca sans limpia), JetBrains Mono
-   en labels y cuerpo. Grano .07 + viñeta; rojo sangre #FF5050 «ganado» solo en
-   momentos de impacto (activo, badges, focus); crimson #8B0000 y marrón #800000
-   de apoyo. Flicker tenue de 9 s en el titular. Modo dual (DD-14): la
-   referencia lo marca ✗/✓, pero el usuario exige versión clara y obscura
-   para las 4 — la variante clara es «horror de hueso/papel» (excepción
-   documentada en plan.md).
-   NOTA: la referencia de Neumorphism prohíbe fondo oscuro («no hay luz que
-   modelar») — esta fusión es decisión explícita del usuario (DD-13). */
-body[data-th=hneu]{
-  --page:#1A0000; --app-bg:#1A0000;
-  --mesh:radial-gradient(120% 100% at 50% 28%, rgba(51,0,0,.40) 0%, transparent 58%),
-         radial-gradient(95% 85% at 50% 50%, transparent 48%, rgba(0,0,0,.62) 100%);
-  --glass:#1A0000; --glass-strong:#1C0202; --glass-soft:#1A0000;
-  --bd:rgba(26,0,0,0); --bd-soft:rgba(8,0,0,.55); --inset:rgba(255,80,80,.05);
-  --tx:#EEDFDF; --mu:#B59A9A; --ic:#D2B2B2; --ph:#7A6060;
-  --acc1:#FF5050; --acc2:#C0392B; --link:#FF6A6A; --acc-ink:#1A0000;
-  --pill1:#1E0202; --pill2:#1E0202;
-  --warmc:rgba(139,0,0,.10); --track:rgba(6,0,0,.65);
-  --sb:rgba(139,0,0,.50); --sb-hi:rgba(255,80,80,.55);
-  --green:#9E3B3B; --badge:#FF5050; --danger:#FF5050;
-  --sh-win:18px 18px 44px #040000,-18px -18px 44px #3A0808;
-  --sh-card:10px 10px 22px #050000,-10px -10px 22px #3A0808;
-  --sh-acc:5px 5px 12px #050000,-5px -5px 12px #320707;
-  --cap-hov:rgba(255,80,80,.08);
-  /* doble luz hneu: 10px + 22px = 32px de alcance; 26px cubre el cuerpo de la
-     sombra (la cola final del blur es casi transparente) */
-  --pad-app:26px; --gut-scroll:26px;
-}
-body[data-th=hneu]{font-family:'JetBrains Mono',ui-monospace,'Cascadia Mono','Courier New',monospace}
-body[data-th=hneu] .logo,body[data-th=hneu] .greet h1,body[data-th=hneu] .sec-head h2{font-family:'Pirata One','UnifrakturMaguntia',Georgia,serif;font-weight:400}
-body[data-th=hneu] .greet h1{font-size:34px;letter-spacing:.02em;color:#F2E4E4;text-shadow:0 0 10px rgba(255,0,0,.45),0 0 26px rgba(139,0,0,.35);animation:hneu-flicker 9s linear infinite}
-@keyframes hneu-flicker{0%,91%,100%{opacity:1}92%{opacity:.5}93%{opacity:.92}94.5%{opacity:.4}96%{opacity:1}}
-body[data-th=hneu] .sec-head h2{font-size:22px;letter-spacing:.03em}
-body[data-th=hneu] .logo{font-size:22px;letter-spacing:.04em}
-body[data-th=hneu] .card h3{text-transform:uppercase;letter-spacing:.16em;font-size:10px}
-body[data-th=hneu] .glass{background:#1A0000;border:none;backdrop-filter:none;-webkit-backdrop-filter:none;border-radius:16px;box-shadow:10px 10px 22px #050000,-10px -10px 22px #3A0808;transition:box-shadow .2s ease-out,transform .2s ease-out}
-body[data-th=hneu] .win{border:none;border-radius:20px}
-body[data-th=hneu] .tbar{border-bottom:none;box-shadow:0 6px 14px -6px #000}
-body[data-th=hneu] .search{background:#1A0000;border:none;border-radius:999px;box-shadow:inset 5px 5px 11px #050000,inset -5px -5px 11px #3A0808}
-body[data-th=hneu] .search:focus-within{box-shadow:inset 5px 5px 11px #050000,inset -5px -5px 11px #3A0808,0 0 0 2px #FF5050}
-body[data-th=hneu] .act{background:#1A0000;border:none;border-radius:16px;box-shadow:10px 10px 22px #050000,-10px -10px 22px #3A0808}
-body[data-th=hneu] .act:hover{transform:scale(1.02);box-shadow:8px 8px 20px #080000,-8px -8px 20px #2E0505,0 0 18px rgba(255,80,80,.14)}
-body[data-th=hneu] .act:active{transform:none;box-shadow:inset 6px 6px 13px #050000,inset -6px -6px 13px #3A0808}
-body[data-th=hneu] .act.warm{border-left:4px solid #8B0000}
-body[data-th=hneu] nav a{border:none;border-radius:999px}
-body[data-th=hneu] nav a.on{background:#1A0000;border:none;box-shadow:inset 4px 4px 9px #050000,inset -4px -4px 9px #3A0808;color:#FF5050;text-shadow:0 0 10px rgba(255,0,0,.40)}
-body[data-th=hneu] .chip,body[data-th=hneu] .mini,body[data-th=hneu] .btn,body[data-th=hneu] .pill,body[data-th=hneu] .icon-btn{border:none;border-radius:999px;background:#240505;color:#F2E4E4;box-shadow:5px 5px 12px #0A0000,-5px -5px 12px #3E0B0B}
-body[data-th=hneu] .chip:hover,body[data-th=hneu] .mini:hover,body[data-th=hneu] .btn:hover,body[data-th=hneu] .pill:hover,body[data-th=hneu] .icon-btn:hover{background:#2C0707;box-shadow:5px 5px 12px #0A0000,-5px -5px 12px #4A0D0D}
-body[data-th=hneu] .icon-btn .ic{color:#E8C9C9}
-body[data-th=hneu] .chip.on,body[data-th=hneu] .mini.on,body[data-th=hneu] .tabs button.on{background:#1A0000;color:#FF5050;box-shadow:inset 4px 4px 9px #050000,inset -4px -4px 9px #3A0808;text-shadow:0 0 8px rgba(255,0,0,.35)}
-body[data-th=hneu] .btn.danger{background:#2A0505;color:#FF5050;box-shadow:5px 5px 12px #050000,-5px -5px 12px #320707,inset 0 0 0 1.5px rgba(255,80,80,.28)}
-body[data-th=hneu] .mini.danger:hover{background:#1A0000;color:#FF5050}
-body[data-th=hneu] #dlgOk{background:linear-gradient(180deg,#A31220,#8B0000);color:#FFE9E9;border:none;border-radius:999px;box-shadow:5px 5px 12px #050000,-5px -5px 12px #320707,0 0 16px rgba(255,80,80,.25);font-weight:700;text-shadow:0 1px 2px rgba(0,0,0,.5)}
-body[data-th=hneu] #dlgOk:hover{background:linear-gradient(180deg,#B21626,#960000);box-shadow:6px 6px 16px #050000,-6px -6px 16px #3A0808,0 0 22px rgba(255,80,80,.35)}
-body[data-th=hneu] #dlgCancel{background:#1A0000;color:#EEDFDF;border:none;border-radius:999px;box-shadow:5px 5px 12px #050000,-5px -5px 12px #320707;font-weight:600}
-body[data-th=hneu] .d-ic{border:none;box-shadow:inset 2px 2px 5px #050000,inset -2px -2px 5px #340707}
-body[data-th=hneu] .bar{background:#1A0000;box-shadow:inset 3px 3px 8px #050000,inset -3px -3px 8px #340707}
-body[data-th=hneu] .bar i{background:linear-gradient(90deg,#800000,#C0392B);box-shadow:0 0 8px rgba(139,0,0,.60)}
-body[data-th=hneu] .badge{background:#FF5050;color:#1A0000;border-radius:999px;box-shadow:2px 2px 5px #080000,-2px -2px 5px #2A0404;font-weight:700}
-body[data-th=hneu] .ph{border-radius:12px;box-shadow:7px 7px 16px #050000,-7px -7px 16px #340707;border:none}
-body[data-th=hneu] .ph:hover{box-shadow:6px 6px 16px #080000,-6px -6px 16px #2E0505,0 0 16px rgba(255,80,80,.12);transform:scale(1.02)}
-body[data-th=hneu] .ph img{filter:saturate(.72) contrast(1.12) brightness(.88)}
-body[data-th=hneu] .dup img{border-radius:12px;box-shadow:none}
-body[data-th=hneu] .dialog{background:#1C0202;border:none;border-radius:20px;box-shadow:14px 14px 30px #060000,-14px -14px 30px #2A0404}
-body[data-th=hneu] #toast{background:#1C0202;border:none;border-radius:16px;box-shadow:10px 10px 22px #060000,-10px -10px 22px #2A0404}
-body[data-th=hneu] .scrim{background:rgba(6,0,0,.72)}
-body[data-th=hneu] .user{background:#1A0000;border:none;border-radius:18px;box-shadow:inset 3px 3px 8px #050000,inset -3px -3px 8px #340707}
-body[data-th=hneu] .orb{background:radial-gradient(circle at 32% 28%, #FF8A8A 0%, #FF5050 26%, #8B0000 62%, #330000 88%, #1A0000 100%);box-shadow:6px 6px 14px #050000,-6px -6px 14px #3A0808,0 0 18px rgba(255,80,80,.40)}
-body[data-th=hneu] .orb::after{border-color:rgba(255,80,80,.40)}
-body[data-th=hneu] .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #FF8A8A 0%, #C0392B 45%, #330000 100%)}
-body[data-th=hneu] .app::after{content:"";position:absolute;inset:0;background:url(textures/grain.jpg) center/300px;opacity:.07;mix-blend-mode:overlay;pointer-events:none}
-body[data-th=hneu] :focus-visible{outline:2px solid #FF5050;outline-offset:2px}
-/* ============ HORROR NEO — variante CLARA (R8 / DD-14: «horror de hueso») ============
-   designmd marca la referencia ✗ para modo claro, pero DD-14 exige modo dual
-   para las 4. Se conserva el mecanismo (monocromo, luz única arriba-izquierda,
-   relieve sin bordes, blackletter, rojo «ganado» solo en impacto) sobre base
-   hueso/papel #E4DCD2: brillo #F7F2EA arriba-izquierda, sombra #BFB2A4 abajo-
-   derecha. El rojo sangre se oscurece a #A31220 (5.8:1 AA medido) y los brillos
-   neón desaparecen: en papel, la sangre se mancha, no brilla. Grano en multiply
-   (.05) = papel viejo; el flicker del titular se mantiene (firma del tema).
-   */
-body[data-th=hneu].light{
-  --page:#E4DCD2; --app-bg:#E4DCD2;
-  --mesh:radial-gradient(120% 100% at 50% 28%, rgba(255,252,246,.55) 0%, transparent 58%),
-         radial-gradient(95% 85% at 50% 50%, transparent 48%, rgba(94,74,64,.30) 100%);
-  --glass:#E4DCD2; --glass-strong:#EAE3DA; --glass-soft:#E4DCD2;
-  --bd:rgba(228,220,210,0); --bd-soft:rgba(120,100,90,.25); --inset:rgba(255,255,255,.55);
-  --tx:#241A1A; --mu:#6B5A56; --ic:#4A3838; --ph:#7A6A62;
-  --acc1:#A31220; --acc2:#7A0C18; --link:#A31220; --acc-ink:#F7F1E8;
-  --pill1:#E4DCD2; --pill2:#E4DCD2;
-  --warmc:rgba(139,0,0,.06); --track:rgba(36,26,26,.14);
-  --sb:#A08D80; --sb-hi:#A31220;
-  --green:#5F7A5A; --badge:#A31220; --danger:#A31220;
-  --sh-win:18px 18px 44px #BFB2A4,-18px -18px 44px #F7F2EA;
-  --sh-card:10px 10px 22px #C4B8AC,-10px -10px 22px #F5EFE7;
-  --sh-acc:5px 5px 12px #C4B8AC,-5px -5px 12px #F5EFE7;
-  --cap-hov:rgba(163,18,32,.08);
-  --pad-app:26px; --gut-scroll:26px;
-}
-body[data-th=hneu].light .greet h1{color:#2E1414;text-shadow:0 0 8px rgba(163,18,32,.18)}
-body[data-th=hneu].light .glass{background:#E4DCD2;box-shadow:10px 10px 22px #C4B8AC,-10px -10px 22px #F5EFE7}
-body[data-th=hneu].light .tbar{box-shadow:0 6px 14px -6px rgba(94,74,64,.4)}
-body[data-th=hneu].light .search{background:#E4DCD2;box-shadow:inset 5px 5px 11px #BFB2A4,inset -5px -5px 11px #F7F2EA}
-body[data-th=hneu].light .search:focus-within{box-shadow:inset 5px 5px 11px #BFB2A4,inset -5px -5px 11px #F7F2EA,0 0 0 2px #A31220}
-body[data-th=hneu].light .act{background:#E4DCD2;box-shadow:10px 10px 22px #C4B8AC,-10px -10px 22px #F5EFE7}
-body[data-th=hneu].light .act:hover{box-shadow:8px 8px 20px #B4A798,-8px -8px 20px #F7F2EA}
-body[data-th=hneu].light .act:active{box-shadow:inset 6px 6px 13px #BFB2A4,inset -6px -6px 13px #F7F2EA}
-body[data-th=hneu].light nav a.on{background:#E4DCD2;box-shadow:inset 4px 4px 9px #BFB2A4,inset -4px -4px 9px #F7F2EA;color:#A31220;text-shadow:none}
-/* botones con relieve real: antes compartían el fondo exacto de la página
-   (#E4DCD2) y parecían invisibles; degradado + sombra más marcada + hairline
-   los separan del fondo sin romper la estética neumórfica */
-body[data-th=hneu].light .chip,body[data-th=hneu].light .mini,body[data-th=hneu].light .btn,body[data-th=hneu].light .pill,body[data-th=hneu].light .icon-btn{background:linear-gradient(145deg,#F0E8DE,#D9CFC2);box-shadow:5px 5px 12px #B4A798,-5px -5px 12px #FBF7F0;border:1px solid rgba(255,255,255,.55);color:#33201E}
-body[data-th=hneu].light .chip:hover,body[data-th=hneu].light .mini:hover,body[data-th=hneu].light .btn:hover,body[data-th=hneu].light .pill:hover,body[data-th=hneu].light .icon-btn:hover{filter:brightness(1.05)}
-body[data-th=hneu].light .chip:active,body[data-th=hneu].light .mini:active,body[data-th=hneu].light .btn:active,body[data-th=hneu].light .pill:active,body[data-th=hneu].light .icon-btn:active{box-shadow:inset 4px 4px 9px #BFB2A4,inset -4px -4px 9px #F7F2EA;filter:none}
-body[data-th=hneu].light .btn.pri{background:linear-gradient(180deg,#A31220,#7A0C18);color:#FFE9E9;border-color:transparent}
-body[data-th=hneu].light .chip.on,body[data-th=hneu].light .mini.on,body[data-th=hneu].light .tabs button.on{background:#E4DCD2;color:#A31220;box-shadow:inset 4px 4px 9px #BFB2A4,inset -4px -4px 9px #F7F2EA;text-shadow:none}
-body[data-th=hneu].light .btn.danger{background:linear-gradient(145deg,#F0E8DE,#D9CFC2);color:#8A0E1B;box-shadow:5px 5px 12px #B4A798,-5px -5px 12px #FBF7F0;border:1px solid rgba(255,255,255,.55)}
-body[data-th=hneu].light .mini.danger:hover{color:#A31220}
-body[data-th=hneu].light #dlgOk{background:linear-gradient(180deg,#A31220,#7A0C18);color:#FFE9E9;box-shadow:5px 5px 12px #B4A798,-5px -5px 12px #F5EFE7;text-shadow:0 1px 2px rgba(0,0,0,.35)}
-body[data-th=hneu].light #dlgOk:hover{background:linear-gradient(180deg,#B21626,#8A0E1B);box-shadow:6px 6px 16px #A99C8E,-6px -6px 16px #F7F2EA}
-body[data-th=hneu].light #dlgCancel{background:#E4DCD2;color:#241A1A;box-shadow:5px 5px 12px #C4B8AC,-5px -5px 12px #F5EFE7}
-body[data-th=hneu].light .d-ic{box-shadow:inset 2px 2px 5px #BFB2A4,inset -2px -2px 5px #F5EFE7}
-body[data-th=hneu].light .bar{background:#E4DCD2;box-shadow:inset 3px 3px 8px #BFB2A4,inset -3px -3px 8px #F5EFE7}
-body[data-th=hneu].light .bar i{background:linear-gradient(90deg,#7A0C18,#A31220);box-shadow:none}
-body[data-th=hneu].light .badge{background:#A31220;color:#F7F1E8;box-shadow:2px 2px 5px #B4A798,-2px -2px 5px #F5EFE7}
-body[data-th=hneu].light .ph{box-shadow:7px 7px 16px #C4B8AC,-7px -7px 16px #F5EFE7}
-body[data-th=hneu].light .ph:hover{box-shadow:6px 6px 16px #B4A798,-6px -6px 16px #F7F2EA}
-body[data-th=hneu].light .ph img{filter:saturate(.6) contrast(1.12) brightness(.95) sepia(.18)}
-body[data-th=hneu].light .dialog{background:#EAE3DA;box-shadow:14px 14px 30px #B4A798,-14px -14px 30px #F7F2EA}
-body[data-th=hneu].light #toast{background:#EAE3DA;box-shadow:10px 10px 22px #B4A798,-10px -10px 22px #F7F2EA}
-body[data-th=hneu].light .scrim{background:rgba(58,44,40,.45)}
-body[data-th=hneu].light .user{background:#E4DCD2;box-shadow:inset 3px 3px 8px #BFB2A4,inset -3px -3px 8px #F5EFE7}
-body[data-th=hneu].light .orb{background:radial-gradient(circle at 32% 28%, #F5EFE7 0%, #D9A79E 30%, #A31220 68%, #4A060C 100%);box-shadow:6px 6px 14px #B4A798,-6px -6px 14px #F5EFE7}
-body[data-th=hneu].light .orb::after{border-color:rgba(163,18,32,.45)}
-body[data-th=hneu].light .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #F5EFE7 0%, #C96A5E 45%, #5E0A12 100%)}
-body[data-th=hneu].light .app::after{opacity:.05;mix-blend-mode:multiply}
-body[data-th=hneu].light :focus-visible{outline:2px solid #A31220;outline-offset:2px}
+/* Temas integrados (Vaporwave, Neumorphism, Horror Neo y HyperGlass) en css/themes.css */
 .note{background:var(--glass-soft);border:1px solid var(--bd);border-radius:12px;padding:14px 18px;margin-bottom:22px;font-size:12.5px;line-height:1.65;color:var(--mu);backdrop-filter:blur(12px)}
 .note b{color:var(--tx)}
 .note code{background:var(--track);padding:1px 6px;border-radius:5px;font-size:11px}
@@ -403,7 +57,7 @@ body[data-th=hneu].light :focus-visible{outline:2px solid #A31220;outline-offset
 svg{display:block}
 .ic{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
 /* ============ SHELL AURORA ============ */
-.app{position:relative;flex:1;min-height:0;display:grid;grid-template-columns:224px minmax(0,1fr) 284px;gap:18px;padding:var(--pad-app);background:var(--app-bg)}
+.app{position:relative;flex:1;min-height:0;display:grid;grid-template-columns:224px minmax(0,1fr) 284px;gap:18px;padding:var(--pad-app);background:var(--app-bg);overflow:hidden;isolation:isolate}
 .app::before{content:"";position:absolute;inset:0;background-image:var(--mesh);background-size:100% 100%;background-position:center;transform-origin:50% 50%;animation:drift 36s ease-in-out infinite alternate;pointer-events:none}
 .app>*{position:relative;z-index:1}
 @keyframes drift{from{transform:scale(1)}to{transform:scale(1.14)}}
@@ -522,7 +176,7 @@ body.app-oculta,body.app-oculta *{animation-play-state:paused !important}
 .icon-btn{position:relative;width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--ic);font-family:inherit}
 .icon-btn .ic{width:16px;height:16px}
 .icon-btn .ndot{position:absolute;top:7px;right:8px;width:6px;height:6px;border-radius:50%;background:var(--badge);box-shadow:0 0 0 2px var(--app-bg)}
-.pill{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;padding:6px 11px;border-radius:999px;color:var(--tx)}
+.pill{display:flex;align-items:center;gap:6px;font-family:inherit;font-size:11px;font-weight:600;line-height:normal;padding:6px 11px;border-radius:999px;color:var(--tx);appearance:none}
 .pill .gdot{width:6px;height:6px;border-radius:50%;background:var(--green);box-shadow:0 0 6px var(--green)}
 .r-head img{width:30px;height:30px;border-radius:50%;object-fit:cover;margin-left:auto;border:1px solid var(--bd)}
 .card{padding:15px 16px}
@@ -903,7 +557,8 @@ body.light{--shimmer:rgba(70,50,50,.10)}
 
 /* tarjetas (álbumes, personas) */
 .grid-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--thumb-w,220px),1fr));gap:14px;margin-top:16px}
-.card-t{overflow:hidden;display:flex;flex-direction:column;border-radius:16px;contain:layout style paint;content-visibility:auto;contain-intrinsic-size:auto 240px}
+.card-t{overflow:hidden;display:flex;flex-direction:column;border-radius:16px;contain:layout style}
+.card-t.pers-card{contain:layout style paint;content-visibility:auto;contain-intrinsic-size:auto 240px}
 .card-t .cover{position:relative;aspect-ratio:4/3;background:var(--glass-soft);display:flex;align-items:center;justify-content:center;overflow:hidden}
 .card-t .cover img{width:100%;height:100%;object-fit:cover;display:block}
 .card-t-info{padding:10px 12px 4px}
@@ -1211,17 +866,26 @@ body[data-th=vaporwave].light .greet h1 {
 /* 2. Cabecera .greet (Personas, etc.): evitar que .row-der aplaste el texto */
 .greet .gtext { flex: 1 1 260px; min-width: 240px; }
 
-/* 3. Botón #tglModo: contraste garantizado en TODOS los temas (incluido Horror Neo claro y Aurora oscuro) */
-#tglModo {
+/* 3. Botones de barra superior (#tglModo, #btnDeshacerGlobal, #btnRightColapsar, #btnMobileNav): contraste garantizado en TODOS los temas */
+#tglModo,
+#btnDeshacerGlobal,
+#btnRightColapsar,
+#btnMobileNav {
   background: var(--glass-soft);
   border: 1px solid var(--bd);
   color: var(--tx) !important;
 }
-#tglModo .ic {
+#tglModo .ic,
+#btnDeshacerGlobal .ic,
+#btnRightColapsar .ic,
+#btnMobileNav .ic {
   color: var(--tx) !important;
   stroke: currentColor !important;
 }
-#tglModo:hover {
+#tglModo:hover,
+#btnDeshacerGlobal:hover,
+#btnRightColapsar:hover,
+#btnMobileNav:hover {
   background: var(--pill1);
   border-color: var(--acc1);
 }
@@ -1333,150 +997,6 @@ body.nav-colapsada .user {
   body.nav-colapsada .app { grid-template-columns: 74px minmax(0, 1fr); }
 }
 
-/* ==================== TEMA 5: LIQUID GLASS AUTÉNTICO (OPTICAL / REFRACTIVE) ==================== */
-body[data-th=glass] {
-  --page: #05070B;
-  --app-bg: #080B12;
-  --mesh: conic-gradient(from 210deg at 18% 22%, rgba(255,255,255,0.22) 0deg, rgba(148,163,184,0.06) 75deg, rgba(56,189,248,0.28) 150deg, rgba(255,255,255,0.16) 230deg, transparent 320deg),
-          radial-gradient(520px 320px at 82% 18%, rgba(255,255,255,0.22) 0%, rgba(165,243,252,0.10) 42%, transparent 70%),
-          radial-gradient(640px 380px at 26% 84%, rgba(226,232,240,0.18) 0%, rgba(129,140,248,0.16) 45%, transparent 72%),
-          radial-gradient(480px 340px at 78% 82%, rgba(244,244,245,0.14) 0%, transparent 65%);
-  --glass: linear-gradient(155deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.04) 48%, rgba(255, 255, 255, 0.09) 100%);
-  --glass-strong: linear-gradient(160deg, rgba(28, 32, 42, 0.72) 0%, rgba(14, 17, 24, 0.84) 100%);
-  --glass-soft: rgba(255, 255, 255, 0.07);
-  --bd: rgba(255, 255, 255, 0.32);
-  --bd-soft: rgba(255, 255, 255, 0.18);
-  --inset: rgba(255, 255, 255, 0.52);
-  --tx: #F8FAFC;
-  --mu: #B8C2D1;
-  --ic: #E2E8F0;
-  --ph: #94A3B8;
-  --acc1: #E2E8F0;
-  --acc2: #FFFFFF;
-  --link: #F1F5F9;
-  --acc-ink: #090D16;
-  --pill1: linear-gradient(180deg, rgba(255,255,255,0.24) 0%, rgba(255,255,255,0.08) 100%);
-  --pill2: rgba(255, 255, 255, 0.18);
-  --warmc: rgba(255, 255, 255, 0.10);
-  --track: rgba(255, 255, 255, 0.16);
-  --sb: rgba(255, 255, 255, 0.24);
-  --sb-hi: rgba(255, 255, 255, 0.48);
-  --green: #34D399;
-  --badge: #FB7185;
-  --danger: #FB7185;
-  --sh-win: 0 36px 72px rgba(0, 0, 0, 0.68), 0 10px 26px rgba(0, 0, 0, 0.48);
-  --sh-card: 0 18px 42px rgba(0, 0, 0, 0.42),
-             inset 0 1.5px 1px rgba(255, 255, 255, 0.56),
-             inset 1px 0 0 rgba(255, 255, 255, 0.22),
-             inset 0 -1px 1px rgba(255, 255, 255, 0.14);
-  --sh-acc: 0 8px 24px rgba(255, 255, 255, 0.18);
-  --cap-hov: rgba(255, 255, 255, 0.14);
-}
-body[data-th=glass] .glass {
-  border-radius: 22px;
-  backdrop-filter: blur(34px) saturate(210%) brightness(1.06);
-  -webkit-backdrop-filter: blur(34px) saturate(210%) brightness(1.06);
-  border: 1px solid var(--bd);
-  box-shadow: var(--sh-card);
-}
-body[data-th=glass] .col-side.glass,
-body[data-th=glass] .topbar.glass,
-body[data-th=glass] .card.glass,
-body[data-th=glass] .panel.glass {
-  position: relative;
-}
-body[data-th=glass] .prog.glass {
-  position: fixed;
-}
-body[data-th=glass] .selbar.glass {
-  position: absolute;
-}
-body[data-th=glass] .col-side.glass::before,
-body[data-th=glass] .topbar.glass::before,
-body[data-th=glass] .card.glass::before,
-body[data-th=glass] .panel.glass::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  background: linear-gradient(125deg, rgba(255,255,255,0.24) 0%, rgba(255,255,255,0.03) 34%, transparent 56%, rgba(255,255,255,0.09) 100%);
-  mix-blend-mode: overlay;
-}
-body[data-th=glass] .chip,
-body[data-th=glass] .btn,
-body[data-th=glass] .mini,
-body[data-th=glass] nav a.on {
-  border-radius: 999px;
-  backdrop-filter: blur(22px) saturate(190%);
-  -webkit-backdrop-filter: blur(22px) saturate(190%);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.44), 0 4px 14px rgba(0,0,0,0.18);
-}
-body[data-th=glass] .btn.pri {
-  background: linear-gradient(180deg, rgba(255,255,255,0.92) 0%, rgba(226,232,240,0.82) 100%);
-  color: #090D16;
-  border: 1px solid rgba(255,255,255,0.95);
-  font-weight: 600;
-}
-body[data-th=glass] .orb,
-body[data-th=glass] .tbar .orb-sm {
-  background: radial-gradient(circle at 28% 24%, #FFFFFF 0%, rgba(255,255,255,0.85) 28%, rgba(186,230,253,0.75) 60%, rgba(148,163,184,0.6) 100%);
-  box-shadow: inset 0 1px 2px #FFFFFF, 0 0 16px rgba(255, 255, 255, 0.45);
-}
-
-/* Liquid Glass CLARO: cristal grueso transparente sobre cáusticas perla/prismáticas */
-body[data-th=glass].light {
-  --page: #DDE3EB;
-  --app-bg: #EEF2F7;
-  --mesh: conic-gradient(from 195deg at 16% 20%, rgba(255,255,255,0.95) 0deg, rgba(186,230,253,0.68) 70deg, rgba(233,213,255,0.58) 150deg, rgba(255,255,255,0.90) 235deg, rgba(204,251,241,0.52) 310deg),
-          radial-gradient(560px 360px at 84% 16%, rgba(147,197,253,0.52) 0%, transparent 66%),
-          radial-gradient(620px 420px at 22% 86%, rgba(196,181,253,0.45) 0%, transparent 68%),
-          radial-gradient(480px 340px at 78% 84%, rgba(255,255,255,0.92) 0%, transparent 62%);
-  --glass: linear-gradient(155deg, rgba(255, 255, 255, 0.58) 0%, rgba(255, 255, 255, 0.28) 52%, rgba(255, 255, 255, 0.46) 100%);
-  --glass-strong: linear-gradient(160deg, rgba(255, 255, 255, 0.82) 0%, rgba(248, 250, 252, 0.68) 100%);
-  --glass-soft: rgba(255, 255, 255, 0.42);
-  --bd: rgba(255, 255, 255, 0.88);
-  --bd-soft: rgba(255, 255, 255, 0.66);
-  --inset: rgba(255, 255, 255, 1.0);
-  --tx: #0B1220;
-  --mu: #475569;
-  --ic: #1E293B;
-  --ph: #64748B;
-  --acc1: #0F172A;
-  --acc2: #334155;
-  --link: #0F172A;
-  --acc-ink: #FFFFFF;
-  --pill1: linear-gradient(180deg, rgba(255,255,255,0.92) 0%, rgba(255,255,255,0.58) 100%);
-  --pill2: rgba(15, 23, 42, 0.08);
-  --warmc: rgba(255, 255, 255, 0.55);
-  --track: rgba(15, 23, 42, 0.12);
-  --sb: rgba(15, 23, 42, 0.18);
-  --sb-hi: rgba(15, 23, 42, 0.36);
-  --green: #059669;
-  --badge: #E11D48;
-  --danger: #DC2626;
-  --sh-win: 0 32px 64px rgba(15, 23, 42, 0.14), 0 8px 22px rgba(15, 23, 42, 0.07);
-  --sh-card: 0 14px 36px rgba(15, 23, 42, 0.10),
-             inset 0 2px 1px rgba(255, 255, 255, 0.98),
-             inset 1px 0 0 rgba(255, 255, 255, 0.78),
-             inset 0 -1px 1px rgba(15, 23, 42, 0.06);
-  --sh-acc: 0 8px 20px rgba(15, 23, 42, 0.18);
-  --cap-hov: rgba(15, 23, 42, 0.06);
-}
-body[data-th=glass].light .btn.pri {
-  background: linear-gradient(180deg, #1E293B 0%, #0F172A 100%);
-  color: #FFFFFF;
-  border: 1px solid rgba(255,255,255,0.35);
-}
-.dot-th[data-tema=glass] {
-  background: radial-gradient(circle at 30% 25%, #FFFFFF 0%, #E2E8F0 45%, #94A3B8 100%);
-  box-shadow: inset 0 1px 2px #FFFFFF;
-}
-.sw-glass {
-  background: linear-gradient(135deg, #FFFFFF 0%, #E2E8F0 35%, #CBD5E1 65%, #94A3B8 100%);
-  box-shadow: inset 0 2px 2px rgba(255,255,255,0.95);
-}
-
 /* ==================== SECCIONES POR TEMÁTICA + MASONRY SIN HUECOS ==================== */
 .tema-sec { margin-bottom: 18px; scroll-margin-top: 4px; }
 .tema-sticky {
@@ -1497,22 +1017,6 @@ body[data-th=glass].light .btn.pri {
   box-shadow: 0 4px 14px rgba(0, 0, 0, .08);
   backdrop-filter: blur(18px) saturate(150%);
   -webkit-backdrop-filter: blur(18px) saturate(150%);
-}
-body[data-th=glass] .tema-sticky {
-  background: rgba(18, 22, 34, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-top: none;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
-  backdrop-filter: blur(24px) saturate(170%);
-  -webkit-backdrop-filter: blur(24px) saturate(170%);
-  border-radius: 0 0 12px 12px;
-  padding: 6px 12px;
-}
-body[data-th=glass].light .tema-sticky {
-  background: rgba(246, 249, 255, 0.92);
-  border: 1px solid rgba(15, 23, 42, 0.09);
-  border-top: none;
-  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
 }
 .tema-sticky > div { display: flex; align-items: center; gap: 7px; }
 .tema-sticky .row-der { margin-top: 0; align-items: center; gap: 6px; flex: none; }
@@ -1812,10 +1316,12 @@ body.listo .col-right {
   to { opacity: 1; transform: none; }
 }
 
-/* Crossfade fluido al cambiar de estética o modo claro/oscuro */
+/* Crossfade fluido al cambiar de estética o modo claro/oscuro.
+   Se evita transicionar `backdrop-filter` y `background` (shorthand) porque en
+   WebView2/Chromium D3D11 interpolar filtros multi-paso entre temas con/sin
+   blur deja artefactos rectangulares residuales en el compositor. */
 body.tema-transicion,
 body.tema-transicion .app,
-body.tema-transicion .app::before,
 body.tema-transicion .glass,
 body.tema-transicion .col-side,
 body.tema-transicion .topbar,
@@ -1831,13 +1337,11 @@ body.tema-transicion nav a,
 body.tema-transicion .user,
 body.tema-transicion .ph,
 body.tema-transicion .tema-sticky {
-  transition: background-color 0.42s cubic-bezier(0.22, 1, 0.36, 1),
-              background 0.42s cubic-bezier(0.22, 1, 0.36, 1),
-              color 0.32s ease,
-              border-color 0.38s ease,
-              box-shadow 0.42s cubic-bezier(0.22, 1, 0.36, 1),
-              border-radius 0.36s cubic-bezier(0.22, 1, 0.36, 1),
-              backdrop-filter 0.42s ease !important;
+  transition: background-color 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+              color 0.26s ease,
+              border-color 0.28s ease,
+              box-shadow 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+              border-radius 0.28s cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
 
 /* ================== VISTA MEJORAR IA (RESTAURACIÓN LOCAL GPU) =============== */
@@ -3412,3 +2916,427 @@ body.arrastrando-mover, body.arrastrando-mover * {
   color: var(--mu);
   padding: 0 6px;
 }
+
+
+/* ==================== SERVIDOR SATURN (ACCESO REMOTO MULTIDISPOSITIVO) ==================== */
+.pill.pill-click {
+  cursor: pointer;
+  transition: transform .14s ease, border-color .16s ease, background .16s ease;
+}
+.pill.pill-click:hover {
+  transform: translateY(-1px);
+  border-color: var(--acc1);
+}
+.pill.srv-on {
+  border-color: color-mix(in srgb, var(--green) 55%, var(--bd));
+}
+.pill.remoto {
+  border-color: color-mix(in srgb, var(--acc1) 65%, var(--bd));
+  background: color-mix(in srgb, var(--acc1) 14%, var(--pill));
+}
+.search-ia-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--bd-soft);
+  background: var(--glass-soft);
+  color: var(--mu);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  flex: none;
+  transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+.search-ia-btn .ic { width: 12px; height: 12px; }
+.search-ia-btn:hover { color: var(--tx); border-color: var(--acc1); }
+.search-ia-btn.on {
+  background: linear-gradient(135deg, var(--acc1), var(--acc2));
+  color: var(--acc-ink);
+  border-color: transparent;
+}
+.mobile-nav-btn {
+  display: none;
+}
+
+.srv-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.srv-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--bd-soft);
+}
+.srv-status-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.srv-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 650;
+  background: var(--pill);
+  border: 1px solid var(--bd-soft);
+  color: var(--mu);
+}
+.srv-badge::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mu);
+  opacity: .55;
+}
+.srv-badge.on {
+  color: var(--green);
+  border-color: color-mix(in srgb, var(--green) 48%, var(--bd));
+  background: color-mix(in srgb, var(--green) 12%, var(--pill));
+}
+.srv-badge.on::before {
+  background: var(--green);
+  opacity: 1;
+  box-shadow: 0 0 8px var(--green);
+}
+.srv-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 210px;
+  gap: 18px;
+  align-items: start;
+}
+.srv-col-info {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.srv-col-qr {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 12px;
+  border-radius: 14px;
+  background: var(--glass-soft);
+  border: 1px solid var(--bd-soft);
+}
+.srv-qr-box {
+  width: 164px;
+  height: 164px;
+  padding: 8px;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .18);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.srv-qr-box svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.srv-qr-empty {
+  background: var(--pill);
+  color: var(--mu);
+}
+.srv-urls, .srv-perfiles {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 4px;
+}
+.srv-perfiles {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--bd-soft);
+}
+.srv-url-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: var(--glass-soft);
+  border: 1px solid var(--bd-soft);
+  flex-wrap: wrap;
+}
+.srv-url-row > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.srv-url-row b {
+  font-size: 12.5px;
+  word-break: break-all;
+}
+.srv-url-row span {
+  font-size: 11px;
+}
+.srv-meta-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+.srv-meta-row > div {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.srv-head-acc {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.srv-chks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+.srv-chks .chk {
+  margin: 0;
+}
+.srv-actions-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--bd-soft);
+}
+.srv-ses-box {
+  margin-top: 6px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--glass-soft);
+  border: 1px solid var(--bd-soft);
+}
+.srv-ses-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.srv-foot-note {
+  margin: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--bd-soft);
+  line-height: 1.5;
+}
+.srv-ses-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 4px;
+}
+.srv-ses-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 9px 5px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: var(--glass-soft);
+  border: 1px solid var(--bd-soft);
+}
+.srv-ses-kick {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--mu);
+  cursor: pointer;
+  padding: 0;
+}
+.srv-ses-kick:hover {
+  background: color-mix(in srgb, var(--danger) 18%, transparent);
+  color: var(--danger);
+}
+.srv-ses-kick .ic {
+  width: 12px;
+  height: 12px;
+}
+.kv b:not(.mono) {
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+.visor-info-tgl {
+  display: none;
+}
+
+/* Pantalla de inicio de sesión remoto (navegador o reconexión de escritorio) */
+.saturn-login-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: radial-gradient(circle at 25% 20%, color-mix(in srgb, var(--acc1) 24%, transparent), transparent 55%),
+              color-mix(in srgb, var(--page) 88%, #000);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+}
+.saturn-login-card {
+  width: 100%;
+  max-width: 410px;
+  padding: 26px 24px 22px;
+  border-radius: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 28px 70px rgba(0, 0, 0, .42);
+}
+.saturn-login-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.saturn-login-brand h2 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.15;
+}
+.saturn-login-srv {
+  font-size: 12px;
+  color: var(--acc1);
+  font-weight: 600;
+}
+.saturn-login-sub {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.saturn-login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+}
+.saturn-login-err {
+  padding: 8px 11px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+}
+.saturn-login-btns {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+/* Aviso claro cuando se cierra o desconecta el servidor Saturn en el PC transmisor */
+.saturn-offline-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10050;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(6, 5, 12, .74);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+}
+.saturn-offline-card {
+  width: 100%;
+  max-width: 390px;
+  padding: 26px 22px 22px;
+  border-radius: 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+  box-shadow: 0 28px 70px rgba(0, 0, 0, .52);
+}
+.saturn-off-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--danger) 16%, var(--glass-soft));
+  border: 1px solid color-mix(in srgb, var(--danger) 42%, transparent);
+  color: var(--danger);
+}
+.saturn-off-icon .ic {
+  width: 24px;
+  height: 24px;
+}
+.saturn-offline-card h2 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.2;
+}
+.saturn-off-msg {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.saturn-off-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--mu);
+  background: var(--glass-soft);
+  border: 1px solid var(--bd-soft);
+}
+.saturn-off-spin {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--tx) 20%, transparent);
+  border-top-color: var(--acc1);
+  animation: vp-buf-spin .85s linear infinite;
+  flex: none;
+}
+.saturn-off-btns {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 4px;
+  flex-wrap: wrap;
+}
+.saturn-off-btns .btn {
+  min-height: 42px;
+  flex: 1 1 140px;
+  justify-content: center;
+}
+
+/* El sistema de diseño móvil (<= 768 px) vive en `web/css/mobile.css`. */
+
+

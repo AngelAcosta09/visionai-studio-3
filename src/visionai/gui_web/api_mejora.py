@@ -216,6 +216,20 @@ class ApiMejoraMixin:
         archivos = [por_id[fid] for fid in lista_ids if fid in por_id]
         return {"ok": True, "archivos": archivos, "total": len(archivos)}
 
+    def registro_debug(self, msg) -> dict:
+        """Registro de diagnóstico para bugs de UI (UX): añade líneas a
+        %LOCALAPPDATA%/Saturn/diagnostico.log. Silencioso si no puede escribir."""
+        try:
+            import datetime
+            import os
+            d = Path(os.path.expandvars(r"%LOCALAPPDATA%")) / "Saturn"
+            d.mkdir(parents=True, exist_ok=True)
+            with open(d / "diagnostico.log", "a", encoding="utf-8") as f:
+                f.write(f"{datetime.datetime.now().isoformat(timespec='seconds')} {msg}\n")
+        except Exception:
+            pass
+        return {"ok": True}
+
     def mejora_preview(
         self,
         file_id: int,
@@ -757,3 +771,34 @@ class ApiMejoraMixin:
         if ckpt.is_dir():
             shutil.rmtree(ckpt, ignore_errors=True)
         return {"ok": True, "mensaje": "Trabajo cancelado y VRAM liberada."}
+
+    def _mejora_cerrar(self) -> None:
+        """Detiene procesos FFmpeg/preview y pausa limpiamente trabajos de Mejorar IA al cerrar."""
+        if not hasattr(self, "_mej_lock"):
+            return
+        procs = []
+        with self._mej_lock:
+            prev = getattr(self, "_mej_prev", None)
+            if isinstance(prev, dict) and prev.get("activa"):
+                prev["cancelar"] = True
+                if prev.get("proc") is not None:
+                    procs.append(prev["proc"])
+                    prev["proc"] = None
+            jobs = getattr(self, "_mej_jobs", None) or {}
+            for job in jobs.values():
+                if job.get("estado") in ("corriendo", "en_cola"):
+                    job["pausa_solicitada"] = True
+                    job["estado"] = "pausado"
+                    job["restante"] = "Pausado al cerrar (checkpoint guardado)"
+                    if job.get("proc") is not None:
+                        procs.append(job["proc"])
+                        job["proc"] = None
+                    try:
+                        self._mej_guardar_state(job)
+                    except Exception:
+                        pass
+        for proc in procs:
+            try:
+                proc.kill()
+            except Exception:
+                pass

@@ -1,5 +1,5 @@
-; VisionAI Studio 3 — Instalador nativo para Windows 10/11 (Inno Setup 6)
-; Instalación por usuario (%LOCALAPPDATA%\VisionAI Studio 3) sin requerir UAC/administrador.
+; Saturn — Instalador nativo para Windows 10/11 (Inno Setup 6)
+; Instalación por usuario (%LOCALAPPDATA%\Saturn) sin requerir UAC/administrador.
 
 #define MyAppName "Saturn"
 #define MyAppVersion "3.1.0"
@@ -51,13 +51,15 @@ Source: "..\requirements.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README_es.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\SECURITY.md"; DestDir: "{app}"; Flags: ignoreversion
+; Licencias de componentes de terceros (incluye rf-glass MIT)
+Source: "..\THIRD_PARTY_LICENSES\*"; DestDir: "{app}\THIRD_PARTY_LICENSES"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; Asistente de configuración y dependencias base
 Source: "setup_env.ps1"; DestDir: "{app}\installer"; Flags: ignoreversion
 Source: "requirements-base.txt"; DestDir: "{app}\installer"; Flags: ignoreversion
 ; Código fuente completo + interfaz web + temas + iconos (excluyendo cachés)
 Source: "..\src\*"; DestDir: "{app}\src"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "__pycache__,*.pyc,*.pyo"
-; Extensión nativa compilada en Rust (PyO3 + Rayon) para Windows x64 + Python 3.12
-Source: "..\dist\wheels\visionai_rust-*.whl"; DestDir: "{app}\wheels"; Flags: ignoreversion skipifsourcedoesntexist
+; Extensión nativa compilada en Rust (PyO3 + Rayon + rf-glass GPU) para Windows x64 + Python 3.12
+Source: "..\dist\wheels\visionai_rust-*.whl"; DestDir: "{app}\wheels"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; Comment: "Abrir Saturn"
@@ -74,3 +76,4 @@ Type: filesandordirs; Name: "{app}\tools"
 Type: filesandordirs; Name: "{app}\wheels"
 Type: filesandordirs; Name: "{app}\src"
 Type: filesandordirs; Name: "{app}\installer"
+Type: filesandordirs; Name: "{app}\THIRD_PARTY_LICENSES"

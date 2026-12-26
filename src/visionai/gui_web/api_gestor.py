@@ -394,10 +394,15 @@ class ApiGestorMixin:
         """Calcula una huella ligera (<2 ms, sin mantener handles abiertos) del
         estado en disco de `ruta` (o las raíces vinculadas) y del catálogo para
         detectar cambios externos hechos en el Explorador sin reiniciar la app."""
+        return self._gestor_huella_interna(ruta)
+
+    def _gestor_huella_interna(self, ruta: str = "", *, raices_info=None, raw_scan=None) -> dict:
         ruta_s = _limpiar_ruta(ruta) if str(ruta or "").strip() else ""
         h = hashlib.blake2b(digest_size=12)
         h.update(f"gen={getattr(self, '_gen_cat', 0)};".encode("utf-8"))
-        vinculadas, excl_norm, trashed_norm, user_norm = self._raices_vinculadas_info()
+        if raices_info is None:
+            raices_info = self._raices_vinculadas_info()
+        vinculadas, excl_norm, trashed_norm, user_norm = raices_info
         h.update(
             f"v={len(vinculadas)};e={len(excl_norm)};t={len(trashed_norm)};u={len(user_norm)};".encode("utf-8")
         )
@@ -412,9 +417,12 @@ class ApiGestorMixin:
         except Exception:
             pass
 
-        ignorar = {"$recycle.bin", "system volume information", ".git", "node_modules", "__pycache__"}
+        ignorar = {
+            "$recycle.bin", "system volume information", ".git",
+            "node_modules", "__pycache__", ".venv", "windows",
+        }
 
-        def _hashear_dir_nivel1(dir_path: str) -> bool:
+        def _hashear_dir_nivel1(dir_path: str, pre_scan=None) -> bool:
             try:
                 st_dir = os.stat(dir_path)
             except OSError:
@@ -422,31 +430,49 @@ class ApiGestorMixin:
                 return False
             h.update(f"d:{_norm_ruta(dir_path)}:{st_dir.st_mtime_ns};".encode("utf-8", errors="ignore"))
             entradas: list[str] = []
-            try:
-                with os.scandir(dir_path) as it:
-                    for ent in it:
-                        nom_low = ent.name.lower()
-                        if nom_low in ignorar or nom_low.startswith(".ckpt_"):
-                            continue
-                        try:
-                            if ent.is_dir(follow_symlinks=False):
-                                dn = _norm_ruta(ent.path)
-                                if any(_esta_dentro(dn, ex) for ex in excl_norm) or any(
-                                    _esta_dentro(dn, tr) for tr in trashed_norm
-                                ):
-                                    continue
-                                st = ent.stat(follow_symlinks=False)
-                                entradas.append(f"D|{nom_low}|{st.st_mtime_ns}")
-                            elif ent.is_file(follow_symlinks=False):
-                                ext = os.path.splitext(nom_low)[1]
-                                if ext not in MEDIA_EXTS:
-                                    continue
-                                st = ent.stat(follow_symlinks=False)
-                                entradas.append(f"F|{nom_low}|{st.st_size}|{st.st_mtime_ns}")
-                        except OSError:
-                            continue
-            except OSError:
-                pass
+            if pre_scan is not None:
+                raw_dirs_p, raw_files_p = pre_scan
+                for d in raw_dirs_p:
+                    nom_low = str(d[0]).lower()
+                    if nom_low in ignorar or nom_low.startswith(".ckpt_"):
+                        continue
+                    dn = _norm_ruta(d[1])
+                    if any(_esta_dentro(dn, ex) for ex in excl_norm) or any(
+                        _esta_dentro(dn, tr) for tr in trashed_norm
+                    ):
+                        continue
+                    entradas.append(f"D|{nom_low}|{int(d[5])}")
+                for f in raw_files_p:
+                    nom_low = str(f[0]).lower()
+                    if nom_low.startswith(".ckpt_"):
+                        continue
+                    entradas.append(f"F|{nom_low}|{int(f[3])}|{int(f[4])}")
+            else:
+                try:
+                    with os.scandir(dir_path) as it:
+                        for ent in it:
+                            nom_low = ent.name.lower()
+                            if nom_low in ignorar or nom_low.startswith(".ckpt_"):
+                                continue
+                            try:
+                                if ent.is_dir(follow_symlinks=False):
+                                    dn = _norm_ruta(ent.path)
+                                    if any(_esta_dentro(dn, ex) for ex in excl_norm) or any(
+                                        _esta_dentro(dn, tr) for tr in trashed_norm
+                                    ):
+                                        continue
+                                    st = ent.stat(follow_symlinks=False)
+                                    entradas.append(f"D|{nom_low}|{int(st.st_mtime)}")
+                                elif ent.is_file(follow_symlinks=False):
+                                    ext = os.path.splitext(nom_low)[1]
+                                    if ext not in MEDIA_EXTS:
+                                        continue
+                                    st = ent.stat(follow_symlinks=False)
+                                    entradas.append(f"F|{nom_low}|{st.st_size}|{int(st.st_mtime)}")
+                            except OSError:
+                                continue
+                except OSError:
+                    pass
             entradas.sort()
             h.update(("\n".join(entradas) + "\n").encode("utf-8", errors="ignore"))
             return True
@@ -466,7 +492,7 @@ class ApiGestorMixin:
                 existe = False
                 h.update(b"forbidden;")
             else:
-                existe = _hashear_dir_nivel1(ruta_s)
+                existe = _hashear_dir_nivel1(ruta_s, pre_scan=raw_scan)
 
         return {
             "ok": True,
@@ -583,7 +609,8 @@ class ApiGestorMixin:
         ruta_s = _limpiar_ruta(ruta) if str(ruta or "").strip() else ""
         t0 = time.perf_counter()
         rfm = _rust_fm()
-        vinculadas, excl_norm, trashed_norm, user_norm = self._raices_vinculadas_info()
+        raices_info = self._raices_vinculadas_info()
+        vinculadas, excl_norm, trashed_norm, user_norm = raices_info
         q_str = str(query or "")
         q_low = q_str.strip().lower()
 
@@ -671,7 +698,7 @@ class ApiGestorMixin:
                         "bytes": tot_b,
                     },
                 },
-                "huella": self.gestor_huella("").get("huella", ""),
+                "huella": self._gestor_huella_interna("", raices_info=raices_info).get("huella", ""),
                 "desincronizado": False,
                 "duracion_ms": round((time.perf_counter() - t0) * 1000.0, 1),
             }
@@ -693,7 +720,15 @@ class ApiGestorMixin:
         f_kind = kind_map.get(str(tipo or "todo").lower(), "all")
 
         if rfm is not None:
-            raw_dirs, raw_files, _parent_os = rfm.fm_list_dir(ruta_s, s_by, bool(desc), f_kind, q_str)
+            excl_rust = sorted(excl_norm | trashed_norm)
+            try:
+                raw_dirs, raw_files, _parent_os = rfm.fm_list_dir(
+                    ruta_s, s_by, bool(desc), f_kind, q_str, excl_rust or None,
+                )
+            except TypeError:
+                raw_dirs, raw_files, _parent_os = rfm.fm_list_dir(
+                    ruta_s, s_by, bool(desc), f_kind, q_str,
+                )
             motor = "rust"
         else:
             raw_dirs, raw_files, _parent_os = self._gestor_listar_py(ruta_s, s_by, bool(desc), f_kind, q_str)
@@ -713,7 +748,7 @@ class ApiGestorMixin:
                 dirs_activos_norm, conteos_rec = self._conteos_activos_por_dir(cat)
                 rows = cat.con.execute(
                     "SELECT id, path, is_video, width, height, duration, favorite, in_trash "
-                    "FROM files WHERE dir_path IN (?, ?, ?, ?)",
+                    "FROM files WHERE in_trash IN (0, 1) AND dir_path IN (?, ?, ?, ?)",
                     (d_norm, d_norm_sin, d_clean, d_sin),
                 ).fetchall()
             for r in rows:
@@ -905,7 +940,11 @@ class ApiGestorMixin:
                     "bytes": rec_bytes,
                 },
             },
-            "huella": self.gestor_huella(ruta_s).get("huella", ""),
+            "huella": self._gestor_huella_interna(
+                ruta_s,
+                raices_info=raices_info,
+                raw_scan=(raw_dirs, raw_files) if sin_filtro_disco else None,
+            ).get("huella", ""),
             "desincronizado": desincronizado,
             "duracion_ms": round((time.perf_counter() - t0) * 1000.0, 1),
         }
@@ -1203,30 +1242,6 @@ class ApiGestorMixin:
             if hh in by_h:
                 dups.setdefault(hh, []).append((x[0], x[1], x[2], x[3]))
         return [(by_h[h][0], h, by_h[h][2], by_h[h][4], cps) for h, cps in dups.items()]
-
-    def gestor_abrir_archivo(self, ruta: str) -> dict:
-        """Abre una imagen o vídeo del gestor con el visor predeterminado del SO."""
-        rs = str(ruta or "").strip()
-        if not rs or not os.path.isfile(rs):
-            return {"ok": False, "mensaje": "El archivo ya no existe en disco."}
-        if os.path.splitext(rs)[1].lower() not in MEDIA_EXTS:
-            return {"ok": False, "mensaje": "El gestor solo permite abrir imágenes y vídeos."}
-        try:
-            os.startfile(rs)  # noqa: S606 — Windows
-            return {"ok": True}
-        except Exception as exc:
-            return {"ok": False, "mensaje": f"No se pudo abrir el archivo: {exc}"}
-
-    def gestor_abrir_carpeta(self, ruta: str) -> dict:
-        """Abre una carpeta del gestor en el Explorador de archivos."""
-        rs = str(ruta or "").strip()
-        if not rs or not os.path.isdir(rs):
-            return {"ok": False, "mensaje": "La carpeta no existe o no es accesible."}
-        try:
-            os.startfile(rs)  # noqa: S606 — Windows
-            return {"ok": True}
-        except Exception as exc:
-            return {"ok": False, "mensaje": f"No se pudo abrir la carpeta: {exc}"}
 
     def gestor_crear_carpeta(self, padre: str, nombre: str) -> dict:
         """Crea una carpeta nueva dentro de una carpeta vinculada usando Rust."""
@@ -1534,6 +1549,10 @@ class ApiGestorMixin:
             cat.con.commit()
             if ids_papelera:
                 cat.trash_files(list(ids_papelera))
+            cat.record_correction(
+                "trash_batch",
+                payload={"file_ids": sorted(ids_papelera), "carpetas": list(lista)},
+            )
 
         if hasattr(self, "_invalidar_caches_catalogo"):
             self._invalidar_caches_catalogo(limpiar_dups=False)
@@ -1545,7 +1564,7 @@ class ApiGestorMixin:
             "archivos": n_a,
             "mensaje": (
                 f"{n_c} carpeta{'s' if n_c != 1 else ''} ({n_a} archivo{'s' if n_a != 1 else ''}) "
-                f"enviada{'s' if n_c != 1 else ''} a la Papelera de VisionAI (sin borrar aún del disco)."
+                f"enviada{'s' if n_c != 1 else ''} a la Papelera de Saturn (sin borrar aún del disco)."
             ),
         }
 
@@ -1580,6 +1599,10 @@ class ApiGestorMixin:
             cat.con.commit()
             if ids_papelera:
                 cat.trash_files(ids_papelera)
+                cat.record_correction(
+                    "trash_batch",
+                    payload={"file_ids": list(ids_papelera), "carpetas": []},
+                )
 
         if hasattr(self, "_invalidar_caches_catalogo"):
             self._invalidar_caches_catalogo(limpiar_dups=False)
@@ -1587,7 +1610,7 @@ class ApiGestorMixin:
         return {
             "ok": True,
             "n": n,
-            "mensaje": f"{n} archivo{'s' if n != 1 else ''} enviado{'s' if n != 1 else ''} a la Papelera de VisionAI (sin borrar aún del disco).",
+            "mensaje": f"{n} archivo{'s' if n != 1 else ''} enviado{'s' if n != 1 else ''} a la Papelera de Saturn (sin borrar aún del disco).",
         }
 
     def gestor_resolver_ids(self, rutas_archivos: list[str] | None = None,

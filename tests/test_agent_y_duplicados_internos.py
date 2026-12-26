@@ -210,13 +210,16 @@ def test_agent_mcp_server_y_cli_json(tmp_path: Path, capsys):
 def test_contratos_ui_seleccion_masonry_duplicados_y_agente():
     web = Path(__file__).resolve().parents[1] / "src" / "visionai" / "gui_web" / "web"
     html = (web / "index.html").read_text(encoding="utf-8")
-    app_js = (web / "app.js").read_text(encoding="utf-8")
+    app_js = "\n".join(
+        p.read_text(encoding="utf-8")
+        for p in (web / "app.js", web / "js" / "vistas_secundarias.js", web / "js" / "visor.js")
+    )
     fm_js = (web / "js" / "gestor_archivos.js").read_text(encoding="utf-8")
     ag_js = (web / "js" / "agent_bridge.js").read_text(encoding="utf-8")
     css = (web / "app.css").read_text(encoding="utf-8")
 
     assert 'id="selbarFm"' in html
-    assert 'src="js/agent_bridge.js"' in html
+    assert 'src="js/agent_bridge.js' in html
     assert "dups-carpeta-interna-elegir" in app_js
     assert "duplicados_dentro_carpeta" in app_js
     assert 'modo === "fm-dirs"' in app_js

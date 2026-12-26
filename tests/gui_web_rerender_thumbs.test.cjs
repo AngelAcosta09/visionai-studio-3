@@ -3,7 +3,8 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { test } = require('node:test');
 const { createContext, runInContext } = require('node:vm');
-const source = readFileSync(join(__dirname, '../src/visionai/gui_web/web/app.js'), 'utf8');
+const { leerAppBundle } = require('./_gui_web_bundle.cjs');
+const source = leerAppBundle();
 
 // Regresión del bug «miniaturas grises tras actuar sobre Personas / Álbumes /
 // Papelera». Las acciones debían repintar vía renderVista(vista) —que llama a
@@ -73,19 +74,27 @@ async function hidratar(h, photo, id) {
   assert.equal(photo.src, 'uri:' + id, 'la miniatura debe cargar su URI');
 }
 
-test('persona-renombrar repinta vía renderVista y registra las miniaturas', async () => {
-  const h = harness(), photo = image(7), sec = root([photo]);
-  h.sections.set('#v-personas', sec);
+test('persona-renombrar actualiza la tarjeta en sitio sin reiniciar la pestaña', async () => {
+  const h = harness();
+  const bNombre = {textContent: 'Monse'};
+  const card = {
+    dataset: {id: '1', n: 'Monse'},
+    querySelector: sel => (sel === '.card-t-info b' ? bNombre : null),
+    querySelectorAll: () => [],
+  };
+  h.sections.set('#persIndiceVista .card-t[data-id="1"]', card);
   dialogos(h);
+  let renombrado = null;
   h.run('S.vista = "personas"; toast = () => {}; refrescar = async () => {}; renderRight = () => {}');
-  h.api.personas_lista = () => [{id: 1, nombre: 'Monse', n: 2, portada_id: 7}];
-  h.api.persona_renombrar = () => ({ok: true});
+  h.api.persona_renombrar = (id, nom) => { renombrado = [id, nom]; return {ok: true}; };
   h.context.btn = {dataset: {accion: 'persona-renombrar', id: '1', n: 'Monse'}};
   const pending = h.run('manejarAccion(btn)');
   h.sections.get('#dlgInput').value = 'Monse 2';
   h.sections.get('#dlgOk').onclick();
   await pending;
-  await hidratar(h, photo, 7);
+  assert.deepEqual(renombrado, [1, 'Monse 2']);
+  assert.equal(bNombre.textContent, 'Monse 2');
+  assert.equal(card.dataset.n, 'Monse 2');
 });
 
 test('persona-borrar repinta vía renderVista y registra las miniaturas', async () => {
@@ -116,15 +125,18 @@ test('album-borrar repinta vía renderVista y registra las miniaturas', async ()
   await hidratar(h, photo, 7);
 });
 
-test('papelera-restaurar repinta vía renderVista y registra las miniaturas', async () => {
-  const h = harness(), photo = image(7), sec = root([photo]);
-  h.sections.set('#v-papelera', sec);
-  h.run('S.vista = "papelera"; toast = () => {}; refrescar = async () => {}; renderRight = () => {}');
-  h.api.restaurar = () => ({ok: true});
-  h.api.listar = () => ({items: [{id: 7, nombre: 'foto.jpg', trash_at: 0}]});
-  h.context.btn = {dataset: {accion: 'papelera-restaurar', id: '7'}};
+test('pap-restaurar-sel restaura el archivo y lo quita en sitio de la papelera', async () => {
+  const h = harness();
+  const quitados = [];
+  let restaurados = null;
+  h.run('S.vista = "papelera"; S.sel.add(7); toast = () => {}; refrescar = async () => {}; renderRight = () => {};');
+  h.context.quitarItemsEnSitio = ids => quitados.push(...ids);
+  h.api.restaurar = ids => { restaurados = Array.from(ids); return {ok: true}; };
+  h.context.btn = {dataset: {accion: 'pap-restaurar-sel'}};
   await h.run('manejarAccion(btn)');
-  await hidratar(h, photo, 7);
+  assert.deepEqual(restaurados, [7]);
+  assert.deepEqual(quitados, [7]);
+  assert.equal(h.run('S.sel.size'), 0);
 });
 
 test('navegar durante la acción aborta el repintado de una vista inactiva', async () => {

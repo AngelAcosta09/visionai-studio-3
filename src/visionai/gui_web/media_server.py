@@ -231,8 +231,16 @@ class _PoolConexionesRO:
 
 
 class _Handler(BaseHTTPRequestHandler):
-    server_version = "VisionAI-Media/1.0"
+    server_version = "Saturn-Media/1.0"
     protocol_version = "HTTP/1.1"  # keep-alive: el <video> hace varias peticiones
+
+    def setup(self):
+        super().setup()
+        try:
+            import socket
+            self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except OSError:
+            pass
 
 
     # --- utilidades ---------------------------------------------------------
@@ -1115,6 +1123,8 @@ class MediaServer:
             fallos = getattr(srv, "cache_fallos", None)
             if fallos is not None:
                 fallos.limpiar()
+            if hasattr(srv, "_fm_raices_cache"):
+                srv._fm_raices_cache = None
             pool = getattr(srv, "pool_ro", None)
             if pool is not None:
                 pool.cerrar_todas()

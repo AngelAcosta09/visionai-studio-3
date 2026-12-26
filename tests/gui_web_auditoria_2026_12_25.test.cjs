@@ -1,0 +1,478 @@
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const { test } = require('node:test');
+const { createContext, runInContext } = require('node:vm');
+
+const { leerAppBundle } = require('./_gui_web_bundle.cjs');
+const appSource = leerAppBundle();
+const vcSource = readFileSync(join(__dirname, '../src/visionai/gui_web/web/js/virtual_chunks.js'), 'utf8');
+const indexHtml = readFileSync(join(__dirname, '../src/visionai/gui_web/web/index.html'), 'utf8');
+const mobileCss = readFileSync(join(__dirname, '../src/visionai/gui_web/web/css/mobile.css'), 'utf8');
+
+function defer() {
+  let resolve, reject;
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+
+function crearDomMini() {
+  const listenersDoc = new Map();
+  const listenersWin = new Map();
+  const sections = new Map();
+  const timers = new Map();
+  let seq = 0;
+
+  const mkEl = (tag = 'DIV', extra = {}) => {
+    const evs = new Map();
+    const classes = new Set();
+    const attrs = new Map();
+    const el = Object.assign({
+      tagName: tag.toUpperCase(),
+      dataset: {},
+      style: { setProperty(k, v) { this[k] = v; } },
+      children: [],
+      hidden: false,
+      isConnected: true,
+      textContent: '',
+      innerHTML: '',
+      value: '',
+      clientWidth: 1000,
+      clientHeight: 800,
+      scrollTop: 0,
+      addEventListener(ev, fn) {
+        if (!evs.has(ev)) evs.set(ev, []);
+        evs.get(ev).push(fn);
+      },
+      removeEventListener(ev, fn) {
+        if (!evs.has(ev)) return;
+        evs.set(ev, evs.get(ev).filter(f => f !== fn));
+      },
+      _emit(ev, arg) {
+        for (const fn of (evs.get(ev) || [])) fn(arg);
+      },
+      _listenerCount(ev) { return (evs.get(ev) || []).length; },
+      click() { this._clicked = (this._clicked || 0) + 1; },
+      focus() { document.activeElement = this; },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      removeAttribute(k) { attrs.delete(k); },
+      closest() { return null; },
+      contains(x) { return x === this; },
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      classList: {
+        add(...cs) { cs.forEach(c => classes.add(c)); },
+        remove(...cs) { cs.forEach(c => classes.delete(c)); },
+        contains(c) { return classes.has(c); },
+        toggle(c, on) {
+          const val = on === undefined ? !classes.has(c) : !!on;
+          if (val) classes.add(c); else classes.delete(c);
+          return val;
+        },
+      },
+    }, extra);
+    return el;
+  };
+
+  const document = {
+    readyState: 'loading',
+    activeElement: null,
+    hidden: false,
+    body: mkEl('BODY'),
+    documentElement: mkEl('HTML'),
+    addEventListener(ev, fn) {
+      if (!listenersDoc.has(ev)) listenersDoc.set(ev, []);
+      listenersDoc.get(ev).push(fn);
+    },
+    removeEventListener(ev, fn) {
+      if (!listenersDoc.has(ev)) return;
+      listenersDoc.set(ev, listenersDoc.get(ev).filter(f => f !== fn));
+    },
+    _emit(ev, arg) {
+      for (const fn of (listenersDoc.get(ev) || [])) fn(arg);
+    },
+    _listenerCount(ev) { return (listenersDoc.get(ev) || []).length; },
+    querySelector: sel => sections.get(sel) || null,
+    querySelectorAll: () => [],
+    createElement: tag => mkEl(tag),
+  };
+
+  const api = {};
+  const windowObj = {
+    pywebview: { api },
+    innerHeight: 800,
+    innerWidth: 1200,
+    addEventListener(ev, fn) {
+      if (!listenersWin.has(ev)) listenersWin.set(ev, []);
+      listenersWin.get(ev).push(fn);
+    },
+    removeEventListener() {},
+    requestAnimationFrame: fn => { timers.set(++seq, fn); return seq; },
+    cancelAnimationFrame: id => timers.delete(id),
+  };
+
+  const context = createContext({
+    document,
+    window: windowObj,
+    IntersectionObserver: class { observe() {} unobserve() {} disconnect() {} },
+    requestAnimationFrame: windowObj.requestAnimationFrame,
+    cancelAnimationFrame: windowObj.cancelAnimationFrame,
+    setTimeout: fn => { timers.set(++seq, fn); return seq; },
+    clearTimeout: id => timers.delete(id),
+    setInterval: () => 0,
+    clearInterval: () => {},
+    console,
+    Date,
+    Math,
+    Map,
+    Set,
+    Array,
+    Number,
+    String,
+    Object,
+    Promise,
+  });
+  runInContext(appSource, context);
+  return {
+    api, document, window: windowObj, sections, timers, context, mkEl,
+    run: expr => runInContext(expr, context),
+    async flushTimers() {
+      const tasks = [...timers.values()];
+      timers.clear();
+      for (const fn of tasks) await fn();
+    },
+  };
+}
+
+test('P1 · wireEventos es idempotente y no duplica listeners tras reintentos de arranque', () => {
+  const h = crearDomMini();
+  const q = h.mkEl('INPUT');
+  const tgl = h.mkEl('BUTTON');
+  const cancel = h.mkEl('BUTTON');
+  h.sections.set('#q', q);
+  h.sections.set('#tglModo', tgl);
+  h.sections.set('#progCancel', cancel);
+
+  h.run('wireEventos()');
+  const clicks1 = h.document._listenerCount('click');
+  const keys1 = h.document._listenerCount('keydown');
+  const qInputs1 = q._listenerCount('input');
+
+  // Segundo intento de arranque
+  h.run('wireEventos()');
+  assert.equal(h.document._listenerCount('click'), clicks1, 'no debe duplicar click');
+  assert.equal(h.document._listenerCount('keydown'), keys1, 'no debe duplicar keydown');
+  assert.equal(q._listenerCount('input'), qInputs1, 'no debe duplicar input en #q');
+});
+
+test('P1 · visor-fav captura el ID al iniciar y no pisa el visor si el usuario avanzó o cerró', async () => {
+  const h = crearDomMini();
+  const visor = h.mkEl('DIV');
+  visor.classList.add('on');
+  h.sections.set('#visor', visor);
+
+  const favPending = defer();
+  const calls = [];
+  h.api.favorito = (ids, val) => {
+    calls.push([Array.from(ids), val]);
+    return favPending.promise;
+  };
+  let reabiertos = [];
+  h.context.abrirVisor = (...args) => { reabiertos.push(args); };
+  h.run(`
+    S.items = [{id: 11, favorito: false}, {id: 22, favorito: false}];
+    S.visorId = 11;
+    S.visorDatos = {ok: true, item: {id: 11, favorito: false}};
+    refrescar = async () => {};
+    toast = () => {};
+  `);
+
+  const op = h.run('manejarAccion({dataset: {accion: "visor-fav"}})');
+  // Antes de que responda el backend, el usuario avanza al archivo 22
+  h.run('S.visorId = 22; S.visorDatos = {ok: true, item: {id: 22, favorito: false}};');
+  favPending.resolve({ok: true});
+  await op;
+
+  assert.deepEqual(calls, [[[11], true]], 'debe guardar el favorito sobre el archivo 11');
+  assert.equal(h.run('S.items[0].favorito'), true, 'actualiza el estado del archivo 11');
+  assert.equal(h.run('S.items[1].favorito'), false, 'no contamina el archivo 22');
+  assert.equal(reabiertos.length, 0, 'no debe reabrir el archivo 11 sobre el visor que ya está en el 22');
+});
+
+test('P1 · Enter y Espacio activan miniaturas .ph con role="button"', () => {
+  const h = crearDomMini();
+  h.sections.set('#q', h.mkEl('INPUT'));
+  h.sections.set('#tglModo', h.mkEl('BUTTON'));
+  h.sections.set('#progCancel', h.mkEl('BUTTON'));
+  h.sections.set('#scrim', h.mkEl('DIV'));
+  h.sections.set('#visor', h.mkEl('DIV'));
+  h.run('wireEventos()');
+
+  const ph = h.mkEl('FIGURE');
+  ph.classList.add('ph');
+  ph.setAttribute('role', 'button');
+  ph.closest = sel => (sel.includes('.ph') ? ph : null);
+  h.document.activeElement = ph;
+
+  let prevented = 0;
+  h.document._emit('keydown', {
+    key: 'Enter', target: ph, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false,
+    preventDefault() { prevented++; },
+  });
+  h.document._emit('keydown', {
+    key: ' ', target: ph, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false,
+    preventDefault() { prevented++; },
+  });
+  assert.equal(ph._clicked, 2, 'Enter y Espacio deben disparar click() en la miniatura');
+  assert.equal(prevented, 2);
+});
+
+test('P2 · navegar con go() cancela búsqueda pendiente (desktop y móvil)', async () => {
+  const h = crearDomMini();
+  const q = h.mkEl('INPUT');
+  h.sections.set('#q', q);
+  h.sections.set('#tglModo', h.mkEl('BUTTON'));
+  h.sections.set('#progCancel', h.mkEl('BUTTON'));
+  h.sections.set('#v-galeria', h.mkEl('SECTION'));
+  h.sections.set('#v-albumes', h.mkEl('SECTION'));
+  let mobCancelado = 0;
+  h.window.SaturnMobile = {
+    cancelarBusquedaPendiente() { mobCancelado++; },
+    sincronizar() {},
+  };
+  const queries = [];
+  h.api.listar = req => { queries.push(req.q); return {items: [], total: 0}; };
+  h.run('S.vista = "galeria"; renderAlbumes = async () => {}; renderRight = () => {}; wireEventos()');
+
+  q._emit('input', {target: {value: 'playa'}});
+  assert.ok(h.timers.size > 0, 'el debounce debe quedar programado');
+  await h.run('go("albumes")');
+  await h.flushTimers();
+
+  assert.equal(h.run('S.vista'), 'albumes', 'la búsqueda cancelada no devuelve a galería');
+  assert.equal(mobCancelado, 1, 'también cancela el debounce móvil');
+  assert.deepEqual(queries, [], 'no dispara una consulta de búsqueda tardía');
+});
+
+test('P1 y P2 · virtual_chunks preserva tarjetas ante fallo de página y consulta geometría en O(log N) con 60k ítems', async () => {
+  let rectReads = 0;
+  let midScrollTop = 0;
+  const mkPage = (idx, hPx) => {
+    const classes = new Set();
+    const el = {
+      tagName: 'DIV',
+      dataset: { vpage: String(idx), mounted: '0' },
+      style: { height: `${hPx}px` },
+      _html: '',
+      isConnected: true,
+      _top: idx * (hPx + 10),
+      _h: hPx,
+      get offsetTop() { rectReads++; return this._top; },
+      get offsetHeight() { rectReads++; return this._h; },
+      getBoundingClientRect() {
+        rectReads++;
+        const top = this._top - midScrollTop;
+        return { top, bottom: top + this._h, height: this._h };
+      },
+      set innerHTML(v) { this._html = v; },
+      get innerHTML() { return this._html; },
+      querySelectorAll: () => [],
+      querySelector: () => null,
+      addEventListener() {},
+      remove() { this._removed = true; },
+      classList: {
+        add(...cs) { cs.forEach(c => classes.add(c)); },
+        remove(...cs) { cs.forEach(c => classes.delete(c)); },
+        toggle(c, on) { const v = on === undefined ? !classes.has(c) : !!on; if (v) classes.add(c); else classes.delete(c); return v; },
+        contains(c) { return classes.has(c); },
+      },
+    };
+    return el;
+  };
+
+  const mid = {
+    get scrollTop() { return midScrollTop; },
+    set scrollTop(v) { midScrollTop = v; },
+    clientHeight: 800,
+    scrollHeight: 400000,
+    getBoundingClientRect() { return { top: 0, bottom: 800, height: 800 }; },
+  };
+  const ctxWin = {
+    S: { tamThumb: 220, gridPerfecto: true, thumbsBase: '', itemsPorId: new Map() },
+    MCOL_GAP: 10,
+    innerHeight: 800,
+    requestAnimationFrame: fn => { fn(); return 1; },
+    cancelAnimationFrame() {},
+    addEventListener() {},
+  };
+  const doc = {
+    getElementById: id => (id === 'mid' ? mid : null),
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  };
+  const ctx = createContext({
+    window: ctxWin,
+    document: doc,
+    Math, Map, Set, Array, Number, String, Object, Promise, Date,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+  });
+  runInContext(vcSource, ctx);
+  const VScroll = ctxWin.VisionAIScroll;
+  assert.ok(VScroll, 'VisionAIScroll debe quedar expuesto');
+
+  // 1) Fallo de página 1 en una lista de 4 ítems (2 por página): conserva los 2 cargados y permite reintentar
+  let intentosP1 = 0;
+  const html4 = VScroll.crearHtml({
+    gridId: 'grid-test-err',
+    total: 4,
+    itemsIniciales: [{ id: 1, ancho: 400, alto: 300 }, { id: 2, ancho: 400, alto: 300 }],
+    W: 900,
+    renderItem: it => `<figure class="ph" data-id="${it.id}"></figure>`,
+    fetchPage: async (offset) => {
+      assert.equal(offset, 2);
+      intentosP1++;
+      if (intentosP1 === 1) return null; // simula fallo temporal de red/API
+      return [{ id: 3, ancho: 400, alto: 300 }, { id: 4, ancho: 400, alto: 300 }];
+    },
+  });
+  assert.match(html4, /data-vscroll="grid-test-err"/);
+  assert.match(html4, /data-id="1"/);
+  assert.match(html4, /data-id="2"/);
+  const p0 = mkPage(0, 200);
+  // Página 0 ya viene pre-montada en el HTML emitido por crearHtml
+  p0.dataset.mounted = '1';
+  p0.innerHTML = '<figure class="ph" data-id="1"></figure><figure class="ph" data-id="2"></figure>';
+  const p1 = mkPage(1, 200);
+  const grid4 = {
+    id: 'grid-test-err',
+    dataset: { vscroll: 'grid-test-err' },
+    clientWidth: 900,
+    isConnected: true,
+    children: [p0, p1],
+    closest: () => null,
+    querySelectorAll: sel => (sel === '.vpage' ? [p0, p1] : []),
+    querySelector: sel => (sel === '.vpage[data-vpage="0"]' ? p0 : (sel === '.vpage[data-vpage="1"]' ? p1 : null)),
+  };
+  const sec4 = { isConnected: true, querySelectorAll: sel => (sel.includes('data-vscroll') ? [grid4] : []) };
+  VScroll.actualizar(sec4, true);
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+  // La página 1 falló, pero el total NO se truncó y la página 0 sigue montada con sus 2 tarjetas
+  assert.equal(p0.dataset.mounted, '1');
+  assert.match(p0.innerHTML, /data-id="1"/);
+  assert.equal(p1.classList.contains('vpage-error'), true, 'página 1 debe marcar error recuperable');
+  assert.match(p1.innerHTML, /Reintentar/);
+  assert.equal(p1._removed, undefined, 'página 1 no se elimina ni trunca la lista');
+
+  // Reintento (simular cooldown vencido + nuevo barrido): carga la página 1 con ítems 3 y 4
+  const origNow = ctx.Date.now;
+  ctx.Date.now = () => origNow() + 10000;
+  VScroll.actualizar(sec4, true);
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+  ctx.Date.now = origNow;
+  assert.equal(p1.dataset.mounted, '1');
+  assert.match(p1.innerHTML, /data-id="3"/);
+  assert.match(p1.innerHTML, /data-id="4"/);
+
+  // 2) Escala a 60.000 elementos (500 páginas de 120): búsqueda binaria O(log N), no 500 lecturas DOM
+  const nPages = 500;
+  const pageEls = [];
+  for (let i = 0; i < nPages; i++) pageEls.push(mkPage(i, 600));
+  VScroll.crearHtml({
+    gridId: 'grid-60k',
+    total: 60000,
+    itemsIniciales: Array.from({ length: 120 }, (_, i) => ({ id: i + 1, ancho: 400, alto: 300 })),
+    W: 1000,
+    renderItem: it => `<figure class="ph" data-id="${it.id}"></figure>`,
+    fetchPage: async () => [],
+  });
+  const grid60k = {
+    id: 'grid-60k',
+    dataset: { vscroll: 'grid-60k' },
+    clientWidth: 1000,
+    isConnected: true,
+    children: pageEls,
+    closest: () => null,
+    querySelectorAll: sel => (sel === '.vpage' ? pageEls : []),
+    querySelector: () => null,
+  };
+  const sec60k = { isConnected: true, querySelectorAll: sel => (sel.includes('data-vscroll') ? [grid60k] : []) };
+  midScrollTop = 150000; // mitad de una biblioteca de 60.000 fotos
+  rectReads = 0;
+  VScroll.actualizar(sec60k, true);
+  assert.ok(rectReads > 0 && rectReads < 60, `Se esperaban entre 1 y 59 consultas geométricas con búsqueda binaria, hubo ${rectReads}`);
+});
+
+test('P2 · contratos de accesibilidad HTML y selector móvil .videob', () => {
+  assert.match(indexHtml, /<input[^>]*id="q"[^>]*aria-label="[^"]+"/, '#q debe tener aria-label persistente');
+  assert.match(indexHtml, /<button[^>]*type="button"[^>]*id="pillLocal"/, '#pillLocal debe ser botón HTML nativo');
+  assert.match(mobileCss, /body\.modo-movil\s+\.ph\s+\.videob\b/, 'mobile.css debe apuntar a .videob');
+  assert.doesNotMatch(mobileCss, /body\.modo-movil\s+\.ph\s+\.vidb\b/, 'no debe quedar el selector muerto .vidb');
+});
+
+test('Vídeo · abrirVisor muestra el visor al instante sin bloquearse esperando a video_src', async () => {
+  const h = crearDomMini();
+  const visor = h.mkEl('DIV');
+  h.sections.set('#visor', visor);
+  const srcPending = defer();
+  h.api.video_src = () => srcPending.promise;
+  h.api.detalle = () => ({
+    ok: true,
+    item: { id: 77, video: true, nombre: 'largo.mov', ruta: 'F:\\largo.mov', ancho: 1920, alto: 1080 },
+    caras: [],
+    similar: [],
+    quality: {},
+  });
+  let cableado = null;
+  h.context.cablegarVideo = (_root, fid, promSrc) => { cableado = { fid, promSrc }; };
+  h.run('S.itemsPorId = new Map([[77, {id: 77, video: true}]]); S.thumbsBase = "http://127.0.0.1:9/thumb/";');
+
+  // abrirVisor debe completar y mostrar #visor AUNQUE video_src siga pendiente
+  await h.run('abrirVisor(77)');
+  assert.equal(visor.classList.contains('on'), true, 'el visor debe abrirse inmediatamente sin esperar a video_src');
+  assert.match(visor.innerHTML, /<video class="vp-video" poster="http:\/\/127\.0\.0\.1:9\/thumb\/77\?tam=/);
+  assert.ok(cableado && cableado.fid === 77 && typeof cableado.promSrc.then === 'function',
+    'la promesa video_src en vuelo se pasa a cablegarVideo sin bloquear el DOM');
+  srcPending.resolve({ ok: true, src: 'http://127.0.0.1:9/media/t/77', modo: 'nativo' });
+});
+
+test('Fase 1 · botón #btnBusquedaIA alterna modo IA y consulta buscar_semantica', async () => {
+  const h = crearDomMini();
+  const btnIa = h.mkEl('BUTTON');
+  h.sections.set('#btnBusquedaIA', btnIa);
+  const vGal = h.mkEl('SECTION');
+  vGal.className = 'vista on';
+  h.sections.set('#v-galeria', vGal);
+  h.sections.set('#colRight', h.mkEl('DIV'));
+  let llamadoSem = null;
+  h.api.buscar_semantica = (q, filtros) => {
+    llamadoSem = { q, filtros };
+    return {
+      ok: true,
+      semantica: true,
+      total: 1,
+      items: [{ id: 101, nombre: 'atardecer.jpg', ruta: 'F:\\atardecer.jpg', ancho: 800, alto: 600, similitud: 0.94 }],
+    };
+  };
+  h.run('S.vista = "galeria"; S.filtros.q = "playa al atardecer";');
+  await h.run('manejarAccion({ dataset: { accion: "busqueda-ia-toggle" } })');
+  assert.equal(h.run('S.busquedaIA'), true, 'S.busquedaIA debe quedar activo');
+  assert.equal(btnIa.classList.contains('on'), true, '#btnBusquedaIA debe marcar clase .on');
+  assert.ok(llamadoSem && llamadoSem.q === 'playa al atardecer', 'renderGaleria debe llamar a buscar_semantica');
+  assert.match(vGal.innerHTML, /data-id="101"/, 'el resultado semántico debe pintarse en la galería');
+});
+
+test('Fase 3 y 4 · contratos PWA, subida móvil y módulos extraídos', () => {
+  assert.match(indexHtml, /rel="manifest"\s+href="manifest\.webmanifest"/);
+  assert.match(indexHtml, /href="css\/themes\.css/);
+  assert.match(indexHtml, /src="js\/vistas_secundarias\.js/);
+  assert.match(indexHtml, /src="js\/visor\.js/);
+  const rb = readFileSync(join(__dirname, '../src/visionai/gui_web/web/js/remote_bridge.js'), 'utf8');
+  assert.match(rb, /async subirArchivos\(/);
+  assert.match(rb, /\/_upload/);
+});
+
+

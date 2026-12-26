@@ -3,7 +3,8 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { test } = require('node:test');
 const { createContext, runInContext } = require('node:vm');
-const source = readFileSync(join(__dirname, '../src/visionai/gui_web/web/app.js'), 'utf8');
+const { leerAppBundle } = require('./_gui_web_bundle.cjs');
+const source = leerAppBundle();
 
 // Run the actual application script. Drive observer events and bridge timing
 // explicitly: no browser extensions, real catalog, or media I/O are involved.
@@ -77,6 +78,7 @@ function mkVideo() {
   const evs = {};
   const v = {
     src: '', currentSrc: '', duration: 0, currentTime: 0, paused: true, ended: false,
+    videoWidth: 1920, videoHeight: 1080,
     volume: 1, muted: false, error: null, plays: 0, loads: 0, playReject: null,
     getAttribute(a) { return a === 'src' && v.src ? v.src : null; },
     setAttribute() {}, removeAttribute() {},
@@ -102,8 +104,20 @@ function mkVp(video) {
 
 function item(id) { return {id, nombre: `foto-${id}`, etiquetas: []}; }
 
-test('duplicate keep and reevaluate actions register replacement thumbnails', async t => {
-  for (const action of ['dups-miembro-conservar', 'dups-reevaluar', 'dups-reevaluar-todas']) {
+test('duplicate keep updates in-place and reevaluate actions register replacement thumbnails', async t => {
+  await t.test('dups-miembro-conservar', async () => {
+    const h = harness();
+    let conservados = null;
+    const quitados = [];
+    h.run('S.vista = "duplicados"; toast = () => {}; refrescar = async () => {}; renderRight = () => {}');
+    h.context.actualizarDupsTrasQuitarEnSitio = set => quitados.push(...set);
+    h.api.dups_conservar = ids => { conservados = Array.from(ids); return {ok:true,mensaje:'ok'}; };
+    h.context.btn = {dataset:{accion:'dups-miembro-conservar',id:'7'}};
+    await h.run('manejarAccion(btn)');
+    assert.deepEqual(conservados, [7]);
+    assert.deepEqual(quitados, [7]);
+  });
+  for (const action of ['dups-reevaluar', 'dups-reevaluar-todas']) {
     await t.test(action, async () => {
       const h = harness(), photo = image(7), dups = root([photo]);
       h.sections.set('#v-duplicados', dups);
@@ -254,8 +268,8 @@ test('navigation drops queued thumbnail work and stale replies without changing 
   const h = harness();
   const previous = image(1), queued = image(2);
   h.sections.set('#v-galeria', root([previous, queued]));
-  h.sections.set('#v-indexar', root());
-  h.run('renderIndexar = () => {}; renderRight = () => {}');
+  h.sections.set('#v-ajustes', root());
+  h.run('renderAjustes = () => {}; renderRight = () => {}');
   h.context.area = h.sections.get('#v-galeria');
   h.run('observarThumbs(area)');
   const pending = defer(), calls = [];
@@ -263,7 +277,7 @@ test('navigation drops queued thumbnail work and stale replies without changing 
   h.observers[0].enter([previous]);
   const active = h.flushTimers();
   h.observers[0].enter([queued]);
-  await h.run('go("indexar")');
+  await h.run('go("ajustes")');
   pending.resolve({'1': 'stale'});
   await active;
   await h.flushTimers();
@@ -329,17 +343,17 @@ test('duplicate sentinel is disconnected on exit and late events cannot append a
   const appended = [];
   const list = {children: {length: 40}, insertAdjacentHTML: (_where, html) => appended.push(html)};
   h.sections.set('#v-duplicados', dups);
-  h.sections.set('#v-indexar', root());
+  h.sections.set('#v-ajustes', root());
   h.sections.set('.dups-mas', sentinel);
   h.sections.set('#dupsLista', list);
   dups.querySelector = sel => h.sections.get(sel);
-  h.run('pintaGrupoDup = g => String(g.grupo); renderIndexar = () => {}; renderRight = () => {}');
+  h.run('pintaGrupoDup = g => String(g.grupo); renderAjustes = () => {}; renderRight = () => {}');
   h.api.duplicados = () => ({grupos: Array.from({length: 81}, (_, i) => ({grupo: i, miembros: []}))});
   h.api.dups_excepciones = () => ({excepciones: []});
   await h.run('go("duplicados")');
   assert.match(dups.html, /41 grupos restantes/);
   assert.equal(h.observers[1].targets.has(sentinel), true);
-  await h.run('go("indexar")');
+  await h.run('go("ajustes")');
   h.observers[1].enter([sentinel]);
   assert.equal(h.observers[1].targets.size, 0);
   assert.deepEqual(appended, []);
@@ -447,16 +461,16 @@ test('startup opens gallery and the navigation has no Inicio tab', async () => {
 
 test('startup does not override navigation performed while data is loading', async () => {
   const h = harness(), waiting = defer();
-  h.sections.set('#v-indexar', root()); h.sections.set('#v-galeria', root());
+  h.sections.set('#v-ajustes', root()); h.sections.set('#v-galeria', root());
   h.api.listar = () => ({items:[],total:0});
   h.api.estado = () => waiting.promise;
   h.api.facetas = () => ({categorias:[], etiquetas:[]}); h.api.etiquetas_sugeridas = () => ({});
-  h.run('wireEventos = () => {}; instalarBordes = () => {}; aplicarTema = () => {}; aplicarModo = () => {}; pintaNav = () => {}; pintarTituloBarra = () => {}; renderIndexar = () => {}; renderRight = () => {}');
+  h.run('wireEventos = () => {}; instalarBordes = () => {}; aplicarTema = () => {}; aplicarModo = () => {}; pintaNav = () => {}; pintarTituloBarra = () => {}; renderAjustes = () => {}; renderRight = () => {}');
   const boot = h.run('boot()');
-  await h.run('go("indexar")');
+  await h.run('go("ajustes")');
   waiting.resolve({ajustes:{tema:'aurora',modo:'oscuro'}});
   await boot;
-  assert.equal(h.run('S.vista'), 'indexar');
+  assert.equal(h.run('S.vista'), 'ajustes');
 });
 
 test('viewer drops thumbnail observers and ignores details after closing', async () => {
@@ -590,12 +604,13 @@ test('native player: the mute button toggles the element and its icon state', as
 /* ---- dic 2026: orden de navegación, etiquetado manual en el visor,
    botón de IA en Etiquetas y poster del <video> nativo ---- */
 
-test('navigation lists Galería before Indexar in markup and panels', () => {
+test('navigation lists Galería first and integrates Indexar into Ajustes', () => {
   const html = readFileSync(join(__dirname, '../src/visionai/gui_web/web/index.html'), 'utf8');
-  const g = html.indexOf('data-vista="galeria"'), i = html.indexOf('data-vista="indexar"');
-  assert.ok(g >= 0 && i >= 0 && g < i, 'Galería debe aparecer antes que Indexar');
-  assert.ok(html.indexOf('id="v-galeria"') < html.indexOf('id="v-indexar"'),
-    'el panel de Galería también precede al de Indexar');
+  const g = html.indexOf('data-vista="galeria"'), a = html.indexOf('data-vista="ajustes"');
+  assert.ok(g >= 0 && a >= 0 && g < a, 'Galería debe aparecer antes que Ajustes');
+  assert.doesNotMatch(html, /data-vista="indexar"/, 'Indexar se integró en Ajustes');
+  assert.ok(html.indexOf('id="v-galeria"') < html.indexOf('id="v-ajustes"'),
+    'el panel de Galería precede al de Ajustes');
 });
 
 test('video viewer shows the poster frame on the <video> element', async () => {
@@ -842,16 +857,16 @@ test('visor: en vídeos conviven el salto al fotograma y el botón de persona', 
   assert.match(viewer.html, /data-accion="visor-persona" data-id="3" data-v="Ana"/);
 });
 
-test('visor-persona cierra el visor y navega a la galería filtrada por la persona', async () => {
+test('visor-persona cierra el visor y abre la persona dentro de la pestaña Personas', async () => {
   const h = harness();
-  h.sections.set('#v-inicio', root());
   h.sections.set('#v-galeria', root());
-  h.run('S.vista = "inicio"; renderVista = async () => {}; cerrarVisor = () => {};');
+  h.sections.set('#v-personas', root());
+  h.run('S.vista = "galeria"; renderVista = async () => {}; cerrarVisor = () => {};');
   h.context.btn = {dataset: {accion: 'visor-persona', id: '3', v: 'Ana'}};
   await h.run('manejarAccion(btn)');
-  assert.equal(h.run('S.vista'), 'galeria');
-  assert.equal(h.run('S.filtros.persona_id'), 3);
-  assert.equal(h.run('S.ctxNombre'), 'Persona: Ana');
+  assert.equal(h.run('S.vista'), 'personas');
+  assert.equal(h.run('S.pers.abierta.id'), 3);
+  assert.equal(h.run('S.pers.abierta.nombre'), 'Ana');
 });
 
 /* --- Fase 4.3/4.4: reproductor HLS local (hls.js empaquetado en vendor/) --------

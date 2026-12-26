@@ -87,7 +87,7 @@ fn is_under(path_norm: &str, root_norm: &str) -> bool {
 
 fn should_skip_dir_name(name: &str) -> bool {
     let low = name.to_ascii_lowercase();
-    SKIP_DIRS.contains(&low.as_str())
+    low.starts_with(".ckpt_") || SKIP_DIRS.contains(&low.as_str())
 }
 
 /// Lista las unidades de disco disponibles (p. ej. `C:\`, `F:\`).
@@ -146,6 +146,7 @@ fn quick_dir_media_counts(dir: &Path) -> (u64, u64, u64) {
 }
 
 /// Lista un directorio mostrando SOLO subcarpetas navegables y archivos de imagen/vídeo.
+/// Si se pasa `excluded_dirs`, omite subcarpetas excluidas/papelera ANTES de contar sus archivos.
 /// Devuelve `(dirs, files, parent_path)`.
 pub fn fm_list_dir_impl(
     path_str: &str,
@@ -153,6 +154,7 @@ pub fn fm_list_dir_impl(
     desc: bool,
     filter_kind: &str,
     query: &str,
+    excluded_dirs: Option<&[String]>,
 ) -> (
     Vec<(String, String, u64, u64, u64, f64)>,
     Vec<(String, String, bool, u64, f64, String)>,
@@ -168,6 +170,13 @@ pub fn fm_list_dir_impl(
         Ok(r) => r,
         Err(_) => return (Vec::new(), Vec::new(), parent),
     };
+
+    let excl_norms: Vec<String> = excluded_dirs
+        .unwrap_or(&[])
+        .iter()
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| norm_key(s.trim()))
+        .collect();
 
     let q = query.trim().to_ascii_lowercase();
     let mut raw_dirs: Vec<(String, PathBuf, f64)> = Vec::new();
@@ -186,6 +195,12 @@ pub fn fm_list_dir_impl(
         if ft.is_dir() {
             if should_skip_dir_name(&name) {
                 continue;
+            }
+            if !excl_norms.is_empty() {
+                let pn = norm_key(&path.to_string_lossy());
+                if excl_norms.iter().any(|ex| is_under(&pn, ex)) {
+                    continue;
+                }
             }
             if !q.is_empty() && !name.to_ascii_lowercase().contains(&q) {
                 continue;

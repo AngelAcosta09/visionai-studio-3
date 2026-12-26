@@ -8,7 +8,8 @@ const { createContext, runInContext } = require('node:vm');
 // listener de errores que sustituye las imágenes que fallan por el
 // placeholder. Harness análogo al de gui_web_rerender_thumbs.test.cjs, pero
 // document.addEventListener captura los listeners (para ejercitar el error).
-const source = readFileSync(join(__dirname, '../src/visionai/gui_web/web/app.js'), 'utf8');
+const { leerAppBundle } = require('./_gui_web_bundle.cjs');
+const source = leerAppBundle();
 
 function harness() {
   const listeners = {};
@@ -42,7 +43,7 @@ test('attrsThumb usa src directo cuando hay thumbs_base', () => {
 test('attrsThumb cae a data-thumb sin thumbs_base', () => {
   const h = harness();
   const out = h.run('attrsThumb(7)');
-  assert.equal(out, 'data-thumb="7" loading="lazy"');
+  assert.equal(out, 'data-thumb="7" loading="lazy" decoding="async"');
 });
 
 test('el listener de error sustituye una miniatura HTTP fallida', () => {

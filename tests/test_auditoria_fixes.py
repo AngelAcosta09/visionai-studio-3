@@ -293,56 +293,15 @@ def test_r01_find_phash_pairs_python_paridad_y_velocidad():
     assert dt < 0.5, f"_find_phash_pairs_python demasiado lento: {dt:.3f}s"
 
 
-# --- C01: legacy gui/app.py cierra Catalog y no lanza NameError --------------
-
-
-def test_c01_legacy_gui_trabajo_indexado_sin_nameerror_y_cierra_cat(tmp_path, monkeypatch):
-    from visionai.gui import app as legacy_app
-
-    mensajes = []
-    cerrados = []
-    callbacks = []
-
-    class _CatFake:
-        def __init__(self, _ruta):
-            pass
-
-        def close(self):
-            cerrados.append(True)
-
-    class _PipeFake:
-        def __init__(self, *_a, **_kw):
-            pass
-
-        def run(self, *_a, **_kw):
-            raise RuntimeError("fallo simulado en disco")
-
-    monkeypatch.setattr(legacy_app, "Catalog", _CatFake)
-    import visionai.core.organize as org_mod
-    monkeypatch.setattr(org_mod, "Pipeline", _PipeFake)
-
-    dummy = legacy_app.VisionAIApp.__new__(legacy_app.VisionAIApp)
-    dummy.catalogo_path = tmp_path / "c.db"
-    dummy.manifest_path = tmp_path / "m.json"
-    dummy._indexando = True
-    dummy._cancelar_indexado = False
-    dummy.after = lambda _ms, fn: callbacks.append(fn)
-    dummy.estado = lambda m: mensajes.append(m)
-
-    dummy._trabajo_indexado(str(tmp_path), [])
-    assert dummy._indexando is False
-    assert cerrados == [True], "Catalog debe cerrarse en finally"
-    assert len(callbacks) == 1
-    # Ejecutar el callback DESPUÉS de salir del except: antes lanzaba NameError
-    callbacks[0]()
-    assert mensajes == ["Error al indexar: fallo simulado en disco"]
-
-
 # --- F01 / F02 / U01: Contratos estáticos de app.js --------------------------
 
 
 def test_contratos_js_auditoria():
-    js = APP_JS.read_text(encoding="utf-8")
+    web = APP_JS.parent
+    js = "\n".join(
+        p.read_text(encoding="utf-8")
+        for p in (APP_JS, web / "js" / "vistas_secundarias.js", web / "js" / "visor.js")
+    )
     # F01: cargarMas gestiona #grid-tematicas
     assert '$("#grid-tematicas")' in js
     # F02: abrirVisor ya no llama a sugerencias_biblioteca

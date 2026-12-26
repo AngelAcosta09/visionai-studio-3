@@ -60,14 +60,18 @@
     return (it && it.video) ? (9 / 16) : (3 / 4);
   }
 
-  function _colsParaVgrid(anchoRef = 0) {
-    const thumbW = Math.max(90, Number((global.S && global.S.tamThumb) || 220));
+  function _colsParaVgrid(anchoRef = 0, gridId = "") {
     let W = Number(anchoRef) || 0;
     if (!W) {
       const mid = document.getElementById("mid");
-      if (mid && mid.clientWidth) W = Math.max(240, mid.clientWidth - 48);
+      if (mid && mid.clientWidth) W = Math.max(240, mid.clientWidth - (global.SaturnMobile && global.SaturnMobile.esMovil() ? 24 : 48));
     }
     if (!W) W = 1040;
+    if (global.SaturnMobile && global.SaturnMobile.esMovil()) {
+      if (String(gridId) === "personas-grid") return W >= 320 ? 3 : 2;
+      return Math.max(2, Math.floor((W + 10) / 168));
+    }
+    const thumbW = Math.max(90, Number((global.S && global.S.tamThumb) || 220));
     return Math.max(1, Math.floor((W + VGRID_GAP) / (thumbW + VGRID_GAP)));
   }
 
@@ -139,7 +143,7 @@
   function crearHtmlGridUniforme(gridId, items, renderItem, _chunkHint = 36, gridClase = "grid-cards", anchoRef = 0) {
     limpiarGrid(gridId);
     if (!items || !items.length) return "";
-    const cols = _colsParaVgrid(anchoRef);
+    const cols = _colsParaVgrid(anchoRef, gridId);
     const tam = Math.max(cols * VGRID_FILAS_POR_CHUNK, cols * 2);
     _vgridConfig.set(String(gridId), {cols, gridClase, renderItem});
     const bloques = [];
@@ -156,7 +160,7 @@
   }
 
   function _reconstruirVgridWrap(wrapEl, gridId, todosItems, renderItem, gridClase, rootThumb) {
-    const cols = _colsParaVgrid(wrapEl.clientWidth || 0);
+    const cols = _colsParaVgrid(wrapEl.clientWidth || 0, gridId);
     const tam = Math.max(cols * VGRID_FILAS_POR_CHUNK, cols * 2);
     limpiarGrid(gridId);
     _vgridConfig.set(String(gridId), {cols, gridClase, renderItem});
@@ -181,7 +185,7 @@
     const gid = w.dataset.vgrid;
     const cfg = _vgridConfig.get(gid);
     if (!cfg) return;
-    const colsNuevas = _colsParaVgrid(w.clientWidth || 0);
+    const colsNuevas = _colsParaVgrid(w.clientWidth || 0, gid);
     const colsViejas = Number(w.dataset.vcols || cfg.cols || 0);
     w.style.setProperty("--vgrid-cols", String(colsNuevas));
     if (colsNuevas === colsViejas) return;
@@ -199,7 +203,7 @@
 
   function anexarGridUniforme(wrapEl, gridId, items, renderItem, _chunkHint = 36, gridClase = "folder-grid", rootThumb = null) {
     if (!wrapEl || !items || !items.length) return;
-    const cols = _colsParaVgrid(wrapEl.clientWidth || 0);
+    const cols = _colsParaVgrid(wrapEl.clientWidth || 0, gridId);
     const tam = Math.max(cols * VGRID_FILAS_POR_CHUNK, cols * 2);
     let cola = items.slice();
     // Rellenar primero el último bloque si quedó con una fila incompleta para evitar CUALQUIER hueco
@@ -712,10 +716,17 @@
   let _yendoArribaHasta = 0;
 
   function _tamThumbActual() {
-    return Math.max(90, Math.min(520, Number((global.S && global.S.tamThumb) || 220)));
+    const raw = Math.max(90, Math.min(520, Number((global.S && global.S.tamThumb) || 220)));
+    if (global.SaturnMobile && global.SaturnMobile.esMovil()) {
+      return Math.min(132, Math.max(96, Math.round(raw * 0.54)));
+    }
+    return raw;
   }
 
   function _colsScroll(W) {
+    if (global.SaturnMobile && global.SaturnMobile.esMovil()) {
+      return W >= 320 ? Math.max(3, Math.floor((W + 4) / 122)) : 2;
+    }
     const tam = _tamThumbActual();
     return Math.max(1, Math.floor((W + MCOL_GAP_V) / (tam + MCOL_GAP_V)));
   }
@@ -725,6 +736,7 @@
   }
 
   function _esGridPerfecto() {
+    if (global.SaturnMobile && global.SaturnMobile.esMovil()) return true;
     return !!(global.S && global.S.gridPerfecto);
   }
 
@@ -835,6 +847,7 @@
       const ult = gridEl.lastElementChild;
       const pUlt = Number(ult.dataset.vpage);
       st.pages.delete(pUlt);
+      if (st.mountedSet) st.mountedSet.delete(pUlt);
       ult.remove();
     }
     st.numPages = n;
@@ -875,6 +888,7 @@
     el.classList.remove("vpage-cargando");
     el.dataset.mounted = "0";
     meta.mounted = false;
+    if (st.mountedSet) st.mountedSet.delete(p);
   }
 
   function _montarPagina(st, gridEl, el, p, sec, compensarArriba = false) {
@@ -897,11 +911,13 @@
       hAntes = r.height;
       estabaArriba = r.bottom <= mr.top + 4;
     }
-    el.classList.remove("vpage-cargando");
+    el.classList.remove("vpage-cargando", "vpage-error");
     el.innerHTML = _renderPaginaHtml(st, meta.items, p);
     el.style.height = "";
     el.dataset.mounted = "1";
     meta.mounted = true;
+    meta.error = false;
+    if (st.mountedSet) st.mountedSet.add(p);
     if (global.S && global.S.itemsPorId && typeof global.S.itemsPorId.set === "function") {
       for (let i = 0; i < meta.items.length; i++) global.S.itemsPorId.set(meta.items[i].id, meta.items[i]);
     }
@@ -951,11 +967,12 @@
       renderItem,
       fetchPage,
       pages: new Map(),
+      mountedSet: new Set([0]),
       lru: [0],
       enVuelo: 0,
       token: Date.now() + Math.random(),
     };
-    st.pages.set(0, {items: itemsIniciales.slice(), mounted: true, lastH: 0, fetching: false});
+    st.pages.set(0, {items: itemsIniciales.slice(), mounted: true, lastH: 0, fetching: false, error: false, retryAt: 0});
     _scrollGrids.set(st.gridId, st);
 
     const trozos = [];
@@ -970,15 +987,48 @@
     return `<div class="vpage-list" id="${gridId}" data-vscroll="${gridId}">${trozos.join("")}</div>`;
   }
 
+  function _marcarErrorPagina(st, gridEl, el, p, sec) {
+    let meta = st.pages.get(p);
+    if (!meta) {
+      meta = {items: null, mounted: false, lastH: 0, fetching: false, error: true, retryAt: 0};
+      st.pages.set(p, meta);
+    }
+    meta.fetching = false;
+    meta.error = true;
+    meta.retryAt = Date.now() + 2500;
+    if (el && el.classList) {
+      el.classList.remove("vpage-cargando");
+      el.classList.add("vpage-error");
+    }
+    // Conservar altura estimada y páginas siguientes intactas; mostrar botón de reintento.
+    if (el && typeof el.innerHTML === "string") {
+      el.innerHTML = `<div class="vpage-err-box" style="display:flex;align-items:center;justify-content:center;gap:10px;padding:18px;color:var(--mu);font-size:12.5px"><span>No se pudo cargar este bloque.</span><button type="button" class="mini" data-vpage-retry="${p}">Reintentar</button></div>`;
+      const b = el.querySelector && el.querySelector("[data-vpage-retry]");
+      if (b && b.addEventListener) {
+        b.addEventListener("click", ev => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          meta.error = false;
+          meta.retryAt = 0;
+          el.innerHTML = "";
+          if (el.classList) el.classList.remove("vpage-error");
+          _pedirPagina(st, gridEl, el, p, sec);
+        });
+      }
+    }
+  }
+
   function _pedirPagina(st, gridEl, el, p, sec) {
     let meta = st.pages.get(p);
     if (!meta) {
-      meta = {items: null, mounted: false, lastH: 0, fetching: false};
+      meta = {items: null, mounted: false, lastH: 0, fetching: false, error: false, retryAt: 0};
       st.pages.set(p, meta);
     }
     if (meta.fetching || meta.items) return;
+    if (meta.error && Date.now() < (meta.retryAt || 0)) return;
     if (st.enVuelo >= MAX_FETCH_CONCURRENTES) return;
     meta.fetching = true;
+    meta.error = false;
     st.enVuelo += 1;
     const tok = st.token;
     const offset = p * st.pageSize;
@@ -988,9 +1038,14 @@
         meta.fetching = false;
         st.enVuelo = Math.max(0, st.enVuelo - 1);
         if (tok !== st.token || !gridEl.isConnected) return;
-        const arr = Array.isArray(items) ? items : [];
+        // `null` / `undefined` indica error recuperable del backend: NO truncar páginas siguientes.
+        if (!Array.isArray(items)) {
+          _marcarErrorPagina(st, gridEl, el, p, sec);
+          return;
+        }
+        const arr = items;
         if (!arr.length) {
-          el.classList.remove("vpage-cargando");
+          el.classList.remove("vpage-cargando", "vpage-error");
           el.style.height = "0px";
           _recortarPaginasFinales(st, gridEl, p);
           if (sec && sec.isConnected) _actualizarScroll(sec, false);
@@ -1001,6 +1056,7 @@
           st.total = offset + arr.length;
         }
         meta.items = arr;
+        meta.error = false;
         if (global.S && global.S.itemsPorId && typeof global.S.itemsPorId.set === "function") {
           for (let i = 0; i < arr.length; i++) global.S.itemsPorId.set(arr[i].id, arr[i]);
         }
@@ -1018,9 +1074,12 @@
         if (sec && sec.isConnected) _actualizarScroll(sec, false);
       })
       .catch(() => {
-        meta.fetching = false;
         st.enVuelo = Math.max(0, st.enVuelo - 1);
-        el.classList.remove("vpage-cargando");
+        if (tok !== st.token || !gridEl.isConnected) {
+          meta.fetching = false;
+          return;
+        }
+        _marcarErrorPagina(st, gridEl, el, p, sec);
       });
   }
 
@@ -1052,28 +1111,71 @@
         _calibrarAlturaDesdeMedicion(st, gridEl, 0, el0.offsetHeight, m0.items.length);
       }
       const vpages = gridEl.children;
+      const nPages = vpages.length;
       const porMontar = [];
       const porDesmontar = [];
 
-      for (let i = 0; i < vpages.length; i++) {
-        const el = vpages[i];
-        const p = Number(el.dataset.vpage);
-        if (isNaN(p)) continue;
-        const r = el.getBoundingClientRect();
-        const meta = st.pages.get(p);
-        const montada = !!(meta && meta.mounted);
-        if (montada) {
-          if (r.bottom < topDes || r.top > botDes) {
-            porDesmontar.push([el, p, r.height]);
-          }
-        } else {
-          if (r.bottom >= topMontar && r.top <= botMontar) {
+      if (nPages <= 24) {
+        for (let i = 0; i < nPages; i++) {
+          const el = vpages[i];
+          const p = Number(el.dataset.vpage);
+          if (isNaN(p)) continue;
+          const r = el.getBoundingClientRect();
+          const meta = st.pages.get(p);
+          const montada = !!(meta && meta.mounted);
+          if (montada) {
+            if (r.bottom < topDes || r.top > botDes) {
+              porDesmontar.push([el, p, r.height]);
+            }
+          } else if (r.bottom >= topMontar && r.top <= botMontar) {
             const dist = Math.abs((r.top + r.bottom) / 2 - centroY);
             const enPantalla = r.bottom >= mr.top && r.top <= mr.bottom;
             porMontar.push({el, p, dist, enPantalla});
           } else if (el.classList && el.classList.contains("vpage-cargando")) {
             el.classList.remove("vpage-cargando");
           }
+        }
+      } else {
+        // Ventana acotada O(log N): evita medir las 500+ páginas en cada frame de scroll.
+        // 1) Desmontar únicamente entre las páginas actualmente montadas (~8–12).
+        const montadas = st.mountedSet ? Array.from(st.mountedSet) : [];
+        for (let i = 0; i < montadas.length; i++) {
+          const p = montadas[i];
+          const el = vpages[p];
+          if (!el) {
+            if (st.mountedSet) st.mountedSet.delete(p);
+            continue;
+          }
+          const r = el.getBoundingClientRect();
+          if (r.bottom < topDes || r.top > botDes) {
+            porDesmontar.push([el, p, r.height]);
+          }
+        }
+        // 2) Búsqueda binaria de la primera página cuyo borde inferior entra en [topMontar, botMontar].
+        let lo = 0;
+        let hi = nPages - 1;
+        let inicio = nPages;
+        while (lo <= hi) {
+          const m = (lo + hi) >> 1;
+          const rm = vpages[m].getBoundingClientRect();
+          if (rm.bottom >= topMontar) {
+            inicio = m;
+            hi = m - 1;
+          } else {
+            lo = m + 1;
+          }
+        }
+        for (let i = inicio; i < nPages; i++) {
+          const el = vpages[i];
+          const r = el.getBoundingClientRect();
+          if (r.top > botMontar) break;
+          const p = Number(el.dataset.vpage);
+          if (isNaN(p)) continue;
+          const meta = st.pages.get(p);
+          if (meta && meta.mounted) continue;
+          const dist = Math.abs((r.top + r.bottom) / 2 - centroY);
+          const enPantalla = r.bottom >= mr.top && r.top <= mr.bottom;
+          porMontar.push({el, p, dist, enPantalla});
         }
       }
 

@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
+from pathlib import Path
 import shutil
 import sqlite3
 import stat
@@ -10,6 +12,14 @@ import sys
 import threading
 import time
 import unicodedata
+
+
+class _NopLock:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
 
 _TEMATICA_EXPR = "CASE WHEN o.file_id IS NOT NULL THEN o.tematica ELSE a.category END"
 
@@ -175,21 +185,52 @@ class ApiOrganizacionMixin:
     """Favoritos, papelera, deshacer, etiquetas, álbumes y temáticas editables."""
 
     def favorito(self, ids, valor) -> dict:
-        lista = [int(i) for i in (ids or [])]
+        lista = list(dict.fromkeys(int(i) for i in (ids or [])))
+        nuevo = bool(valor)
         with self._cat() as cat:
-            n = cat.set_favorites(lista, bool(valor))
+            cambios = []
+            for i in range(0, len(lista), 900):
+                lote = lista[i:i + 900]
+                ph = ",".join("?" * len(lote))
+                for r in cat.con.execute(
+                    f"SELECT id, favorite FROM files WHERE id IN ({ph})", lote
+                ).fetchall():
+                    prev = bool(r["favorite"])
+                    if prev != nuevo:
+                        cambios.append({"file_id": int(r["id"]), "prev": prev})
+            n = cat.set_favorites(lista, nuevo)
+            if cambios:
+                cat.record_correction(
+                    "favorite_batch",
+                    payload={"cambios": cambios, "valor": nuevo},
+                )
         return {"ok": True, "n": n}
 
     def papelera(self, ids) -> dict:
-        lista = [int(i) for i in (ids or [])]
+        lista = list(dict.fromkeys(int(i) for i in (ids or [])))
         with self._cat() as cat:
+            movidos = []
+            for i in range(0, len(lista), 900):
+                lote = lista[i:i + 900]
+                ph = ",".join("?" * len(lote))
+                for r in cat.con.execute(
+                    f"SELECT id FROM files WHERE in_trash=0 AND id IN ({ph})", lote
+                ).fetchall():
+                    movidos.append(int(r["id"]))
             n = cat.trash_files(lista)
+            if movidos:
+                cat.record_correction(
+                    "trash_batch",
+                    payload={"file_ids": movidos, "carpetas": []},
+                )
         self._invalidar_caches_catalogo(limpiar_dups=False)
         return {"ok": True, "n": n, "mensaje": f"{n} archivo(s) en la papelera (recuperables 30 días)."}
 
     def restaurar(self, ids) -> dict:
         lista = [int(i) for i in (ids or [])]
-        with self._cat() as cat:
+        pap_lock = getattr(self, "_papelera_lock", None)
+        ctx_lock = pap_lock if pap_lock is not None else _NopLock()
+        with ctx_lock, self._cat() as cat:
             n = cat.restore_files(lista)
             # Si algún archivo restaurado pertenecía a una carpeta enviada a la papelera, reactivarla
             if lista:
@@ -217,8 +258,12 @@ class ApiOrganizacionMixin:
 
     def papelera_instantanea(self) -> dict:
         """Devuelve conteo real, ids y firma SHA-256 de la papelera actual (P02)."""
-        with self._cat() as cat:
-            snap = cat.trash_snapshot()
+        with self._papelera_lock:
+            with self._cat() as cat:
+                reconciliados = self._reintentar_purgas_pendientes(cat)
+                snap = cat.trash_snapshot()
+        if reconciliados:
+            self._invalidar_caches_catalogo()
         return {"ok": True, **snap}
 
     def vaciar_papelera(self) -> dict:
@@ -237,23 +282,82 @@ class ApiOrganizacionMixin:
         return {"ok": True, "n": len(ids),
                 "mensaje": f"{len(ids)} archivo(s) retirados del catálogo. Los originales en disco no se tocaron."}
 
+    def _ruta_purga_pendiente(self) -> Path:
+        return self.salida / "papelera_pendiente_purga.json"
+
+    def _leer_purga_pendiente(self) -> list[int]:
+        try:
+            raw = json.loads(self._ruta_purga_pendiente().read_text(encoding="utf-8"))
+            if isinstance(raw, list):
+                return [int(x) for x in raw if str(x).strip().isdigit()]
+        except (OSError, ValueError):
+            pass
+        return []
+
+    def _guardar_purga_pendiente(self, fids: list[int]) -> None:
+        ruta = self._ruta_purga_pendiente()
+        limpios = list(dict.fromkeys(int(x) for x in fids))
+        try:
+            if not limpios:
+                if ruta.exists():
+                    ruta.unlink()
+            else:
+                self.salida.mkdir(parents=True, exist_ok=True)
+                tmp = ruta.with_suffix(".json.tmp")
+                tmp.write_text(json.dumps(limpios), encoding="utf-8")
+                os.replace(tmp, ruta)
+        except OSError:
+            pass
+
+    def _reintentar_purgas_pendientes(self, cat) -> list[int]:
+        pend = self._leer_purga_pendiente()
+        if not pend:
+            return []
+        try:
+            cat.purge_files_lote(pend)
+            self._guardar_purga_pendiente([])
+            return pend
+        except sqlite3.Error:
+            return []
+
+    def papelera_estado_vaciado(self) -> dict:
+        """Devuelve el estado y último resultado del vaciado en segundo plano de la papelera."""
+        lock = getattr(self, "_papelera_bg_lock", None)
+        if lock is None:
+            return {"ok": True, "activa": False, "ultimo_resultado": None,
+                    "pendientes_catalogo": len(self._leer_purga_pendiente())}
+        with lock:
+            est = dict(getattr(self, "_papelera_bg_estado", {"activa": False, "ultimo_resultado": None}))
+        est["ok"] = True
+        est["pendientes_catalogo"] = len(self._leer_purga_pendiente())
+        return est
+
     def _borrar_lote_papelera(self, ids=None, firma=None, *, reportar=None, cancelar=None) -> dict:
         """Núcleo del borrado PERMANENTE de la papelera (con verificación P01/P02,
-        soporte de archivos solo lectura / rutas largas y purga en lote SQLite)."""
+        serialización frente a restauraciones, recuperación de purgas pendientes y
+        distinción explícita entre fallo de disco y limpieza de catálogo pendiente)."""
         ids = None if ids is None else [int(i) for i in ids]
         borrados: list[int] = []
         bytes_borrados = 0
         fallidos: list[dict] = []
+        pendientes_catalogo: list[dict] = []
         cancelado = False
-        with self._cat() as cat:
+        pap_lock = getattr(self, "_papelera_lock", None)
+        ctx_lock = pap_lock if pap_lock is not None else _NopLock()
+        with ctx_lock, self._cat() as cat:
+            # Reintentar primero cualquier purga cuyo original ya fue eliminado del disco antes.
+            recuperados = self._reintentar_purgas_pendientes(cat)
+            if recuperados:
+                borrados.extend(recuperados)
             if firma is not None:
                 snap = cat.trash_snapshot()
                 if snap["firma"] != str(firma):
                     return {
                         "ok": False,
                         "motivo": "papelera_modificada",
-                        "borrados": [],
+                        "borrados": borrados,
                         "fallidos": [],
+                        "pendientes_catalogo": [],
                         "bytes_borrados": 0,
                         "total_actual": snap["total"],
                         "mensaje": "La papelera cambió antes de confirmar; revisa la lista e inténtalo de nuevo.",
@@ -275,7 +379,29 @@ class ApiOrganizacionMixin:
                 ).fetchall():
                     filas_map[int(fila["id"])] = fila
 
-            pendientes_purga: list[int] = []
+            pendientes_purga: list[tuple[int, str]] = []
+
+            def _volcar_purga() -> None:
+                if not pendientes_purga:
+                    return
+                lote_ids = [pfid for pfid, _ in pendientes_purga]
+                try:
+                    cat.purge_files_lote(lote_ids)
+                    borrados.extend(lote_ids)
+                except sqlite3.Error as e:
+                    # El original YA fue borrado del disco: no reportarlo como fallo
+                    # intacto en papelera, registrar como limpieza de catálogo pendiente.
+                    prev_pend = self._leer_purga_pendiente()
+                    self._guardar_purga_pendiente(prev_pend + lote_ids)
+                    for pfid, pruta in pendientes_purga:
+                        pendientes_catalogo.append({
+                            "id": pfid,
+                            "ruta": pruta,
+                            "motivo": "original_borrado_catalogo_pendiente",
+                            "detalle": str(e),
+                        })
+                pendientes_purga.clear()
+
             for idx, fid in enumerate(ids, start=1):
                 if cancelar and cancelar():
                     cancelado = True
@@ -350,27 +476,14 @@ class ApiOrganizacionMixin:
                     except OSError as e:
                         fallidos.append({"id": fid, "ruta": ruta, "motivo": str(e)})
                         continue
-                pendientes_purga.append(fid)
+                pendientes_purga.append((fid, ruta))
                 bytes_borrados += tam_item
                 # Purgar en bloques de 200 para que el catálogo refleje el avance
                 # incluso si el usuario cancela a mitad de un vaciado grande.
                 if len(pendientes_purga) >= 200:
-                    try:
-                        cat.purge_files_lote(pendientes_purga)
-                        borrados.extend(pendientes_purga)
-                    except sqlite3.Error as e:
-                        for pfid in pendientes_purga:
-                            fallidos.append({"id": pfid, "ruta": "", "motivo": f"error_catalogo: {e}"})
-                    pendientes_purga.clear()
+                    _volcar_purga()
 
-            if pendientes_purga:
-                try:
-                    cat.purge_files_lote(pendientes_purga)
-                    borrados.extend(pendientes_purga)
-                except sqlite3.Error as e:
-                    for pfid in pendientes_purga:
-                        fallidos.append({"id": pfid, "ruta": "", "motivo": f"error_catalogo: {e}"})
-                pendientes_purga.clear()
+            _volcar_purga()
 
             # Limpiar carpetas enviadas a la papelera que ya quedaron vacías tras borrar del disco
             if borrados:
@@ -403,7 +516,7 @@ class ApiOrganizacionMixin:
             self._invalidar_caches_catalogo()
         if reportar:
             reportar(len(borrados), len(ids), "Vaciado finalizado")
-        if fallidos:
+        if fallidos or pendientes_catalogo:
             n_mod = sum(1 for x in fallidos if x["motivo"] in ("archivo_modificado", "archivo_reemplazado", "identidad_desconocida"))
             n_unid = sum(1 for x in fallidos if x["motivo"] == "unidad_no_disponible")
             partes_extra = []
@@ -411,9 +524,20 @@ class ApiOrganizacionMixin:
                 partes_extra.append(f"{n_mod} omitido(s) porque el archivo en disco cambió o no pudo verificarse")
             if n_unid:
                 partes_extra.append(f"{n_unid} en unidad desconectada")
+            if pendientes_catalogo:
+                partes_extra.append(
+                    f"{len(pendientes_catalogo)} original(es) ya borrado(s) del disco con limpieza del catálogo pendiente"
+                )
             extra = f" ({'; '.join(partes_extra)})" if partes_extra else ""
-            msg = (f"{len(borrados)} archivo(s) borrado(s) permanentemente del disco; "
-                   f"{len(fallidos)} con fallo{extra} (se conservan en la papelera).")
+            if fallidos and pendientes_catalogo:
+                msg = (f"{len(borrados)} archivo(s) borrado(s) permanentemente del disco; "
+                       f"{len(fallidos)} con fallo y {len(pendientes_catalogo)} pendiente(s) en catálogo{extra}.")
+            elif pendientes_catalogo:
+                msg = (f"{len(borrados)} archivo(s) purgado(s) y {len(pendientes_catalogo)} original(es) "
+                       f"borrado(s) del disco con limpieza del catálogo pendiente (se reintentará automáticamente).")
+            else:
+                msg = (f"{len(borrados)} archivo(s) borrado(s) permanentemente del disco; "
+                       f"{len(fallidos)} con fallo{extra} (se conservan en la papelera).")
         elif cancelado:
             msg = f"Vaciado cancelado: se borraron {len(borrados)} archivo(s) antes de detenerse."
         else:
@@ -422,6 +546,7 @@ class ApiOrganizacionMixin:
             "ok": True,
             "borrados": borrados,
             "fallidos": fallidos,
+            "pendientes_catalogo": pendientes_catalogo,
             "bytes_borrados": bytes_borrados,
             "cancelado": cancelado,
             "mensaje": msg,
@@ -479,77 +604,194 @@ class ApiOrganizacionMixin:
             out["directo"] = True
             return out
 
-        if getattr(self, "_papelera_bg_activa", False):
-            return {"ok": False, "mensaje": "Ya se está vaciando la papelera."}
-        self._papelera_bg_activa = True
         import threading
+        bg_lock = getattr(self, "_papelera_bg_lock", None)
+        if bg_lock is None:
+            bg_lock = threading.Lock()
+            self._papelera_bg_lock = bg_lock
+        bg_estado = getattr(self, "_papelera_bg_estado", None)
+        if bg_estado is None:
+            bg_estado = {"activa": False, "ultimo_resultado": None}
+            self._papelera_bg_estado = bg_estado
+        with bg_lock:
+            if bg_estado["activa"]:
+                return {"ok": False, "mensaje": "Ya se está vaciando la papelera."}
+            bg_estado["activa"] = True
+            bg_estado["ultimo_resultado"] = None
 
         def _bg():
+            res_bg = None
             try:
-                self._borrar_lote_papelera(ids=ids_norm, firma=firma)
+                res_bg = self._borrar_lote_papelera(ids=ids_norm, firma=firma)
+            except Exception as exc:
+                res_bg = {"ok": False, "borrados": [], "fallidos": [], "pendientes_catalogo": [],
+                          "mensaje": f"Error al vaciar papelera: {exc}"}
             finally:
-                self._papelera_bg_activa = False
+                with bg_lock:
+                    bg_estado["activa"] = False
+                    bg_estado["ultimo_resultado"] = res_bg
 
         threading.Thread(target=_bg, daemon=True, name="papelera-bg").start()
         return {
             "ok": True,
             "directo": True,
             "en_segundo_plano": True,
-            "mensaje": "Vaciando papelera en segundo plano sin interrumpir el proceso en curso…",
+            "mensaje": "Vaciando papelera permanentemente en segundo plano sin interrumpir el proceso en curso…",
         }
 
     def deshacer(self) -> dict:
-        with self._cat() as cat:
-            row = cat.con.execute("SELECT kind FROM corrections ORDER BY id DESC LIMIT 1").fetchone()
-            if row is None:
-                return {"ok": False, "mensaje": "No hay correcciones que deshacer."}
-            kind = row["kind"]
-            if kind not in ("face_assign", "face_reject", "tag_batch", "person_merge", "tematica_override"):
-                return {"ok": False, "mensaje": f"Corrección no reconocida ({kind})."}
-            corr = cat.undo_last(kind)
-            payload = corr.get("payload") or {}
-            cambios = payload.get("cambios", [])
-            if kind in ("face_assign", "face_reject"):
-                for pe in (payload.get("personas_eliminadas") or []):
-                    if isinstance(pe, dict) and pe.get("id") is not None:
-                        cat.con.execute(
-                            "INSERT OR IGNORE INTO persons(id, name, created_at) VALUES(?,?,?)",
-                            (int(pe["id"]), pe.get("nombre"), time.time()),
+        """Revierte la última corrección registrada dentro de UNA sola transacción SQLite.
+
+        Si cualquier paso falla, SQLite hace ROLLBACK completo y la fila en
+        `corrections` permanece intacta para poder reintentar."""
+        import threading
+        lock = getattr(self, "_deshacer_lock", None)
+        if lock is None:
+            lock = threading.Lock()
+            self._deshacer_lock = lock
+        with lock, self._cat() as cat:
+            if not cat.con.in_transaction:
+                cat.con.execute("BEGIN IMMEDIATE")
+            try:
+                corr = cat.peek_last_correction()
+                if corr is None:
+                    cat.con.rollback()
+                    return {"ok": False, "mensaje": "No hay correcciones que deshacer."}
+                cid = int(corr["id"])
+                kind = corr["kind"]
+                if kind not in (
+                    "face_assign", "face_reject", "tag_batch", "person_merge",
+                    "tematica_override", "trash_batch", "favorite_batch",
+                ):
+                    cat.con.rollback()
+                    return {"ok": False, "mensaje": f"Corrección no reconocida ({kind})."}
+                payload = corr.get("payload") or {}
+                cambios = payload.get("cambios", [])
+                if kind in ("face_assign", "face_reject"):
+                    for pe in (payload.get("personas_eliminadas") or []):
+                        if isinstance(pe, dict) and pe.get("id") is not None:
+                            cat.con.execute(
+                                "INSERT OR IGNORE INTO persons(id, name, created_at) VALUES(?,?,?)",
+                                (int(pe["id"]), pe.get("nombre"), time.time()),
+                            )
+                    for c in cambios:
+                        if c.get("manual_creado"):
+                            cat.con.execute("DELETE FROM face_links WHERE id = ?", (int(c["link_id"]),))
+                        else:
+                            cat.con.execute(
+                                "UPDATE face_links SET person_id = ?, state = ? WHERE id = ?",
+                                (c["prev_person_id"], c["prev_state"], int(c["link_id"])),
+                            )
+                    msg = "Corrección facial deshecha."
+                elif kind == "tag_batch":
+                    for c in cambios:
+                        if c.get("prev"):
+                            cat.con.execute(
+                                "INSERT OR IGNORE INTO file_tags(file_id, tag_id) VALUES(?, ?)",
+                                (int(c["file_id"]), int(c["tag_id"])),
+                            )
+                        else:
+                            cat.con.execute(
+                                "DELETE FROM file_tags WHERE file_id = ? AND tag_id = ?",
+                                (int(c["file_id"]), int(c["tag_id"])),
+                            )
+                    msg = f"Cambio de etiquetas «{payload.get('etiqueta', '')}» deshecho."
+                elif kind == "tematica_override":
+                    for c in cambios:
+                        fid_c = int(c["file_id"])
+                        if bool(c.get("had_override")):
+                            cat.con.execute(
+                                "INSERT OR REPLACE INTO file_tematica_override(file_id, tematica, updated_at) "
+                                "VALUES(?, ?, ?)",
+                                (fid_c, c.get("prev_tematica"), time.time()),
+                            )
+                        else:
+                            cat.con.execute(
+                                "DELETE FROM file_tematica_override WHERE file_id = ?",
+                                (fid_c,),
+                            )
+                    msg = "Cambio de temática deshecho."
+                elif kind == "trash_batch":
+                    fids = [int(i) for i in (payload.get("file_ids") or [])]
+                    carps = [str(p) for p in (payload.get("carpetas") or []) if p]
+                    n_rest = 0
+                    for i in range(0, len(fids), 500):
+                        lote = fids[i:i + 500]
+                        ph = ",".join("?" * len(lote))
+                        cur = cat.con.execute(
+                            f"UPDATE files SET in_trash = 0, trash_at = NULL, "
+                            f"trash_mtime_ns = NULL, trash_size = NULL, trash_hash = NULL "
+                            f"WHERE id IN ({ph}) AND in_trash = 1",
+                            lote,
                         )
-                for c in cambios:
-                    if c.get("manual_creado"):
-                        cat.con.execute("DELETE FROM face_links WHERE id = ?", (c["link_id"],))
+                        n_rest += max(0, cur.rowcount)
+                    if carps:
+                        cat.con.executemany(
+                            "DELETE FROM trashed_folders WHERE path=?",
+                            [(c,) for c in carps],
+                        )
+                    if carps:
+                        msg = f"Se restauraron {len(carps)} carpeta(s) y {n_rest} archivo(s) de la papelera."
                     else:
-                        cat.set_link_person(c["link_id"], c["prev_person_id"], c["prev_state"])
-                cat.con.commit()
-                msg = "Corrección facial deshecha."
-            elif kind == "tag_batch":
-                for c in cambios:
-                    if c.get("prev"):
-                        cat.tag_file(c["file_id"], c["tag_id"])
+                        msg = f"Se restauraron {n_rest} archivo(s) de la papelera."
+                elif kind == "favorite_batch":
+                    for c in cambios:
+                        cat.con.execute(
+                            "UPDATE files SET favorite=? WHERE id=?",
+                            (1 if c.get("prev") else 0, int(c["file_id"])),
+                        )
+                    msg = "Cambio de favoritos deshecho."
+                else:
+                    origenes = payload.get("origenes")
+                    if not origenes:
+                        origenes = [{
+                            "id": payload.get("origen_id"),
+                            "nombre": payload.get("origen_nombre"),
+                            "cover_file_id": payload.get("origen_cover_file_id"),
+                            "cover_bbox": payload.get("origen_cover_bbox"),
+                        }]
+                    for o in origenes:
+                        if o.get("id") is None:
+                            continue
+                        cat.con.execute(
+                            "INSERT OR IGNORE INTO persons(id, name, created_at, cover_file_id, cover_bbox) "
+                            "VALUES(?,?,?,?,?)",
+                            (
+                                o["id"], o.get("nombre"), time.time(),
+                                o.get("cover_file_id"), o.get("cover_bbox"),
+                            ),
+                        )
+                    if "destino_cover_file_id_anterior" in payload:
+                        cat.con.execute(
+                            "UPDATE persons SET name=?, cover_file_id=?, cover_bbox=? WHERE id=?",
+                            (
+                                payload.get("destino_nombre_anterior"),
+                                payload.get("destino_cover_file_id_anterior"),
+                                payload.get("destino_cover_bbox_anterior"),
+                                payload.get("destino_id"),
+                            ),
+                        )
                     else:
-                        cat.untag_file(c["file_id"], c["tag_id"])
-                msg = f"Cambio de etiquetas «{payload.get('etiqueta', '')}» deshecho."
-            elif kind == "tematica_override":
-                for c in cambios:
-                    cat.restore_file_tematica_override(
-                        c["file_id"], bool(c.get("had_override")), c.get("prev_tematica"))
-                msg = "Cambio de temática deshecho."
-            else:
-                origenes = payload.get("origenes")
-                if not origenes:
-                    origenes = [{"id": payload.get("origen_id"), "nombre": payload.get("origen_nombre")}]
-                for o in origenes:
-                    if o.get("id") is None:
-                        continue
-                    cat.con.execute("INSERT OR IGNORE INTO persons(id, name, created_at) VALUES(?,?,?)",
-                                    (o["id"], o.get("nombre"), time.time()))
-                cat.con.execute("UPDATE persons SET name=? WHERE id=?",
-                                (payload.get("destino_nombre_anterior"), payload.get("destino_id")))
-                for c in cambios:
-                    cat.set_link_person(c["link_id"], c["prev_person_id"], c["prev_state"])
+                        cat.con.execute(
+                            "UPDATE persons SET name=? WHERE id=?",
+                            (payload.get("destino_nombre_anterior"), payload.get("destino_id")),
+                        )
+                    for c in cambios:
+                        cat.con.execute(
+                            "UPDATE face_links SET person_id = ?, state = ? WHERE id = ?",
+                            (c["prev_person_id"], c["prev_state"], int(c["link_id"])),
+                        )
+                    msg = "Fusión de personas deshecha."
+                # Sólo eliminar del historial tras aplicar TODAS las restauraciones
+                cat.con.execute("DELETE FROM corrections WHERE id = ?", (cid,))
                 cat.con.commit()
-                msg = "Fusión de personas deshecha."
+            except sqlite3.Error as exc:
+                try:
+                    cat.con.rollback()
+                except sqlite3.Error:
+                    pass
+                return {"ok": False, "mensaje": f"No se pudo deshacer el cambio (historial intacto): {exc}"}
+        self._invalidar_caches_catalogo(limpiar_dups=False)
         return {"ok": True, "mensaje": msg}
 
     # --- etiquetas (ETQ) ---------------------------------------------------------------
@@ -561,14 +803,6 @@ class ApiOrganizacionMixin:
                         "LEFT JOIN file_tags ft ON ft.tag_id=t.id "
                         "LEFT JOIN files f ON f.id=ft.file_id AND f.in_trash=0 "
                         "GROUP BY t.id ORDER BY n DESC, t.name COLLATE NOCASE")]
-
-    def etiqueta_crear(self, nombre) -> dict:
-        nombre = str(nombre or "").strip()
-        if not nombre:
-            return {"ok": False, "mensaje": "El nombre de la etiqueta está vacío."}
-        with self._cat() as cat:
-            tid = cat.get_or_create_tag(nombre, kind="manual")
-        return {"ok": True, "id": tid, "nombre": nombre}
 
     def etiquetar(self, ids, etiqueta, quitar=False) -> dict:
         nombre = str(etiqueta or "").strip()
@@ -967,6 +1201,54 @@ class ApiOrganizacionMixin:
             cache_filas = getattr(srv, "cache_filas", None)
             if cache_filas is not None:
                 cache_filas.limpiar()
+            cache_fallos = getattr(srv, "cache_fallos", None)
+            if cache_fallos is not None:
+                cache_fallos.limpiar()
+            if hasattr(srv, "_fm_raices_cache"):
+                srv._fm_raices_cache = None
+
+    def catalogo_optimizar(self) -> dict:
+        """Optimiza el catálogo SQLite (poda personas anónimas huérfanas, elimina índices
+        redundantes, compacta el WAL y recorta informes sobredimensionados) sin tocar fotos."""
+        with self._lock:
+            if self._tarea["activa"]:
+                return {"ok": False, "mensaje": "Espera a que termine la tarea en curso antes de optimizar."}
+        with self._cat() as cat:
+            res = cat.optimizar_catalogo()
+        inf_liberados = 0
+        try:
+            ruta_r = self._ruta_informe_resumen()
+            if ruta_r.is_file() and ruta_r.stat().st_size > 256 * 1024:
+                import json as _json
+                tam_ini = ruta_r.stat().st_size
+                data = _json.loads(ruta_r.read_text(encoding="utf-8"))
+                if isinstance(data, dict) and isinstance(data.get("informe"), dict):
+                    data["informe"] = self._compactar_informe(data["informe"])
+                    tmp = ruta_r.with_suffix(".json.tmp")
+                    tmp.write_text(_json.dumps(data, ensure_ascii=False), encoding="utf-8")
+                    os.replace(tmp, ruta_r)
+                    inf_liberados = max(0, int(tam_ini) - int(ruta_r.stat().st_size))
+        except Exception:
+            pass
+        self._invalidar_caches_catalogo(limpiar_dups=False)
+        total_lib = int(res.get("bytes_liberados", 0)) + inf_liberados
+        partes = []
+        if res["personas_podadas"]:
+            partes.append(f"{res['personas_podadas']} persona(s) huérfana(s) podada(s)")
+        if res["indices_eliminados"]:
+            partes.append(f"{res['indices_eliminados']} índice(s) redundante(s) eliminado(s)")
+        if total_lib >= 1024 * 1024:
+            partes.append(f"{total_lib / (1024 * 1024):.1f} MB liberados")
+        elif total_lib >= 1024:
+            partes.append(f"{total_lib / 1024:.0f} KB liberados")
+        resumen = " · ".join(partes) if partes else "estadísticas e índices SQLite actualizados"
+        return {
+            "ok": True,
+            **res,
+            "informe_bytes_liberados": inf_liberados,
+            "total_bytes_liberados": total_lib,
+            "mensaje": f"Catálogo optimizado: {resumen}.",
+        }
 
     def sincronizar_disco(self, carpeta=None) -> dict:
         """Sincroniza manualmente las carpetas vinculadas (o una carpeta concreta) con el disco."""

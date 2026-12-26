@@ -349,8 +349,8 @@ def test_contratos_ui_carpetas_y_elegir_conservar():
     # Acciones de Carpetas, columnas sin huecos, duplicados por carpeta, exclusión, Mejorar IA y scroll infinito
     for marca in (
         'renderCarpetas',
-        'construirMasonryCarpetas',
-        'anadirAColumnasCarpeta',
+        'renderGestorArchivos',
+        'fmRefluirMedia',
         'refluirCarpetas',
         'decoding="async"',
         'observarScrollInfinito',

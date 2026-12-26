@@ -3,7 +3,8 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { test } = require('node:test');
 const { createContext, runInContext } = require('node:vm');
-const source = readFileSync(join(__dirname, '../src/visionai/gui_web/web/app.js'), 'utf8');
+const { leerAppBundle } = require('./_gui_web_bundle.cjs');
+const source = leerAppBundle();
 
 // Harness idéntico al de gui_web_loading.test.cjs: ejecuta el app.js real en
 // un contexto VM con document/IntersectionObserver/timers simulados.
@@ -137,23 +138,25 @@ test('Vídeos e Imágenes son excluyentes y «Todas» resetea imagen', async () 
 
 /* ---- Fase 6 (dic 2026): papelera con borrado permanente ---- */
 
-test('renderPapelera ofrece Borrar individual y avisa del borrado permanente', async () => {
+test('renderPapelera ofrece vista de galería con selección, vaciado y aviso de borrado permanente', async () => {
   const h = harness();
   const v = root();
   h.sections.set('#v-papelera', v);
+  h.run('S.vista = "papelera";');
   h.api.listar = req => { assert.equal(req.papelera, true); return {items: [{id: 7, nombre: 'foto.jpg', trash_at: 1}], total: 1}; };
   await h.run('renderPapelera()');
-  assert.match(v.html, /data-accion="papelera-restaurar" data-id="7"/);
-  assert.match(v.html, /data-accion="papelera-borrar" data-id="7"/);
+  assert.match(v.html, /id="grid-papelera"/);
+  assert.match(v.html, /data-id="7"/);
+  assert.match(v.html, /data-accion="papelera-vaciar"/);
   assert.match(v.html, /permanentemente/);
 });
 
-test('papelera-borrar: cancelado no llama; confirmado borra solo ese id', async () => {
+test('pap-borrar-sel: cancelado no llama; confirmado borra solo el id seleccionado', async () => {
   const h = harness();
   const calls = [];
   h.api.papelera_borrar = (...a) => { calls.push(a); return {ok: true, borrados: [7], fallidos: [], mensaje: '1 archivo(s) borrado(s) permanentemente del disco.'}; };
-  h.run('dlgConfirm = async () => false; toast = () => {}; refrescar = async () => {}; renderVista = async () => {};');
-  h.context.btn = {dataset: {accion: 'papelera-borrar', id: '7', n: 'foto.jpg'}};
+  h.run('S.vista = "papelera"; S.sel.add(7); dlgConfirm = async () => false; toast = () => {}; refrescar = async () => {}; renderVista = async () => {}; quitarItemsEnSitio = () => {};');
+  h.context.btn = {dataset: {accion: 'pap-borrar-sel'}};
   await h.run('manejarAccion(btn)');
   assert.equal(calls.length, 0, 'cancelado: sin borrado');
   h.run('dlgConfirm = async () => true;');

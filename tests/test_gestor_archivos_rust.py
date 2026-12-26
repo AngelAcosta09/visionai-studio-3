@@ -298,7 +298,10 @@ def test_media_server_fmthumb_y_fmmedia_solo_permiten_medios(tmp_path: Path):
 def test_contratos_ui_carpetas_en_rust_y_orden_menu():
     web = Path(__file__).resolve().parents[1] / "src" / "visionai" / "gui_web" / "web"
     html = (web / "index.html").read_text(encoding="utf-8")
-    app_js = (web / "app.js").read_text(encoding="utf-8")
+    app_js = "\n".join(
+        p.read_text(encoding="utf-8")
+        for p in (web / "app.js", web / "js" / "vistas_secundarias.js", web / "js" / "visor.js")
+    )
     fm_js = (web / "js" / "gestor_archivos.js").read_text(encoding="utf-8")
     css = (web / "app.css").read_text(encoding="utf-8")
 
@@ -307,7 +310,7 @@ def test_contratos_ui_carpetas_en_rust_y_orden_menu():
     pos_carp = html.index('data-vista="carpetas"')
     assert pos_carp > pos_dups
 
-    assert 'src="js/gestor_archivos.js"' in html
+    assert 'src="js/gestor_archivos.js' in html
     assert "renderGestorArchivos" in app_js
     assert "manejarAccionGestor" in app_js
     assert "visorRutaPasar" in app_js

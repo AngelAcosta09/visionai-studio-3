@@ -1,41 +1,65 @@
 ﻿<#
 .SYNOPSIS
-    Compila el paquete completo de distribución para usuario final de VisionAI Studio 3:
+    Compila el paquete completo de distribución para usuario final de Saturn:
       1. Genera los iconos oficiales (visionai.ico, visionai.png, favicon.ico)
       2. Compila la wheel release de Rust (visionai_rust-*.whl) si no existe o con -RebuildRust
-      3. Compila el lanzador nativo Windows `VisionAI Studio 3.exe` con icono embebido
-      4. Compila el instalador `dist\VisionAI-Studio-3-Setup.exe` con Inno Setup 6
-      5. Crea también `dist\VisionAI-Studio-3-Portable-win64.zip`
+      3. Compila el lanzador nativo Windows `Saturn.exe` con icono embebido
+      4. Compila el instalador `dist\Saturn-Setup.exe` con Inno Setup 6
+      5. Crea también `dist\Saturn-Portable-win64.zip`
 #>
 [CmdletBinding()]
 param(
-    [switch]$RebuildRust
+    [switch]$RebuildRust,
+    [switch]$AllowNoRust
 )
 
 $ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $Dist = Join-Path $Root "dist"
 $BinDir = Join-Path $Dist "bin"
 $WheelsDir = Join-Path $Dist "wheels"
 $IcoPath = Join-Path $Root "src\visionai\gui_web\web\assets\visionai.ico"
 $PyExe = Join-Path $Root ".venv\Scripts\python.exe"
+$LicensesDir = Join-Path $Root "THIRD_PARTY_LICENSES"
 
 New-Item -ItemType Directory -Force -Path $Dist, $BinDir, $WheelsDir | Out-Null
+
+if (-not (Test-Path (Join-Path $LicensesDir "rf-glass-LICENSE.txt"))) {
+    throw "Falta el aviso de licencia MIT THIRD_PARTY_LICENSES\rf-glass-LICENSE.txt requerido para redistribuir HyperGlass."
+}
 
 Write-Host "==> 1/5 Generando iconos oficiales..." -ForegroundColor Cyan
 & $PyExe (Join-Path $Root "scripts\generar_icono.py")
 if ($LASTEXITCODE -ne 0) { throw "Fallo generando iconos." }
 
 Write-Host "==> 2/5 Verificando wheel precompilada de Rust..." -ForegroundColor Cyan
-$existingWhl = Get-ChildItem -Path $WheelsDir -Filter "visionai_rust-*.whl" -ErrorAction SilentlyContinue | Select-Object -First 1
-if ($RebuildRust -or -not $existingWhl) {
+$existingWhl = Get-ChildItem -Path $WheelsDir -Filter "visionai_rust-*.whl" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+$rustStale = $false
+if ($existingWhl) {
+    $latestRust = Get-ChildItem -Path (Join-Path $Root "rust") -Recurse -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -notmatch "\\target\\" } |
+        Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($latestRust -and $latestRust.LastWriteTime -gt $existingWhl.LastWriteTime) {
+        $rustStale = $true
+        Write-Host "    Fuentes Rust más recientes que $($existingWhl.Name); recompilando wheel..." -ForegroundColor Yellow
+    }
+}
+if ($RebuildRust -or -not $existingWhl -or $rustStale) {
     $maturin = Join-Path $Root ".venv\Scripts\maturin.exe"
     if (Test-Path $maturin) {
+        Get-ChildItem -Path $WheelsDir -Filter "visionai_rust-*.whl" -ErrorAction SilentlyContinue | Remove-Item -Force
         & $maturin build --release --manifest-path (Join-Path $Root "rust\visionai_rust\Cargo.toml") --interpreter $PyExe --out $WheelsDir
         if ($LASTEXITCODE -ne 0) { throw "Fallo compilando wheel Rust." }
+    } elseif ($AllowNoRust) {
+        Write-Warning "maturin no encontrado (-AllowNoRust activo); el paquete funcionará en modo Python puro."
     } else {
-        Write-Warning "maturin no encontrado; el paquete funcionará en modo Python puro."
+        throw "maturin no encontrado en .venv\Scripts\maturin.exe. Instálalo o pasa -AllowNoRust explícitamente."
     }
+}
+$builtWhl = Get-ChildItem -Path $WheelsDir -Filter "visionai_rust-*.whl" -ErrorAction SilentlyContinue | Select-Object -First 1
+if (-not $builtWhl -and -not $AllowNoRust) {
+    throw "No se encontró ninguna wheel visionai_rust-*.whl en $WheelsDir. El paquete de publicación requiere la extensión Rust."
 }
 
 Write-Host "==> 3/5 Compilando lanzador nativo Saturn.exe..." -ForegroundColor Cyan
@@ -62,11 +86,12 @@ if ($LASTEXITCODE -ne 0) { throw "Fallo compilando el instalador Inno Setup." }
 Write-Host "==> 5/5 Generando paquete portátil ZIP..." -ForegroundColor Cyan
 $stage = Join-Path $Dist "portable_stage"
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
-New-Item -ItemType Directory -Force -Path $stage, (Join-Path $stage "installer"), (Join-Path $stage "wheels") | Out-Null
+New-Item -ItemType Directory -Force -Path $stage, (Join-Path $stage "installer"), (Join-Path $stage "wheels"), (Join-Path $stage "THIRD_PARTY_LICENSES") | Out-Null
 Copy-Item -Path $launcherExe -Destination $stage -Force
 foreach ($f in @("launcher.pyw", "VisionAI_Studio.bat", "pyproject.toml", "requirements.txt", "README.md", "README_es.md", "SECURITY.md")) {
     Copy-Item -Path (Join-Path $Root $f) -Destination $stage -Force
 }
+Copy-Item -Path (Join-Path $LicensesDir "*") -Destination (Join-Path $stage "THIRD_PARTY_LICENSES") -Recurse -Force
 Copy-Item -Path (Join-Path $Root "installer\setup_env.ps1") -Destination (Join-Path $stage "installer") -Force
 Copy-Item -Path (Join-Path $Root "installer\requirements-base.txt") -Destination (Join-Path $stage "installer") -Force
 Get-ChildItem -Path $WheelsDir -Filter "visionai_rust-*.whl" -ErrorAction SilentlyContinue | ForEach-Object {

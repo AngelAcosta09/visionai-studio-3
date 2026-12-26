@@ -1,0 +1,26 @@
+/* ============================================================================
+   Apariencia consolidada — popover único de tema + modo en la barra superior.
+   Sustituye a los 5 puntos anónimos + sol sueltos (auditoría de diseño dic 2026:
+   NN/g #8 «diseño minimalista», M3 «app bar: 1–2 acciones esenciales»).
+   Los temas se listan con nombre y muestra; el modo se indica con etiqueta.
+   ==========================================================================*/
+#popApariencia{min-width:224px}
+/* el disparador vive junto al borde derecho: alinear el menú hacia dentro */
+#ddApariencia .dd-menu{left:auto;right:0}
+/* la barra superior debe pintar por encima del contenido de las vistas
+   (el popover de apariencia abriría hacia abajo, tapado por el toolbar) */
+.topbar{position:relative;z-index:50}
+#popApariencia .ap-dots{flex-direction:column;align-items:stretch;gap:2px}
+#popApariencia .dot-th{width:100%;height:auto;border-radius:9px;border:none;background:transparent;
+  display:flex;align-items:center;gap:10px;padding:8px 10px;transition:none;cursor:pointer}
+#popApariencia .dot-th:hover{transform:none;background:var(--cap-hov,rgba(127,127,127,.12))}
+#popApariencia .dot-th.on{outline:none;box-shadow:inset 0 0 0 1.5px var(--acc2)}
+#popApariencia .dot-th .dot-sw{width:18px;height:18px;border-radius:50%;flex:none;border:1px solid var(--bd)}
+#popApariencia .dot-th[data-tema=aurora] .dot-sw{background:linear-gradient(135deg,#E9D8F2,#F7DAE1 40%,#DCE7F6)}
+#popApariencia .dot-th[data-tema=vaporwave] .dot-sw{background:linear-gradient(135deg,#ff71ce,#b967ff 50%,#01cdfe)}
+#popApariencia .dot-th[data-tema=neu] .dot-sw{background:linear-gradient(135deg,#e0e5ec,#5546E0)}
+#popApariencia .dot-th[data-tema=hneu] .dot-sw{background:linear-gradient(135deg,#1A0000,#8B0000 60%,#FF5050)}
+#popApariencia .dot-th[data-tema=hyperglass] .dot-sw{background:linear-gradient(135deg,#C9BCFF,#9D8CFF 60%,#4B2E9E)}
+#popApariencia .dot-lbl{font-size:13px;color:var(--tx)}
+.ap-modo{display:flex;align-items:center;gap:8px;padding:2px 6px}
+.ap-modo-lbl{font-size:13px;color:var(--tx)}

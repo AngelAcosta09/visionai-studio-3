@@ -183,7 +183,7 @@
       c.bytes ? bytes(c.bytes) : "",
     ].filter(Boolean).join(" · ");
     return (
-      `<div class="folder-card glass${sel ? " sel" : ""}${msC}" data-accion="fm-carp-clic" data-ruta="${esc(c.ruta)}" data-didx="${idx}" role="button" tabindex="0" title="Abrir carpeta ${esc(c.ruta)} · arrastra sobre otra carpeta para mover · Shift+clic para rango">` +
+      `<div class="folder-card glass${sel ? " sel" : ""}${msC}" data-accion="fm-carp-clic" data-ruta="${esc(c.ruta)}" data-didx="${idx}" role="button" tabindex="0" title="Abrir carpeta ${esc(c.ruta)} · Ctrl+arrastra sobre otra carpeta para mover · arrastra para seleccionar · Shift+clic para rango">` +
       `<span class="cbx" data-accion="fm-dir-sel-toggle" data-ruta="${esc(c.ruta)}" data-didx="${idx}" title="Seleccionar carpeta">${ic("check")}</span>` +
       _pintaMosaicoCarpeta(c) +
       `<div class="folder-card-info">` +
@@ -219,7 +219,7 @@
       ? ` style="aspect-ratio:1/1"`
       : ` style="aspect-ratio:${_ratioArchivo(a).toFixed(4)}"`;
     return (
-      `<figure class="ph fm-media-item${sel ? " sel" : ""}${msC}" data-accion="fm-ver-archivo" data-ruta="${esc(a.ruta)}" data-fidx="${idx}" title="${esc(a.nombre)} · ${esc(bytes(a.tamano))} (clic para ver · arrastra sobre una carpeta o miga para mover)">` +
+      `<figure class="ph fm-media-item${sel ? " sel" : ""}${msC}" data-accion="fm-ver-archivo" data-ruta="${esc(a.ruta)}" data-fidx="${idx}" title="${esc(a.nombre)} · ${esc(bytes(a.tamano))} (clic para ver · arrastra para seleccionar · Ctrl+arrastra sobre una carpeta o miga para mover)">` +
       `<span class="cbx" data-accion="fm-sel-toggle" data-ruta="${esc(a.ruta)}" data-fidx="${idx}" title="Seleccionar archivo">${ic("check")}</span>` +
       `<div class="fm-ph-box"${arStyle}>${thumbImg}` +
       (a.video
@@ -236,7 +236,7 @@
 
   function _construirMediaHtml(files) {
     if (!files || !files.length) return "";
-    if (S.gridPerfecto) {
+    if (S.gridPerfecto || (window.SaturnMobile && window.SaturnMobile.esMovil())) {
       return (
         `<div class="fm-media-grid perfecto" id="fmMediaGrid">` +
         files.map((a, i) => _pintaTarjetaArchivoRust(a, i, true)).join("") +
@@ -481,6 +481,9 @@
     if (S.vista !== "carpetas" || !haySel) {
       bar.hidden = true;
       bar.innerHTML = "";
+      if (window.SaturnMobile && typeof window.SaturnMobile.sincronizar === "function") {
+        window.SaturnMobile.sincronizar();
+      }
       return;
     }
 
@@ -513,6 +516,9 @@
         `</div></span>` +
         `<span class="sb-sep" aria-hidden="true"></span>` +
         `<button type="button" class="mini sb-ico" data-accion="fm-sel-limpiar" title="Descartar selección">${ic("x")}</button>`;
+      if (window.SaturnMobile && typeof window.SaturnMobile.sincronizar === "function") {
+        window.SaturnMobile.sincronizar();
+      }
       return;
     }
 
@@ -539,6 +545,9 @@
       `</div></span>` +
       `<span class="sb-sep" aria-hidden="true"></span>` +
       `<button type="button" class="mini sb-ico" data-accion="fm-sel-limpiar" title="Descartar selección">${ic("x")}</button>`;
+    if (window.SaturnMobile && typeof window.SaturnMobile.sincronizar === "function") {
+      window.SaturnMobile.sincronizar();
+    }
   }
 
   function _pintaFiltrosChipsHtml() {
@@ -661,6 +670,9 @@
     }
     if (contHost) contHost.innerHTML = _pintaContenidoHtml();
     pintaSelFm();
+    if (window.SaturnMobile && typeof window.SaturnMobile.sincronizar === "function") {
+      window.SaturnMobile.sincronizar();
+    }
   }
 
   async function _ejecutarMoverArchivos(rutas, destino) {
@@ -899,7 +911,7 @@
     if (!d || !d.ok) return;
 
     if (!d.externo && d.file_id != null) {
-      await abrirVisor(d.file_id, null, null, false);
+      await abrirVisor(d.file_id, null, null, false, d);
       _sincronizarNavRutaEnVisor();
       return;
     }

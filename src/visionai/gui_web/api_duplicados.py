@@ -92,23 +92,6 @@ class ApiDuplicadosMixin:
                 continue
         return False
 
-    def _calentar_dups_async(self) -> None:
-        """Precalienta la caché de duplicados en segundo plano tras arrancar."""
-        if getattr(self, "_dups_calentando", False):
-            return
-        self._dups_calentando = True
-
-        def _run():
-            try:
-                self._dups_estado()
-            except Exception:
-                pass
-            finally:
-                self._dups_calentando = False
-
-        import threading
-        threading.Thread(target=_run, daemon=True, name="dups-warmup").start()
-
     def _excluir_conservados(self, estado):
         keeps = self._keeps_set()
         keeps_h = self._keeps_hashes_set()
@@ -297,7 +280,9 @@ class ApiDuplicadosMixin:
                     mejor = max(g["miembros"], key=self._clave_mejor)
                     for m in g["miembros"]:
                         m["mejor"] = m is mejor
-                return self._excluir_conservados({"fuente": "manifest", "grupos": salida})
+                self._dups = {"fuente": "manifest", "grupos": salida}
+                self._guardar_dups(self._dups)
+                return self._excluir_conservados(self._dups)
         return None
 
     def duplicados(self) -> dict:
@@ -992,14 +977,55 @@ class ApiDuplicadosMixin:
              "cuando": time.strftime("%d/%m/%Y %H:%M", time.localtime(r["decided_at"])),
              "papelera": bool(r["in_trash"])} for r in filas]}
 
+    _INFORME_LISTA_MAX = 60
+
+    @classmethod
+    def _compactar_informe(cls, datos: dict, limite: int | None = None) -> dict:
+        """Recorta las listas grandes (`cola_revision`, `duplicados`) a un máximo
+        de `limite` elementos preservando siempre los totales exactos para la UI."""
+        if not isinstance(datos, dict):
+            return datos
+        lim = int(limite if limite is not None else cls._INFORME_LISTA_MAX)
+        out = dict(datos)
+        for clave in ("cola_revision", "duplicados"):
+            lista = out.get(clave)
+            if isinstance(lista, list):
+                tot_key = f"{clave}_total"
+                tot_prev = out.get(tot_key)
+                tot = max(int(tot_prev) if tot_prev is not None else 0, len(lista))
+                out[tot_key] = tot
+                if len(lista) > lim:
+                    out[clave] = lista[:lim]
+        return out
+
     def informe(self):
         res = self._cargar_informe_resumen()
         if res is not None:
-            return res["informe"]
+            orig = res["informe"]
+            compacto = self._compactar_informe(orig)
+            # Si existía un resumen antiguo sobredimensionado (>60 ítems en cola/dups),
+            # reescribirlo compacto en disco para futuras cargas instantáneas (<20 KB).
+            if (
+                isinstance(orig, dict)
+                and (
+                    len(orig.get("cola_revision") or []) > self._INFORME_LISTA_MAX
+                    or len(orig.get("duplicados") or []) > self._INFORME_LISTA_MAX
+                    or "cola_revision_total" not in orig
+                )
+            ):
+                try:
+                    ruta_r = self._ruta_informe_resumen()
+                    nuevo_res = dict(res, informe=compacto)
+                    tmp = ruta_r.with_suffix(".json.tmp")
+                    tmp.write_text(json.dumps(nuevo_res, ensure_ascii=False), encoding="utf-8")
+                    os.replace(tmp, ruta_r)
+                except OSError:
+                    pass
+            return compacto
         man = self._manifest()
         if man is None:
             return None
-        datos = build_informe(man).to_dict()
+        datos = self._compactar_informe(build_informe(man).to_dict())
         self._guardar_informe_resumen(man, datos)
         return datos
 
@@ -1009,9 +1035,16 @@ class ApiDuplicadosMixin:
         ".hta", ".cpl", ".inf",
     })
 
-    def _ruta_autorizada_so(self, ruta, *, solo_archivo_seguro: bool = False) -> tuple[Path | None, str]:
+    def _ruta_autorizada_so(
+        self,
+        ruta,
+        *,
+        solo_archivo_seguro: bool = False,
+        permitir_catalogo: bool = False,
+    ) -> tuple[Path | None, str]:
         """Valida que la ruta exista en disco y pertenezca al catálogo, carpetas
-        vinculadas o salida/ (evita abrir URLs o lanzar ejecutables arbitrarios)."""
+        vinculadas o salidas generadas (`salida/mejoradas`). Nunca autoriza de
+        forma general la carpeta padre de `catalog.db` ni URLs o ejecutables."""
         s = str(ruta or "").strip()
         if not s:
             return None, "Ruta vacía."
@@ -1032,30 +1065,39 @@ class ApiDuplicadosMixin:
 
         from ..core.catalog import Catalog
         s_norm = Catalog._norm_folder(res)
-        # Permitir dentro de salida/ o la carpeta del catálogo
-        for base in (self.salida, self.ruta_catalogo.parent):
+        # 1) Mostrar en carpeta el propio archivo del catálogo activo (nunca abrirlo con startfile)
+        if permitir_catalogo and not solo_archivo_seguro:
             try:
-                if Catalog._en_carpeta(s_norm, Catalog._norm_folder(base)):
+                if s_norm == Catalog._norm_folder(self.ruta_catalogo.resolve()):
                     return res, ""
             except OSError:
                 pass
-        # Permitir rutas registradas en files o bajo carpetas vinculadas
+        # 2) Salidas generadas por Saturn (copias restauradas en salida/mejoradas)
+        try:
+            dir_mej = (self.salida / "mejoradas").resolve()
+            if Catalog._en_carpeta(s_norm, Catalog._norm_folder(dir_mej)):
+                return res, ""
+        except OSError:
+            pass
+        # 3) Rutas registradas en files o bajo carpetas vinculadas
         try:
             with self._cat() as cat:
                 cat.ensure_dir_paths()
-                # Coincidencia exacta de archivo o subcarpeta con archivos en catálogo
+                # Coincidencia exacta de archivo catalogado
                 if cat.con.execute(
                     "SELECT 1 FROM files WHERE path = ? COLLATE NOCASE LIMIT 1",
                     (str(res),),
                 ).fetchone():
                     return res, ""
-                dp = os.path.normcase(str(res).rstrip("\\/"))
-                dp_esc = dp.replace("|", "||").replace("%", "|%").replace("_", "|_")
-                if cat.con.execute(
-                    "SELECT 1 FROM files WHERE dir_path = ? OR dir_path LIKE ? ESCAPE '|' LIMIT 1",
-                    (dp, dp_esc + os.sep + "%"),
-                ).fetchone():
-                    return res, ""
+                # Subcarpeta que contiene archivos catalogados (solo para revelar carpeta)
+                if not solo_archivo_seguro:
+                    dp = os.path.normcase(str(res).rstrip("\\/"))
+                    dp_esc = dp.replace("|", "||").replace("%", "|%").replace("_", "|_")
+                    if cat.con.execute(
+                        "SELECT 1 FROM files WHERE dir_path = ? OR dir_path LIKE ? ESCAPE '|' LIMIT 1",
+                        (dp, dp_esc + os.sep + "%"),
+                    ).fetchone():
+                        return res, ""
                 for row in cat.con.execute("SELECT path FROM linked_folders").fetchall():
                     if Catalog._en_carpeta(s_norm, Catalog._norm_folder(row["path"])):
                         return res, ""
@@ -1064,7 +1106,7 @@ class ApiDuplicadosMixin:
         return None, "Esa ruta no pertenece al catálogo ni a tus carpetas vinculadas."
 
     def abrir_archivo(self, ruta) -> dict:
-        p, err = self._ruta_autorizada_so(ruta, solo_archivo_seguro=True)
+        p, err = self._ruta_autorizada_so(ruta, solo_archivo_seguro=True, permitir_catalogo=False)
         if p is None:
             return {"ok": False, "mensaje": f"No se pudo abrir: {err}"}
         try:
@@ -1074,23 +1116,11 @@ class ApiDuplicadosMixin:
             return {"ok": False, "mensaje": f"No se pudo abrir: {exc}"}
 
     def mostrar_en_carpeta(self, ruta) -> dict:
-        p, err = self._ruta_autorizada_so(ruta, solo_archivo_seguro=False)
+        p, err = self._ruta_autorizada_so(ruta, solo_archivo_seguro=False, permitir_catalogo=True)
         if p is None:
             return {"ok": False, "mensaje": f"No se pudo abrir: {err}"}
         try:
             subprocess.Popen(["explorer", "/select,", str(p)])
-            return {"ok": True}
-        except Exception as exc:
-            return {"ok": False, "mensaje": f"No se pudo abrir: {exc}"}
-
-    def abrir_carpeta(self, ruta) -> dict:
-        p, err = self._ruta_autorizada_so(ruta, solo_archivo_seguro=False)
-        if p is None:
-            return {"ok": False, "mensaje": f"No se pudo abrir: {err}"}
-        if not p.is_dir():
-            p = p.parent
-        try:
-            os.startfile(str(p))  # noqa: S606
             return {"ok": True}
         except Exception as exc:
             return {"ok": False, "mensaje": f"No se pudo abrir: {exc}"}

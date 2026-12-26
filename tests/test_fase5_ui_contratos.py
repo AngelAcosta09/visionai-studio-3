@@ -78,28 +78,40 @@ def test_fase5_1_temas_manuales_retirados_y_albumes_conservado(tmp_path):
 
 
 def test_fase5_3_y_5_5_contratos_ui_y_liquid_glass(tmp_path):
-    assert "glass" in TEMAS_WEB and TEMAS_WEB["glass"] == "Liquid Glass"
-    assert TEMAS_WEB_INV["Liquid Glass"] == "glass"
+    assert "glass" not in TEMAS_WEB
+    assert "hyperglass" in TEMAS_WEB and TEMAS_WEB["hyperglass"] == "HyperGlass"
+    assert TEMAS_WEB_INV["HyperGlass"] == "hyperglass"
     assert len(TEMAS_WEB) == 5
 
     api = Api(catalogo=tmp_path / "cat.db", salida=tmp_path / "out")
     try:
-        r = api.guardar_ajustes("glass", "oscuro")
-        assert r["ok"] and r["tema"] == "glass" and r["modo"] == "oscuro"
-        assert api.estado()["ajustes"]["tema"] == "glass"
+        r = api.guardar_ajustes("hyperglass", "oscuro")
+        assert r["ok"] and r["tema"] == "hyperglass" and r["modo"] == "oscuro"
+        assert api.estado()["ajustes"]["tema"] == "hyperglass"
+        r2 = api.guardar_ajustes("hyperglass", "claro")
+        assert r2["ok"] and r2["tema"] == "hyperglass" and r2["modo"] == "claro"
+        assert api.estado()["ajustes"]["tema"] == "hyperglass"
     finally:
         api.cerrar()
 
     html = (WEB / "index.html").read_text(encoding="utf-8")
-    js = (WEB / "app.js").read_text(encoding="utf-8")
-    css = (WEB / "app.css").read_text(encoding="utf-8")
+    js = "\n".join(
+        p.read_text(encoding="utf-8")
+        for p in (WEB / "app.js", WEB / "js" / "vistas_secundarias.js", WEB / "js" / "visor.js")
+    )
+    css = "\n".join(
+        p.read_text(encoding="utf-8")
+        for p in (WEB / "app.css", WEB / "css" / "themes.css")
+    )
 
-    # 5 puntos de temas incluido Liquid Glass + barra lateral colapsable
-    assert 'data-tema="glass"' in html
+    # 5 puntos de temas (Liquid Glass eliminado, HyperGlass presente) + barra lateral colapsable
+    assert 'data-tema="glass"' not in html
+    assert 'data-tema="hyperglass"' in html
     assert 'data-accion="colapsar-side"' in html
     assert "body.nav-colapsada" in css
-    assert "body[data-th=glass]" in css
-    assert "body[data-th=glass].light" in css
+    assert "body[data-th=glass]" not in css
+    assert "body[data-th=hyperglass]" in css
+    assert "body[data-th=hyperglass].light" in css
 
     # ORDENES incluye recientes, añadidos, nombre, antiguas, peso (mayor/menor) y temática
     m = re.search(r"const ORDENES\s*=\s*\[(.*?)\];", js, re.S)

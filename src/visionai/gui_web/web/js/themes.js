@@ -109,7 +109,16 @@
         if (t.personalizado) b.dataset.custom = "1";
         b.title = `${t.nombre}${t.descripcion ? " · " + t.descripcion : ""}`;
         b.setAttribute("aria-label", `Tema ${t.nombre}`);
-        if (t.muestra) b.style.background = t.muestra;
+        // Fila con muestra + nombre (el popover de apariencia lista temas legibles,
+        // NN/g #6 «reconocer en vez de recordar»).
+        const swI = document.createElement("i");
+        swI.className = "dot-sw";
+        if (t.muestra) swI.style.background = t.muestra;
+        const lbl = document.createElement("span");
+        lbl.className = "dot-lbl";
+        lbl.textContent = t.nombre;
+        b.appendChild(swI);
+        b.appendChild(lbl);
         cont.appendChild(b);
       }
     }

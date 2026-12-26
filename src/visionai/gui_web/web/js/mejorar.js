@@ -276,10 +276,18 @@ function cablearDualVideoMejora() {
     syncUI();
   });
   if (btnFs && wrap) btnFs.addEventListener("click", () => {
-    if (document.fullscreenElement === wrap) {
+    const fsEl = document.fullscreenElement || document.webkitFullscreenElement || null;
+    if (fsEl === wrap) {
       if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+      else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
     } else if (wrap.requestFullscreen) {
-      wrap.requestFullscreen().catch(() => {});
+      wrap.requestFullscreen().catch(() => {
+        if (vd && typeof vd.webkitEnterFullscreen === "function") { try { vd.webkitEnterFullscreen(); } catch (_) {} }
+      });
+    } else if (wrap.webkitRequestFullscreen) {
+      wrap.webkitRequestFullscreen();
+    } else if (vd && typeof vd.webkitEnterFullscreen === "function") {
+      try { vd.webkitEnterFullscreen(); } catch (_) {}
     }
   });
   if (wrap) wrap.addEventListener("fullscreenchange", syncUI);
@@ -378,6 +386,9 @@ function renderMejorarCola() {
     `<div class="card glass"><h3>${esc(hw.gpu || "Hardware local")}</h3>` +
     `<p class="mu" style="font-size:12px">${hw.cuda ? `CUDA activo (${hw.vram_libre_gb || 0}/${hw.vram_total_gb || 0} GB VRAM libres)` : "Sin CUDA detectado"}${hw.nvenc ? " · NVENC activo" : ""}. Al terminar se libera la VRAM automáticamente.</p></div>`;
   decorarPanelDerecho(el);
+  if (window.SaturnMobile && typeof window.SaturnMobile.sincronizarColaMejorar === "function") {
+    window.SaturnMobile.sincronizarColaMejorar();
+  }
 }
 
 async function cargarPreviewMejora(src) {
@@ -408,11 +419,12 @@ function pintaVistaMejorar() {
   const hw = S.mej.hw || {};
   const lote = S.mej.lote || [];
   const src = mejFuenteActual();
+  dbg("pinta-vista src=" + (src ? src.id : "null") + " lote=" + lote.length + " vista=" + S.vista);
   const idxLote = src ? Math.max(0, lote.findIndex(x => x.id === src.id)) : 0;
   const barraElegir =
     `<div class="panel glass mej-pick-bar">` +
       `<div class="mpb-btns">` +
-        `<button class="btn sm pri" data-accion="mej-elegir-galeria" title="Ir a la galería para seleccionar un vídeo, una imagen o varios a la vez">${ic("grid")} Elegir de la galería</button>` +
+        `<button class="btn sm pri" data-accion="mej-elegir-galeria" title="Ir a la galería para seleccionar un vídeo, una imagen o varios a la vez">${ic("grid")} Elegir en la galería</button>` +
         `<button class="btn sm" data-accion="mej-elegir-album" title="Seleccionar un álbum completo para mejorarlo en lote">${ic("book")} Elegir álbum completo</button>` +
       `</div>` +
       (src
@@ -434,7 +446,6 @@ function pintaVistaMejorar() {
     sec.innerHTML =
       `<div class="greet"><div class="gtext"><h1>Mejorar con IA</h1>` +
       `<p>Restauración local en GPU (${esc(hw.gpu || "local")}) de vídeos y fotos sin tocar tus originales.</p></div></div>` +
-      barraElegir +
       bannerEstWrap +
       vacio("sparkles", "Elige qué quieres mejorar",
             "Selecciona un vídeo, un grupo de fotos/vídeos desde tu galería o un álbum completo para restaurarlo en tu GPU.",

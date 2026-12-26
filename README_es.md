@@ -13,7 +13,7 @@ Si trabajas desde el repositorio fuente, sigue la [instalación desde código fu
 | `Saturn.exe` | Lanzador nativo de Windows sin consola y con el icono oficial (si falta `.venv`, abre el asistente gráfico). |
 | `VisionAI_Studio.bat` | Abre la ventana con consola para diagnóstico. |
 | `.venv\Scripts\pythonw.exe launcher.pyw` | Inicia en modo escritorio sin ventana de consola (`salida/error.log` registra incidencias). |
-| `.venv\Scripts\python.exe -m visionai.gui_web` | Inicia desde CMD directamente (el `.pth` en `.venv` resuelve `src`). |
+| `.venv\Scripts\python.exe -m visionai.gui_web` | Inicia desde CMD directamente (tras `uv pip install --no-deps -e .`, también disponible como comando `saturn`). |
 
 No abras `web/index.html` por separado: la interfaz requiere el puente `pywebview` y el servidor multimedia loopback.
 
@@ -40,7 +40,7 @@ Una vez preparados los directorios en `models/`, la aplicación trabaja **100 % 
 
 ## Temas personalizados
 
-VisionAI incluye 6 temas en claro y oscuro (**Aurora**, **Liquid Glass**, **Neumórfico**, **Vaporwave**, **Horror Neo** y **Minimal**). Para añadir tus propios temas sin tocar código, copia la plantilla en `src/visionai/gui_web/web/themes/custom/` siguiendo [la guía de temas](src/visionai/gui_web/web/themes/README.md) y pulsa **Recargar temas** en Ajustes.
+Saturn incluye **5 temas oficiales** en claro y oscuro (**Aurora**, **Vaporwave**, **Neumorphism**, **Horror Neo** y **HyperGlass GPU** con refracción óptica Direct3D 11 en Windows). Las configuraciones heredadas de *Liquid Glass* migran automáticamente a *HyperGlass*. Para añadir tus propios temas sin tocar código, copia la plantilla en `src/visionai/gui_web/web/themes/custom/` siguiendo [la guía de temas](src/visionai/gui_web/web/themes/README.md) y pulsa **Recargar temas** en Ajustes.
 
 ## CLI
 
@@ -73,6 +73,7 @@ set "PYTHONPATH=src"
 
 Consulta las condiciones de cada componente de terceros antes de redistribuir:
 
+- **[rf-glass / RustyFiles](THIRD_PARTY_LICENSES/rf-glass-LICENSE.txt)** (Licencia MIT, © 2026 Özer Güzel / `gelenmedya`, modelo óptico basado en `amazing-glass`): compositor GPU de HyperGlass incluido en `visionai_rust` y en los paquetes redistribuidos.
 - **[InsightFace (`buffalo_l`)](https://github.com/deepinsight/insightface#license)**: restricciones de investigación / uso no comercial para los pesos preentrenados.
 - **[OpenCLIP](https://github.com/mlfoundations/open_clip)**, **SigLIP 2** y **DINOv2** (`facebook/dinov2-small`, Apache 2.0): consulta cada ficha de modelo.
 - **[hls.js 1.5.13](https://github.com/video-dev/hls.js/tree/v1.5.13)** (Apache 2.0) y las fuentes tipográficas locales en `gui_web/web/`: conserva los avisos originales al redistribuir.

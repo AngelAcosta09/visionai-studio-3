@@ -242,7 +242,7 @@ async function renderPersonas(vigente = () => S.vista === "personas") {
             limite,
             offset,
             omitir_total: true,
-          }).then(res => (res && res.items) || [])
+          }).then(res => (res && Array.isArray(res.items) ? res.items : null))
         )
       : null;
     const cuerpo = S.pers.total === 0
@@ -326,7 +326,7 @@ async function renderPersonas(vigente = () => S.vista === "personas") {
     `<p>Haz clic en una persona para ver sus fotos y vídeos, o pulsa Seleccionar para fusionar o descartar en lote.</p></div>` +
     `<div class="pers-actions">` +
     (personas.length ? `<button class="chip ${S.pers.modoSel ? "on" : ""}" data-accion="pers-modo-sel" title="Seleccionar una o varias personas para fusionar o marcar «no son personas»">${ic("check")} Seleccionar</button>` : "") +
-    `<button class="btn" data-accion="deshacer" title="Deshacer la última corrección (fusión, «no son personas», etiqueta…)">` +
+    `<button class="btn" data-accion="deshacer" title="Deshacer la última corrección (Ctrl+Z)">` +
     `${ic("undo")} Deshacer</button>` +
     `<button class="btn pri" data-accion="personas-detectar" title="Escanea fotos y vídeos con buffalo_l en local y agrupa los rostros nuevos">${ic("search")} Detectar rostros</button>` +
     `<button class="btn" data-accion="persona-nueva">${ic("plus")} Nueva</button>` +

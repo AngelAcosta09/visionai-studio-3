@@ -15,9 +15,7 @@ scikit-image==0.26.0
 # F2 rostros: buffalo_l (pesos del archivo v2, DD-2) + runtime ONNX (CPU)
 insightface==2.2
 onnxruntime==1.32.0
-# F7 GUI: interfaz de escritorio (customtkinter; temas duales + modo claro/oscuro)
-customtkinter==6.0.0
-# F8/R8 GUI web: ventana nativa (WebView2 en Windows) para la app VisionAI Studio 3
+# F8/R8 GUI web: ventana nativa (WebView2 en Windows) para la app Saturn
 pywebview==6.2.1
 # Motor interno de reproducción de vídeo (bibliotecas FFmpeg/C integradas en proceso)
 av==19.1.0

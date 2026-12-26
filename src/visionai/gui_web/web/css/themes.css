@@ -1,0 +1,1121 @@
+/* ============================================================================
+   Saturn — Temas integrados (web/css/themes.css)
+   Extraído de app.css: Vaporwave, Neumorphism, Horror Neo y HyperGlass
+   (variantes clara/oscura y motor GPU en vivo rf-glass).
+   ========================================================================== */
+
+/* ============ TEMA VAPORWAVE (stylekit «Neon Retro» — 17 dic 2026) ============
+   #ff71ce/#01cdfe/#0d0221 + mint #05ffa1 + violeta #b967ff + sunlight #fffb96.
+   Space Grotesk (display) + JetBrains Mono (cuerpo/labels mayúsculas 0.24em).
+   Glow fantasma a dos colores, scanlines + grid, radios 4 px, drift 600 ms,
+   glitch 2 px al pulsar. Modo dual (DD-14): oscuro = la referencia; claro =
+   «neón de día» (acentos oscurecidos para AA, brillos reducidos). */
+body[data-th=vaporwave]{
+  --page:#0d0221; --app-bg:#0d0221;
+  --mesh:radial-gradient(700px 500px at 14% 8%, rgba(255,113,206,.30) 0%, transparent 62%),
+         radial-gradient(640px 480px at 86% 10%, rgba(1,205,254,.22) 0%, transparent 58%),
+         radial-gradient(720px 520px at 70% 92%, rgba(185,103,255,.28) 0%, transparent 60%),
+         radial-gradient(560px 420px at 24% 86%, rgba(5,255,161,.10) 0%, transparent 58%);
+  --glass:rgba(255,113,206,.06); --glass-strong:rgba(23,7,46,.94); --glass-soft:rgba(255,113,206,.05);
+  --bd:rgba(1,205,254,.30); --bd-soft:rgba(1,205,254,.15); --inset:rgba(255,113,206,.10);
+  --tx:#F5E9F7; --mu:#C9A8D8; --ic:#E8B4D8; --ph:#9A7FB0;
+  --acc1:#ff71ce; --acc2:#b967ff; --link:#01cdfe; --acc-ink:#160530;
+  --pill1:rgba(255,113,206,.16); --pill2:rgba(1,205,254,.12);
+  --warmc:rgba(255,251,150,.08); --track:rgba(255,113,206,.16);
+  --sb:rgba(255,113,206,.38); --sb-hi:rgba(1,205,254,.55);
+  --green:#05ffa1; --badge:#ff71ce; --danger:#ff3860;
+  --sh-win:0 30px 70px rgba(0,0,0,.65), 0 0 46px rgba(255,113,206,.14);
+  --sh-card:0 0 0 rgba(0,0,0,0);
+  --sh-acc:0 0 18px rgba(255,113,206,.45);
+  --cap-hov:rgba(255,113,206,.14);
+  --gut-scroll:12px; /* sombra dura de 3px + halos de hover: sin más alcance */
+}
+body[data-th=vaporwave]{font-family:'JetBrains Mono',ui-monospace,'Cascadia Mono','Courier New',monospace}
+body[data-th=vaporwave] .logo,body[data-th=vaporwave] .greet h1,body[data-th=vaporwave] .sec-head h2,body[data-th=vaporwave] .card h3{font-family:'Space Grotesk','Segoe UI',system-ui,sans-serif}
+body[data-th=vaporwave] nav a,body[data-th=vaporwave] .chip,body[data-th=vaporwave] .mini,body[data-th=vaporwave] .btn,body[data-th=vaporwave] .pill,body[data-th=vaporwave] .tlab,body[data-th=vaporwave] .kbd{text-transform:uppercase;letter-spacing:.18em}
+body[data-th=vaporwave] .card h3{font-size:10.5px;letter-spacing:.24em}
+body[data-th=vaporwave] nav a{font-size:12px}
+body[data-th=vaporwave] .greet h1{font-weight:700;letter-spacing:.02em;background:linear-gradient(90deg,#ff71ce 0%,#b967ff 48%,#01cdfe 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 10px rgba(255,113,206,.55)) drop-shadow(0 0 20px rgba(1,205,254,.35))}
+body[data-th=vaporwave] .sec-head h2,body[data-th=vaporwave] .logo{text-shadow:0 0 10px rgba(255,113,206,.6),0 0 20px rgba(1,205,254,.4)}
+body[data-th=vaporwave] .glass{border-radius:4px;backdrop-filter:blur(8px) saturate(130%);-webkit-backdrop-filter:blur(8px) saturate(130%);box-shadow:3px 3px 0 rgba(1,205,254,.50),-3px -3px 0 rgba(255,113,206,.40)}
+body[data-th=vaporwave] .search,body[data-th=vaporwave] .act,body[data-th=vaporwave] .dialog,body[data-th=vaporwave] #toast,body[data-th=vaporwave] nav a,body[data-th=vaporwave] .chip,body[data-th=vaporwave] .mini,body[data-th=vaporwave] .btn{border-radius:4px}
+body[data-th=vaporwave] .act,body[data-th=vaporwave] .btn{border:1px solid var(--acc1);color:var(--acc1);background:transparent;text-shadow:0 0 10px rgba(255,113,206,.6),0 0 20px rgba(1,205,254,.4);box-shadow:2px 2px 0 rgba(1,205,254,.5),-2px -2px 0 rgba(255,113,206,.3)}
+body[data-th=vaporwave] .act:hover,body[data-th=vaporwave] .btn:hover{background:rgba(255,113,206,.12);transform:translateY(-4px);box-shadow:0 0 24px rgba(255,113,206,.5),3px 3px 0 rgba(1,205,254,.55),-3px -3px 0 rgba(255,113,206,.45)}
+body[data-th=vaporwave] .act:active,body[data-th=vaporwave] .btn:active{animation:vw-glitch .12s steps(2,end) 1}
+@keyframes vw-glitch{0%{transform:translate(0,0)}50%{transform:translate(2px,-2px)}100%{transform:translate(0,0)}}
+body[data-th=vaporwave] .act,body[data-th=vaporwave] .btn,body[data-th=vaporwave] .chip,body[data-th=vaporwave] .mini,body[data-th=vaporwave] .glass{transition-duration:.6s;transition-timing-function:ease-out}
+body[data-th=vaporwave] .chip.on,body[data-th=vaporwave] .mini.on,body[data-th=vaporwave] .tabs button.on{background:rgba(255,113,206,.16);color:#FFD9F2;border:1px solid var(--acc1);box-shadow:0 0 14px rgba(255,113,206,.45);text-shadow:0 0 8px rgba(255,113,206,.5)}
+body[data-th=vaporwave] nav a.on{background:rgba(255,113,206,.14);border:1px solid rgba(255,113,206,.55);box-shadow:0 0 16px rgba(255,113,206,.35),inset 0 0 12px rgba(1,205,254,.10);color:#FFD9F2}
+body[data-th=vaporwave] .bar i{background:linear-gradient(90deg,#ff71ce,#b967ff 50%,#01cdfe);box-shadow:0 0 8px rgba(255,113,206,.6)}
+body[data-th=vaporwave] .sim{background:transparent;border:1px solid #fffb96;color:#fffb96;box-shadow:0 0 14px rgba(255,251,150,.4);text-shadow:0 0 8px rgba(255,251,150,.5)}
+body[data-th=vaporwave] .orb{background:radial-gradient(circle at 32% 28%, #FFFFFF 0%, #ff71ce 38%, #b967ff 66%, #01cdfe 100%);box-shadow:0 0 14px rgba(255,113,206,.7)}
+body[data-th=vaporwave] .orb::after{border-color:rgba(1,205,254,.85)}
+body[data-th=vaporwave] .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #FFFFFF 0%, #ff71ce 42%, #01cdfe 100%)}
+body[data-th=vaporwave] .ph{border-radius:4px;border:1px solid rgba(1,205,254,.22);box-shadow:none}
+body[data-th=vaporwave] .ph:hover{box-shadow:0 0 18px rgba(255,113,206,.45)}
+body[data-th=vaporwave] .ph img{filter:saturate(1.25) contrast(1.06)}
+body[data-th=vaporwave] .dup img{border-radius:4px}
+body[data-th=vaporwave] .dialog{clip-path:polygon(0 0,100% 0,100% calc(100% - 2rem),calc(100% - 2rem) 100%,0 100%)}
+body[data-th=vaporwave] .app::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(1,205,254,.12) 0 1px,transparent 1px 4px),repeating-linear-gradient(90deg,rgba(255,113,206,.12) 0 1px,transparent 1px 40px)}
+body[data-th=vaporwave] .stage::after{content:"";position:absolute;left:-25%;right:-25%;bottom:-40px;height:150px;pointer-events:none;opacity:.62;background:repeating-linear-gradient(90deg,rgba(255,113,206,.55) 0 1px,transparent 1px 44px),repeating-linear-gradient(0deg,rgba(1,205,254,.50) 0 1px,transparent 1px 26px);transform:perspective(400px) rotateX(58deg);transform-origin:bottom}
+/* ============ VAPORWAVE — variante CLARA (R8 / DD-14: «neón de día») ============
+   La referencia es dark, pero el usuario exige versión clara y obscura para las
+   4 estéticas (DD-14). El claro conserva la identidad (rosa/cian/violeta, mono,
+   radios 4 px, glitch, offset-shadow sticker) sobre lavanda pálida con acentos
+   oscurecidos para mantener AA: texto #C22A88 4.8:1, link #0B6E94 5.2:1,
+   chip.on #A02570 6.4:1 (medido). Los brillos neón se atenúan: en día no hay
+   fantasma que modelar.
+   */
+body[data-th=vaporwave].light{
+  --page:#F1E9F7; --app-bg:#F7F2FB;
+  --mesh:radial-gradient(700px 500px at 14% 8%, rgba(255,113,206,.20) 0%, transparent 62%),
+         radial-gradient(640px 480px at 86% 10%, rgba(1,205,254,.16) 0%, transparent 58%),
+         radial-gradient(720px 520px at 70% 92%, rgba(185,103,255,.20) 0%, transparent 60%),
+         radial-gradient(560px 420px at 24% 86%, rgba(5,255,161,.10) 0%, transparent 58%);
+  --glass:rgba(255,255,255,.62); --glass-strong:rgba(255,255,255,.92); --glass-soft:rgba(255,255,255,.45);
+  --bd:rgba(185,103,255,.32); --bd-soft:rgba(1,205,254,.22); --inset:rgba(255,255,255,.75);
+  --tx:#241038; --mu:#5E4A78; --ic:#4A3564; --ph:#6E5E85;
+  --acc1:#C22A88; --acc2:#7A3FD1; --link:#0B6E94; --acc-ink:#FFFFFF;
+  --pill1:rgba(255,113,206,.16); --pill2:rgba(1,205,254,.14);
+  --warmc:rgba(255,214,102,.20); --track:rgba(36,16,56,.12);
+  --sb:rgba(194,42,136,.38); --sb-hi:rgba(122,63,209,.55);
+  --green:#0E9F6E; --badge:#C22A88; --danger:#D92B4B;
+  --sh-win:0 30px 60px rgba(90,60,130,.20), 0 0 40px rgba(255,113,206,.14);
+  --sh-card:0 0 0 rgba(0,0,0,0);
+  --sh-acc:0 0 14px rgba(194,42,136,.30);
+  --cap-hov:rgba(194,42,136,.10);
+}
+body[data-th=vaporwave].light .greet h1{background-image:linear-gradient(90deg,#C22A88 0%,#7A3FD1 48%,#0B6E94 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 8px rgba(194,42,136,.30)) drop-shadow(0 0 16px rgba(11,110,148,.22))}
+body[data-th=vaporwave].light .sec-head h2,body[data-th=vaporwave].light .logo{text-shadow:0 0 8px rgba(194,42,136,.22),0 0 16px rgba(11,110,148,.16)}
+body[data-th=vaporwave].light .act,body[data-th=vaporwave].light .btn{text-shadow:0 0 8px rgba(194,42,136,.30),0 0 16px rgba(11,110,148,.22);box-shadow:2px 2px 0 rgba(11,110,148,.35),-2px -2px 0 rgba(194,42,136,.28)}
+body[data-th=vaporwave].light .act:hover,body[data-th=vaporwave].light .btn:hover{background:rgba(194,42,136,.10);box-shadow:0 0 18px rgba(194,42,136,.30),3px 3px 0 rgba(11,110,148,.40),-3px -3px 0 rgba(194,42,136,.32)}
+body[data-th=vaporwave].light .chip.on,body[data-th=vaporwave].light .mini.on,body[data-th=vaporwave].light .tabs button.on{background:rgba(194,42,136,.13);color:#A02570;border:1px solid var(--acc1);box-shadow:0 0 10px rgba(194,42,136,.25);text-shadow:none}
+body[data-th=vaporwave].light nav a.on{background:rgba(194,42,136,.12);border:1px solid rgba(194,42,136,.55);box-shadow:0 0 12px rgba(194,42,136,.22),inset 0 0 10px rgba(11,110,148,.08);color:#A02570}
+body[data-th=vaporwave].light .sim{background:linear-gradient(135deg,#C22A88,#7A3FD1);border:none;color:#FFFFFF;box-shadow:0 0 12px rgba(194,42,136,.30);text-shadow:none}
+body[data-th=vaporwave].light .ph{border:1px solid rgba(11,110,148,.25)}
+body[data-th=vaporwave].light .ph:hover{box-shadow:0 0 14px rgba(194,42,136,.30)}
+body[data-th=vaporwave].light .app::after{background:repeating-linear-gradient(0deg,rgba(122,63,209,.07) 0 1px,transparent 1px 4px),repeating-linear-gradient(90deg,rgba(194,42,136,.07) 0 1px,transparent 1px 40px)}
+body[data-th=vaporwave].light .stage::after{opacity:.5;background:repeating-linear-gradient(90deg,rgba(194,42,136,.42) 0 1px,transparent 1px 44px),repeating-linear-gradient(0deg,rgba(11,110,148,.38) 0 1px,transparent 1px 26px)}
+/* ============ TEMA NEUMORPHISM (stylekit «Neumorphism» — modo dual, R8) ============
+   Monocromo #e0e5ec: cada elemento comparte el color del fondo; una única luz
+   arriba-izquierda (brillo #ffffff, sombra #b8bcc2 abajo-derecha). Convexo =
+   elevado/clicable, cóncavo = pulsado/contenido. Sin bordes, sin degradados en
+   elementos, radio ≥16 px. Acento violeta #6d5dfc solo en texto o filete.
+   Segoe UI como sustituto de Inter (pesos ≤600). Modo dual (DD-14): la
+   referencia prohíbe fondo oscuro, pero el usuario exige versión clara y
+   obscura para las 4 estéticas — la variante oscura adapta el par de luces
+   a base grafito (excepción documentada en plan.md). */
+body[data-th=neu]{
+  --page:#e0e5ec; --app-bg:#e0e5ec;
+  --mesh:none;
+  --glass:#e0e5ec; --glass-strong:#e0e5ec; --glass-soft:#e0e5ec;
+  --bd:rgba(224,229,236,0); --bd-soft:rgba(184,188,194,.22); --inset:rgba(255,255,255,.90);
+  /* contraste medido (auditoría dic 2026): --mu 3.66:1 y --ph 2.07:1 sobre
+     #e0e5ec no cumplían ni AA texto (4.5:1) ni componentes (3:1). Los nuevos
+     valores dan 4.70:1 (--mu, texto secundario/placeholder de la .tbar) y
+     3.04:1 (--ph, placeholders/iconos desactivados). hneu claro ya pasaba
+     (5.55/4.26) y no se toca. */
+  --tx:#414652; --mu:#5E6470; --ic:#565C69; --ph:#7C8290;
+  --acc1:#5546E0; --acc2:#4436C8; --link:#5546E0; --acc-ink:#FFFFFF;
+  --pill1:#e0e5ec; --pill2:#e0e5ec;
+  --warmc:#e0e5ec; --track:#d3d8e0;
+  --sb:rgba(109,93,252,.35); --sb-hi:rgba(109,93,252,.60);
+  --green:#3AA79E; --badge:#ff6b6b; --danger:#E05555;
+  --sh-win:12px 12px 24px #b8bcc2,-12px -12px 24px #ffffff;
+  --sh-card:8px 8px 16px #b8bcc2,-8px -8px 16px #ffffff;
+  --sh-acc:4px 4px 10px #b8bcc2,-4px -4px 10px #ffffff;
+  --cap-hov:rgba(184,188,194,.28);
+  /* doble luz neu: 8px de offset + 16px de blur = 24px de alcance en toda dirección */
+  --pad-app:26px; --gut-scroll:24px;
+}
+body[data-th=neu] .app{background:#e0e5ec}
+body[data-th=neu] .app::before{display:none}
+body[data-th=neu] .glass{background:#e0e5ec;border:none;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:8px 8px 16px #b8bcc2,-8px -8px 16px #ffffff;border-radius:24px;transition:box-shadow .3s ease-in-out}
+body[data-th=neu] .win{border:none;border-radius:20px}
+/* .tbar se pinta con los tokens del tema (--glass-soft/--bd-soft/--mu/--tx/
+   --ic/--cap-hov): la regla base de .tbar ya se adapta a LOS OCHO temas/modos;
+   los overrides solo ajustan estructura (bordes/sombras), nunca colores fijos. */
+body[data-th=neu] .tbar{border-bottom:none}
+body[data-th=neu] .search{background:#e0e5ec;border:none;box-shadow:inset 4px 4px 8px #b8bcc2,inset -4px -4px 8px #ffffff;border-radius:999px}
+body[data-th=neu] .act{background:#e0e5ec;border:none;border-radius:16px;box-shadow:8px 8px 16px #b8bcc2,-8px -8px 16px #ffffff;transition:box-shadow .3s ease-in-out,transform .3s}
+body[data-th=neu] .act:hover{transform:none;box-shadow:4px 4px 8px #b8bcc2,-4px -4px 8px #ffffff}
+body[data-th=neu] .act:active{transform:none;box-shadow:inset 4px 4px 8px #b8bcc2,inset -4px -4px 8px #ffffff}
+body[data-th=neu] .act.warm{border-left:4px solid #5546E0}
+body[data-th=neu] nav a{border:none;border-radius:999px}
+body[data-th=neu] nav a.on{background:#e0e5ec;border:none;box-shadow:inset 3px 3px 6px #b8bcc2,inset -3px -3px 6px #ffffff;color:#5546E0}
+body[data-th=neu] .chip,body[data-th=neu] .mini,body[data-th=neu] .btn,body[data-th=neu] .pill,body[data-th=neu] .icon-btn{border:none;border-radius:999px;background:#e0e5ec;box-shadow:4px 4px 8px #b8bcc2,-4px -4px 8px #ffffff}
+body[data-th=neu] .chip.on,body[data-th=neu] .mini.on,body[data-th=neu] .tabs button.on{background:#e0e5ec;color:#5546E0;box-shadow:inset 3px 3px 6px #b8bcc2,inset -3px -3px 6px #ffffff}
+body[data-th=neu] .btn.danger{background:#e0e5ec;color:#ff6b6b;box-shadow:4px 4px 8px #b8bcc2,-4px -4px 8px #ffffff}
+body[data-th=neu] .mini.danger:hover{background:#e0e5ec;color:#ff6b6b}
+body[data-th=neu] .bar{background:#e0e5ec;box-shadow:inset 2px 2px 5px #b8bcc2,inset -2px -2px 5px #ffffff}
+body[data-th=neu] .bar i{background:rgba(85,70,224,.85)}
+body[data-th=neu] .ph{border-radius:16px;box-shadow:6px 6px 12px #b8bcc2,-6px -6px 12px #ffffff}
+body[data-th=neu] .dup img{border-radius:16px;box-shadow:none}
+body[data-th=neu] .dialog{background:#e0e5ec;border:none;border-radius:24px;box-shadow:12px 12px 24px #b8bcc2,-12px -12px 24px #ffffff}
+body[data-th=neu] #toast{background:#e0e5ec;border:none;box-shadow:8px 8px 16px #b8bcc2,-8px -8px 16px #ffffff}
+body[data-th=neu] .scrim{background:rgba(65,70,82,.35)}
+body[data-th=neu] .user{background:#e0e5ec;border:none;box-shadow:inset 2px 2px 5px #b8bcc2,inset -2px -2px 5px #ffffff}
+body[data-th=neu] .badge{border-radius:999px;box-shadow:2px 2px 4px #b8bcc2,-2px -2px 4px #ffffff}
+body[data-th=neu] .orb{background:radial-gradient(circle at 32% 28%, #FFFFFF 0%, #EEF0F4 55%, #C6CCD6 100%);box-shadow:3px 3px 6px #b8bcc2,-3px -3px 6px #ffffff}
+body[data-th=neu] .orb::after{border-color:rgba(109,93,252,.45)}
+body[data-th=neu] .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #FFFFFF 0%, #DFE3EA 60%, #B8BCC2 100%)}
+/* ============ NEUMORPHISM — variante OSCURA (R8 / DD-14) ============
+   La referencia prohíbe fondo oscuro, pero DD-14 exige modo dual para las 4.
+   Se conserva el mecanismo íntegro —monocromo, luz única arriba-izquierda,
+   convexo/cóncavo, sin bordes, radio ≥16 px— sobre grafito #26292F: brillo
+   #424957 arriba-izquierda, sombra #15171B abajo-derecha. Acento violeta
+   aclarado a #9D8CFF (5.3:1 AA medido sobre grafito). */
+body[data-th=neu]:not(.light){
+  --page:#26292F; --app-bg:#26292F;
+  --mesh:none;
+  --glass:#26292F; --glass-strong:#2A2D34; --glass-soft:#26292F;
+  --bd:rgba(38,41,47,0); --bd-soft:rgba(20,22,26,.35); --inset:rgba(255,255,255,.06);
+  --tx:#E4E6EC; --mu:#9BA1AD; --ic:#C2C7D1; --ph:#7E8490;
+  --acc1:#9D8CFF; --acc2:#B3A1FF; --link:#9D8CFF; --acc-ink:#171A1F;
+  --pill1:#26292F; --pill2:#26292F;
+  --warmc:#26292F; --track:#1E2127;
+  --sb:rgba(157,140,255,.35); --sb-hi:rgba(157,140,255,.60);
+  --green:#45C97E; --badge:#FF6B6B; --danger:#E05555;
+  --sh-win:12px 12px 24px #15171B,-12px -12px 24px #424957;
+  --sh-card:8px 8px 16px #15171B,-8px -8px 16px #424957;
+  --sh-acc:4px 4px 10px #15171B,-4px -4px 10px #424957;
+  --cap-hov:rgba(21,23,27,.60);
+  --pad-app:26px; --gut-scroll:24px;
+}
+body[data-th=neu]:not(.light) .app{background:#26292F}
+body[data-th=neu]:not(.light) .glass{background:#26292F;box-shadow:8px 8px 16px #15171B,-8px -8px 16px #424957}
+/* (neu oscuro: el background ya lo da --glass-soft = #26292F del bloque de tokens) */
+body[data-th=neu]:not(.light) .search{background:#26292F;box-shadow:inset 4px 4px 8px #15171B,inset -4px -4px 8px #424957}
+body[data-th=neu]:not(.light) .act{background:#26292F;box-shadow:8px 8px 16px #15171B,-8px -8px 16px #424957}
+body[data-th=neu]:not(.light) .act:hover{box-shadow:4px 4px 8px #15171B,-4px -4px 8px #424957}
+body[data-th=neu]:not(.light) .act:active{box-shadow:inset 4px 4px 8px #15171B,inset -4px -4px 8px #424957}
+body[data-th=neu]:not(.light) .act.warm{border-left:4px solid #9D8CFF}
+body[data-th=neu]:not(.light) nav a.on{background:#26292F;box-shadow:inset 3px 3px 6px #15171B,inset -3px -3px 6px #424957;color:#9D8CFF}
+body[data-th=neu]:not(.light) .chip,body[data-th=neu]:not(.light) .mini,body[data-th=neu]:not(.light) .btn,body[data-th=neu]:not(.light) .pill,body[data-th=neu]:not(.light) .icon-btn{background:#2E323A;color:#E9EBF1;box-shadow:4px 4px 9px #101318,-4px -4px 9px #4A5160}
+body[data-th=neu]:not(.light) .chip:hover,body[data-th=neu]:not(.light) .mini:hover,body[data-th=neu]:not(.light) .btn:hover,body[data-th=neu]:not(.light) .pill:hover,body[data-th=neu]:not(.light) .icon-btn:hover{background:#353A43}
+body[data-th=neu]:not(.light) .icon-btn .ic{color:#D6DAE3}
+body[data-th=neu]:not(.light) .chip.on,body[data-th=neu]:not(.light) .mini.on,body[data-th=neu]:not(.light) .tabs button.on{background:#26292F;color:#9D8CFF;box-shadow:inset 3px 3px 6px #15171B,inset -3px -3px 6px #424957}
+body[data-th=neu]:not(.light) .btn.danger{background:#2E323A;color:#FF6B6B;box-shadow:4px 4px 9px #101318,-4px -4px 9px #4A5160}
+body[data-th=neu]:not(.light) .mini.danger:hover{background:#26292F;color:#FF6B6B}
+body[data-th=neu]:not(.light) .bar{background:#26292F;box-shadow:inset 2px 2px 5px #15171B,inset -2px -2px 5px #424957}
+body[data-th=neu]:not(.light) .bar i{background:rgba(157,140,255,.85)}
+body[data-th=neu]:not(.light) .ph{box-shadow:6px 6px 12px #15171B,-6px -6px 12px #424957}
+body[data-th=neu]:not(.light) .dialog{background:#2A2D34;box-shadow:12px 12px 24px #14161A,-12px -12px 24px #424957}
+body[data-th=neu]:not(.light) #toast{background:#2A2D34;box-shadow:8px 8px 16px #15171B,-8px -8px 16px #424957}
+body[data-th=neu]:not(.light) .scrim{background:rgba(12,14,18,.60)}
+body[data-th=neu]:not(.light) .user{background:#26292F;box-shadow:inset 2px 2px 5px #15171B,inset -2px -2px 5px #424957}
+body[data-th=neu]:not(.light) .badge{box-shadow:2px 2px 4px #15171B,-2px -2px 4px #424957}
+body[data-th=neu]:not(.light) .orb{background:radial-gradient(circle at 32% 28%, #4A505C 0%, #333842 55%, #22252B 100%);box-shadow:3px 3px 6px #15171B,-3px -3px 6px #424957}
+body[data-th=neu]:not(.light) .orb::after{border-color:rgba(157,140,255,.45)}
+body[data-th=neu]:not(.light) .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #454B57 0%, #31363F 60%, #22252B 100%)}
+/* ============ TEMA HORROR NEO (R7 — fusión de «Horror / Gothic Dark»
+   (designmd.app/library/horror-gothic-dark) con Neumorphism, a petición del
+   usuario 17 dic 2026) ============
+   Base monocroma #1A0000 «deep blood»: cada elemento comparte el color del fondo
+   y una única luz arriba-izquierda modela el relieve (brillo #2A0404, sombra
+   #0A0000). Blackletter Pirata One en títulos (nunca sans limpia), JetBrains Mono
+   en labels y cuerpo. Grano .07 + viñeta; rojo sangre #FF5050 «ganado» solo en
+   momentos de impacto (activo, badges, focus); crimson #8B0000 y marrón #800000
+   de apoyo. Flicker tenue de 9 s en el titular. Modo dual (DD-14): la
+   referencia lo marca ✗/✓, pero el usuario exige versión clara y obscura
+   para las 4 — la variante clara es «horror de hueso/papel» (excepción
+   documentada en plan.md).
+   NOTA: la referencia de Neumorphism prohíbe fondo oscuro («no hay luz que
+   modelar») — esta fusión es decisión explícita del usuario (DD-13). */
+body[data-th=hneu]{
+  --page:#1A0000; --app-bg:#1A0000;
+  --mesh:radial-gradient(120% 100% at 50% 28%, rgba(51,0,0,.40) 0%, transparent 58%),
+         radial-gradient(95% 85% at 50% 50%, transparent 48%, rgba(0,0,0,.62) 100%);
+  --glass:#1A0000; --glass-strong:#1C0202; --glass-soft:#1A0000;
+  --bd:rgba(26,0,0,0); --bd-soft:rgba(8,0,0,.55); --inset:rgba(255,80,80,.05);
+  --tx:#EEDFDF; --mu:#B59A9A; --ic:#D2B2B2; --ph:#7A6060;
+  --acc1:#FF5050; --acc2:#C0392B; --link:#FF6A6A; --acc-ink:#1A0000;
+  --pill1:#1E0202; --pill2:#1E0202;
+  --warmc:rgba(139,0,0,.10); --track:rgba(6,0,0,.65);
+  --sb:rgba(139,0,0,.50); --sb-hi:rgba(255,80,80,.55);
+  --green:#9E3B3B; --badge:#FF5050; --danger:#FF5050;
+  --sh-win:18px 18px 44px #040000,-18px -18px 44px #3A0808;
+  --sh-card:10px 10px 22px #050000,-10px -10px 22px #3A0808;
+  --sh-acc:5px 5px 12px #050000,-5px -5px 12px #320707;
+  --cap-hov:rgba(255,80,80,.08);
+  /* doble luz hneu: 10px + 22px = 32px de alcance; 26px cubre el cuerpo de la
+     sombra (la cola final del blur es casi transparente) */
+  --pad-app:26px; --gut-scroll:26px;
+}
+body[data-th=hneu]{font-family:'JetBrains Mono',ui-monospace,'Cascadia Mono','Courier New',monospace}
+body[data-th=hneu] .logo,body[data-th=hneu] .greet h1,body[data-th=hneu] .sec-head h2{font-family:'Pirata One','UnifrakturMaguntia',Georgia,serif;font-weight:400}
+body[data-th=hneu] .greet h1{font-size:34px;letter-spacing:.02em;color:#F2E4E4;text-shadow:0 0 10px rgba(255,0,0,.45),0 0 26px rgba(139,0,0,.35);animation:hneu-flicker 9s linear infinite}
+@keyframes hneu-flicker{0%,91%,100%{opacity:1}92%{opacity:.5}93%{opacity:.92}94.5%{opacity:.4}96%{opacity:1}}
+body[data-th=hneu] .sec-head h2{font-size:22px;letter-spacing:.03em}
+body[data-th=hneu] .logo{font-size:22px;letter-spacing:.04em}
+body[data-th=hneu] .card h3{text-transform:uppercase;letter-spacing:.16em;font-size:10px}
+body[data-th=hneu] .glass{background:#1A0000;border:none;backdrop-filter:none;-webkit-backdrop-filter:none;border-radius:16px;box-shadow:10px 10px 22px #050000,-10px -10px 22px #3A0808;transition:box-shadow .2s ease-out,transform .2s ease-out}
+body[data-th=hneu] .win{border:none;border-radius:20px}
+body[data-th=hneu] .tbar{border-bottom:none;box-shadow:0 6px 14px -6px #000}
+body[data-th=hneu] .search{background:#1A0000;border:none;border-radius:999px;box-shadow:inset 5px 5px 11px #050000,inset -5px -5px 11px #3A0808}
+body[data-th=hneu] .search:focus-within{box-shadow:inset 5px 5px 11px #050000,inset -5px -5px 11px #3A0808,0 0 0 2px #FF5050}
+body[data-th=hneu] .act{background:#1A0000;border:none;border-radius:16px;box-shadow:10px 10px 22px #050000,-10px -10px 22px #3A0808}
+body[data-th=hneu] .act:hover{transform:scale(1.02);box-shadow:8px 8px 20px #080000,-8px -8px 20px #2E0505,0 0 18px rgba(255,80,80,.14)}
+body[data-th=hneu] .act:active{transform:none;box-shadow:inset 6px 6px 13px #050000,inset -6px -6px 13px #3A0808}
+body[data-th=hneu] .act.warm{border-left:4px solid #8B0000}
+body[data-th=hneu] nav a{border:none;border-radius:999px}
+body[data-th=hneu] nav a.on{background:#1A0000;border:none;box-shadow:inset 4px 4px 9px #050000,inset -4px -4px 9px #3A0808;color:#FF5050;text-shadow:0 0 10px rgba(255,0,0,.40)}
+body[data-th=hneu] .chip,body[data-th=hneu] .mini,body[data-th=hneu] .btn,body[data-th=hneu] .pill,body[data-th=hneu] .icon-btn{border:none;border-radius:999px;background:#240505;color:#F2E4E4;box-shadow:5px 5px 12px #0A0000,-5px -5px 12px #3E0B0B}
+body[data-th=hneu] .chip:hover,body[data-th=hneu] .mini:hover,body[data-th=hneu] .btn:hover,body[data-th=hneu] .pill:hover,body[data-th=hneu] .icon-btn:hover{background:#2C0707;box-shadow:5px 5px 12px #0A0000,-5px -5px 12px #4A0D0D}
+body[data-th=hneu] .icon-btn .ic{color:#E8C9C9}
+body[data-th=hneu] .chip.on,body[data-th=hneu] .mini.on,body[data-th=hneu] .tabs button.on{background:#1A0000;color:#FF5050;box-shadow:inset 4px 4px 9px #050000,inset -4px -4px 9px #3A0808;text-shadow:0 0 8px rgba(255,0,0,.35)}
+body[data-th=hneu] .btn.danger{background:#2A0505;color:#FF5050;box-shadow:5px 5px 12px #050000,-5px -5px 12px #320707,inset 0 0 0 1.5px rgba(255,80,80,.28)}
+body[data-th=hneu] .mini.danger:hover{background:#1A0000;color:#FF5050}
+body[data-th=hneu] #dlgOk{background:linear-gradient(180deg,#A31220,#8B0000);color:#FFE9E9;border:none;border-radius:999px;box-shadow:5px 5px 12px #050000,-5px -5px 12px #320707,0 0 16px rgba(255,80,80,.25);font-weight:700;text-shadow:0 1px 2px rgba(0,0,0,.5)}
+body[data-th=hneu] #dlgOk:hover{background:linear-gradient(180deg,#B21626,#960000);box-shadow:6px 6px 16px #050000,-6px -6px 16px #3A0808,0 0 22px rgba(255,80,80,.35)}
+body[data-th=hneu] #dlgCancel{background:#1A0000;color:#EEDFDF;border:none;border-radius:999px;box-shadow:5px 5px 12px #050000,-5px -5px 12px #320707;font-weight:600}
+body[data-th=hneu] .d-ic{border:none;box-shadow:inset 2px 2px 5px #050000,inset -2px -2px 5px #340707}
+body[data-th=hneu] .bar{background:#1A0000;box-shadow:inset 3px 3px 8px #050000,inset -3px -3px 8px #340707}
+body[data-th=hneu] .bar i{background:linear-gradient(90deg,#800000,#C0392B);box-shadow:0 0 8px rgba(139,0,0,.60)}
+body[data-th=hneu] .badge{background:#FF5050;color:#1A0000;border-radius:999px;box-shadow:2px 2px 5px #080000,-2px -2px 5px #2A0404;font-weight:700}
+body[data-th=hneu] .ph{border-radius:12px;box-shadow:7px 7px 16px #050000,-7px -7px 16px #340707;border:none}
+body[data-th=hneu] .ph:hover{box-shadow:6px 6px 16px #080000,-6px -6px 16px #2E0505,0 0 16px rgba(255,80,80,.12);transform:scale(1.02)}
+body[data-th=hneu] .ph img{filter:saturate(.72) contrast(1.12) brightness(.88)}
+body[data-th=hneu] .dup img{border-radius:12px;box-shadow:none}
+body[data-th=hneu] .dialog{background:#1C0202;border:none;border-radius:20px;box-shadow:14px 14px 30px #060000,-14px -14px 30px #2A0404}
+body[data-th=hneu] #toast{background:#1C0202;border:none;border-radius:16px;box-shadow:10px 10px 22px #060000,-10px -10px 22px #2A0404}
+body[data-th=hneu] .scrim{background:rgba(6,0,0,.72)}
+body[data-th=hneu] .user{background:#1A0000;border:none;border-radius:18px;box-shadow:inset 3px 3px 8px #050000,inset -3px -3px 8px #340707}
+body[data-th=hneu] .orb{background:radial-gradient(circle at 32% 28%, #FF8A8A 0%, #FF5050 26%, #8B0000 62%, #330000 88%, #1A0000 100%);box-shadow:6px 6px 14px #050000,-6px -6px 14px #3A0808,0 0 18px rgba(255,80,80,.40)}
+body[data-th=hneu] .orb::after{border-color:rgba(255,80,80,.40)}
+body[data-th=hneu] .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #FF8A8A 0%, #C0392B 45%, #330000 100%)}
+body[data-th=hneu] .app::after{content:"";position:absolute;inset:0;background:url(textures/grain.jpg) center/300px;opacity:.07;mix-blend-mode:overlay;pointer-events:none}
+body[data-th=hneu] :focus-visible{outline:2px solid #FF5050;outline-offset:2px}
+/* ============ HORROR NEO — variante CLARA (R8 / DD-14: «horror de hueso») ============
+   designmd marca la referencia ✗ para modo claro, pero DD-14 exige modo dual
+   para las 4. Se conserva el mecanismo (monocromo, luz única arriba-izquierda,
+   relieve sin bordes, blackletter, rojo «ganado» solo en impacto) sobre base
+   hueso/papel #E4DCD2: brillo #F7F2EA arriba-izquierda, sombra #BFB2A4 abajo-
+   derecha. El rojo sangre se oscurece a #A31220 (5.8:1 AA medido) y los brillos
+   neón desaparecen: en papel, la sangre se mancha, no brilla. Grano en multiply
+   (.05) = papel viejo; el flicker del titular se mantiene (firma del tema).
+   */
+body[data-th=hneu].light{
+  --page:#E4DCD2; --app-bg:#E4DCD2;
+  --mesh:radial-gradient(120% 100% at 50% 28%, rgba(255,252,246,.55) 0%, transparent 58%),
+         radial-gradient(95% 85% at 50% 50%, transparent 48%, rgba(94,74,64,.30) 100%);
+  --glass:#E4DCD2; --glass-strong:#EAE3DA; --glass-soft:#E4DCD2;
+  --bd:rgba(228,220,210,0); --bd-soft:rgba(120,100,90,.25); --inset:rgba(255,255,255,.55);
+  --tx:#241A1A; --mu:#6B5A56; --ic:#4A3838; --ph:#7A6A62;
+  --acc1:#A31220; --acc2:#7A0C18; --link:#A31220; --acc-ink:#F7F1E8;
+  --pill1:#E4DCD2; --pill2:#E4DCD2;
+  --warmc:rgba(139,0,0,.06); --track:rgba(36,26,26,.14);
+  --sb:#A08D80; --sb-hi:#A31220;
+  --green:#5F7A5A; --badge:#A31220; --danger:#A31220;
+  --sh-win:18px 18px 44px #BFB2A4,-18px -18px 44px #F7F2EA;
+  --sh-card:10px 10px 22px #C4B8AC,-10px -10px 22px #F5EFE7;
+  --sh-acc:5px 5px 12px #C4B8AC,-5px -5px 12px #F5EFE7;
+  --cap-hov:rgba(163,18,32,.08);
+  --pad-app:26px; --gut-scroll:26px;
+}
+body[data-th=hneu].light .greet h1{color:#2E1414;text-shadow:0 0 8px rgba(163,18,32,.18)}
+body[data-th=hneu].light .glass{background:#E4DCD2;box-shadow:10px 10px 22px #C4B8AC,-10px -10px 22px #F5EFE7}
+body[data-th=hneu].light .tbar{box-shadow:0 6px 14px -6px rgba(94,74,64,.4)}
+body[data-th=hneu].light .search{background:#E4DCD2;box-shadow:inset 5px 5px 11px #BFB2A4,inset -5px -5px 11px #F7F2EA}
+body[data-th=hneu].light .search:focus-within{box-shadow:inset 5px 5px 11px #BFB2A4,inset -5px -5px 11px #F7F2EA,0 0 0 2px #A31220}
+body[data-th=hneu].light .act{background:#E4DCD2;box-shadow:10px 10px 22px #C4B8AC,-10px -10px 22px #F5EFE7}
+body[data-th=hneu].light .act:hover{box-shadow:8px 8px 20px #B4A798,-8px -8px 20px #F7F2EA}
+body[data-th=hneu].light .act:active{box-shadow:inset 6px 6px 13px #BFB2A4,inset -6px -6px 13px #F7F2EA}
+body[data-th=hneu].light nav a.on{background:#E4DCD2;box-shadow:inset 4px 4px 9px #BFB2A4,inset -4px -4px 9px #F7F2EA;color:#A31220;text-shadow:none}
+/* botones con relieve real: antes compartían el fondo exacto de la página
+   (#E4DCD2) y parecían invisibles; degradado + sombra más marcada + hairline
+   los separan del fondo sin romper la estética neumórfica */
+body[data-th=hneu].light .chip,body[data-th=hneu].light .mini,body[data-th=hneu].light .btn,body[data-th=hneu].light .pill,body[data-th=hneu].light .icon-btn{background:linear-gradient(145deg,#F0E8DE,#D9CFC2);box-shadow:5px 5px 12px #B4A798,-5px -5px 12px #FBF7F0;border:1px solid rgba(255,255,255,.55);color:#33201E}
+body[data-th=hneu].light .chip:hover,body[data-th=hneu].light .mini:hover,body[data-th=hneu].light .btn:hover,body[data-th=hneu].light .pill:hover,body[data-th=hneu].light .icon-btn:hover{filter:brightness(1.05)}
+body[data-th=hneu].light .chip:active,body[data-th=hneu].light .mini:active,body[data-th=hneu].light .btn:active,body[data-th=hneu].light .pill:active,body[data-th=hneu].light .icon-btn:active{box-shadow:inset 4px 4px 9px #BFB2A4,inset -4px -4px 9px #F7F2EA;filter:none}
+body[data-th=hneu].light .btn.pri{background:linear-gradient(180deg,#A31220,#7A0C18);color:#FFE9E9;border-color:transparent}
+body[data-th=hneu].light .chip.on,body[data-th=hneu].light .mini.on,body[data-th=hneu].light .tabs button.on{background:#E4DCD2;color:#A31220;box-shadow:inset 4px 4px 9px #BFB2A4,inset -4px -4px 9px #F7F2EA;text-shadow:none}
+body[data-th=hneu].light .btn.danger{background:linear-gradient(145deg,#F0E8DE,#D9CFC2);color:#8A0E1B;box-shadow:5px 5px 12px #B4A798,-5px -5px 12px #FBF7F0;border:1px solid rgba(255,255,255,.55)}
+body[data-th=hneu].light .mini.danger:hover{color:#A31220}
+body[data-th=hneu].light #dlgOk{background:linear-gradient(180deg,#A31220,#7A0C18);color:#FFE9E9;box-shadow:5px 5px 12px #B4A798,-5px -5px 12px #F5EFE7;text-shadow:0 1px 2px rgba(0,0,0,.35)}
+body[data-th=hneu].light #dlgOk:hover{background:linear-gradient(180deg,#B21626,#8A0E1B);box-shadow:6px 6px 16px #A99C8E,-6px -6px 16px #F7F2EA}
+body[data-th=hneu].light #dlgCancel{background:#E4DCD2;color:#241A1A;box-shadow:5px 5px 12px #C4B8AC,-5px -5px 12px #F5EFE7}
+body[data-th=hneu].light .d-ic{box-shadow:inset 2px 2px 5px #BFB2A4,inset -2px -2px 5px #F5EFE7}
+body[data-th=hneu].light .bar{background:#E4DCD2;box-shadow:inset 3px 3px 8px #BFB2A4,inset -3px -3px 8px #F5EFE7}
+body[data-th=hneu].light .bar i{background:linear-gradient(90deg,#7A0C18,#A31220);box-shadow:none}
+body[data-th=hneu].light .badge{background:#A31220;color:#F7F1E8;box-shadow:2px 2px 5px #B4A798,-2px -2px 5px #F5EFE7}
+body[data-th=hneu].light .ph{box-shadow:7px 7px 16px #C4B8AC,-7px -7px 16px #F5EFE7}
+body[data-th=hneu].light .ph:hover{box-shadow:6px 6px 16px #B4A798,-6px -6px 16px #F7F2EA}
+body[data-th=hneu].light .ph img{filter:saturate(.6) contrast(1.12) brightness(.95) sepia(.18)}
+body[data-th=hneu].light .dialog{background:#EAE3DA;box-shadow:14px 14px 30px #B4A798,-14px -14px 30px #F7F2EA}
+body[data-th=hneu].light #toast{background:#EAE3DA;box-shadow:10px 10px 22px #B4A798,-10px -10px 22px #F7F2EA}
+body[data-th=hneu].light .scrim{background:rgba(58,44,40,.45)}
+body[data-th=hneu].light .user{background:#E4DCD2;box-shadow:inset 3px 3px 8px #BFB2A4,inset -3px -3px 8px #F5EFE7}
+body[data-th=hneu].light .orb{background:radial-gradient(circle at 32% 28%, #F5EFE7 0%, #D9A79E 30%, #A31220 68%, #4A060C 100%);box-shadow:6px 6px 14px #B4A798,-6px -6px 14px #F5EFE7}
+body[data-th=hneu].light .orb::after{border-color:rgba(163,18,32,.45)}
+body[data-th=hneu].light .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #F5EFE7 0%, #C96A5E 45%, #5E0A12 100%)}
+body[data-th=hneu].light .app::after{opacity:.05;mix-blend-mode:multiply}
+body[data-th=hneu].light :focus-visible{outline:2px solid #A31220;outline-offset:2px}
+
+/* ==================== TEMA 5: HYPERGLASS (FIEL A RUSTYFILES) ====================
+   Diseñado a partir del motor óptico real de rustyfiles (`rf-glass/glass.hlsl`,
+   `rf-glass/gpu.rs`, `rf-app/theme.rs`, `rf-app/liquid.rs` y `rf-ui/tokens.rs`):
+     • Arquitectura de hoja de cristal continua sin burbujas flotantes: barra
+       lateral translúcida + separadores arquitectónicos de 1 px + lienzo de
+       contenido calmado + barra superior integrada (como en rustyfiles).
+     • Cristal acromático puro (dispersion = 0): obsidiana ahumada (#141418) en
+       oscuro y platino-nieve escarchado (#FFFFFF @ 70%) en claro, sobre ondas
+       de seda monocromas con refracción óptica en el perímetro (-135°).
+     • «HyperGlass Lenses» (`ApplyLens`): las cápsulas activas (navegación,
+       filtros, pestañas) se elevan como lentes de cristal claro sobre el panel
+       escarchado con filo especular arriba-izquierda, bisel oscuro opuesto y
+       sombra suave proyectada.
+     • Controles líquidos (`liquid.rs`): sliders con pulgar en cápsula blanca
+       (22×14 px) que se expande a lente de cristal translúcido al arrastrarlo.
+     • 5 parámetros ajustables en vivo desde Ajustes: escarcha, tinte,
+       refracción de borde, saturación y velo de superficie. */
+body[data-th=hyperglass] {
+  --hg-blur: 18px;
+  --hg-sat: 195%;
+  --hg-refract-op: 0.72;
+  --hg-side-bg: rgba(24, 24, 28, 0.24);
+  --hg-bar-bg: rgba(20, 20, 24, 0.34);
+  --hg-content-bg: rgba(16, 16, 20, 0.42);
+  --hg-addr-bg: rgba(255, 255, 255, 0.055);
+  --hg-tile-bg: rgba(255, 255, 255, 0.048);
+  --hg-tile-hov: rgba(255, 255, 255, 0.082);
+  --hg-lens-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.145) 0%, rgba(255, 255, 255, 0.068) 54%, rgba(255, 255, 255, 0.036) 100%);
+  --hg-lens-bd: rgba(255, 255, 255, 0.23);
+  --hg-lens-sh: inset 1px 1px 0 rgba(255, 255, 255, 0.34), inset -1px -1px 0 rgba(0, 0, 0, 0.42), 0 2px 9px rgba(0, 0, 0, 0.36);
+
+  --page: #0A0A0C;
+  --app-bg: #0B0B0D;
+  --mesh: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 1000' preserveAspectRatio='none'%3E%3Cdefs%3E%3CradialGradient id='g1' cx='24%25' cy='18%25' r='52%25'%3E%3Cstop offset='0%25' stop-color='%232e2e32' stop-opacity='.56'/%3E%3Cstop offset='55%25' stop-color='%23161619' stop-opacity='.24'/%3E%3Cstop offset='100%25' stop-color='%230a0a0c' stop-opacity='0'/%3E%3C/radialGradient%3E%3CradialGradient id='g2' cx='82%25' cy='80%25' r='50%25'%3E%3Cstop offset='0%25' stop-color='%232a2a2e' stop-opacity='.48'/%3E%3Cstop offset='100%25' stop-color='%230a0a0c' stop-opacity='0'/%3E%3C/radialGradient%3E%3ClinearGradient id='rb' x1='0' y1='1' x2='1' y2='0'%3E%3Cstop offset='0%25' stop-color='%23ffffff' stop-opacity='0'/%3E%3Cstop offset='38%25' stop-color='%23d8d8dc' stop-opacity='.20'/%3E%3Cstop offset='52%25' stop-color='%23ffffff' stop-opacity='.32'/%3E%3Cstop offset='66%25' stop-color='%239c9ca2' stop-opacity='.14'/%3E%3Cstop offset='100%25' stop-color='%23ffffff' stop-opacity='0'/%3E%3C/linearGradient%3E%3Cfilter id='b1'%3E%3CfeGaussianBlur stdDeviation='22'/%3E%3C/filter%3E%3Cfilter id='b2'%3E%3CfeGaussianBlur stdDeviation='4.5'/%3E%3C/filter%3E%3C/defs%3E%3Crect width='1600' height='1000' fill='%230a0a0c'/%3E%3Crect width='1600' height='1000' fill='url(%23g1)'/%3E%3Crect width='1600' height='1000' fill='url(%23g2)'/%3E%3Cpath d='M-120,760 C240,610 540,180 1120,90 C1340,55 1510,160 1720,40' fill='none' stroke='url(%23rb)' stroke-width='92' filter='url(%23b1)' opacity='.78'/%3E%3Cpath d='M120,1040 C480,840 940,940 1280,680 C1460,540 1560,440 1700,360' fill='none' stroke='url(%23rb)' stroke-width='74' filter='url(%23b1)' opacity='.62'/%3E%3Cpath d='M-20,32 C340,8 780,64 1140,16 C1320,-6 1460,28 1620,10' fill='none' stroke='%23ffffff' stroke-width='5' filter='url(%23b2)' opacity='.22'/%3E%3Cpath d='M80,992 C320,964 490,996 760,972 C980,952 1190,996 1480,970' fill='none' stroke='%23ffffff' stroke-width='5' filter='url(%23b2)' opacity='.28'/%3E%3Cpath d='M1586,260 C1568,420 1594,620 1572,860' fill='none' stroke='%23ffffff' stroke-width='4' filter='url(%23b2)' opacity='.20'/%3E%3C/svg%3E");
+  --glass: rgba(24, 24, 28, 0.54);
+  --glass-strong: rgba(28, 28, 30, 0.84);
+  --glass-soft: rgba(255, 255, 255, 0.055);
+  --bd: rgba(255, 255, 255, 0.11);
+  --bd-soft: rgba(255, 255, 255, 0.075);
+  --inset: rgba(255, 255, 255, 0.14);
+  --tx: rgba(255, 255, 255, 0.94);
+  --mu: rgba(255, 255, 255, 0.64);
+  --ic: rgba(255, 255, 255, 0.80);
+  --ph: rgba(255, 255, 255, 0.44);
+  --acc1: #B49BFF;
+  --acc2: #9575F6;
+  --link: #C4B0FF;
+  --acc-ink: #0E0C16;
+  --pill1: rgba(255, 255, 255, 0.11);
+  --pill2: rgba(255, 255, 255, 0.05);
+  --warmc: rgba(255, 255, 255, 0.06);
+  --track: rgba(255, 255, 255, 0.16);
+  --sb: rgba(255, 255, 255, 0.22);
+  --sb-hi: rgba(255, 255, 255, 0.46);
+  --green: #30D158;
+  --badge: #B49BFF;
+  --danger: #FF6961;
+  --sh-win: 0 24px 60px rgba(0, 0, 0, 0.62);
+  --sh-card: 0 2px 12px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --sh-acc: 0 2px 10px rgba(0, 0, 0, 0.32);
+  --cap-hov: rgba(255, 255, 255, 0.08);
+  --pad-app: 0px;
+  --gut-scroll: 18px;
+}
+
+/* Hoja continua de cristal + fondo estático de estudio (sin animación drift) */
+body[data-th=hyperglass] .app {
+  gap: 0;
+  padding: 0;
+  background: var(--app-bg);
+}
+body[data-th=hyperglass] .app::before {
+  animation: none !important;
+  transform: none !important;
+  background-size: cover;
+  filter: saturate(var(--hg-sat));
+}
+/* Refracción perimetral óptica (-135° arriba-izquierda, inspirada en glass.hlsl) */
+body[data-th=hyperglass] .app::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 25;
+  opacity: var(--hg-refract-op);
+  box-shadow:
+    inset 1.5px 1.5px 0 rgba(255, 255, 255, 0.24),
+    inset -1px -1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 0 26px rgba(255, 255, 255, 0.055),
+    inset 0 -18px 28px -14px rgba(255, 255, 255, 0.09);
+}
+
+/* Paneles principales integrados sin huecos ni burbujas flotantes */
+body[data-th=hyperglass] .col-side.glass {
+  border-radius: 0;
+  border: none;
+  border-right: 1px solid var(--bd-soft);
+  background: var(--hg-side-bg);
+  box-shadow: none;
+  backdrop-filter: blur(var(--hg-blur)) saturate(var(--hg-sat));
+  -webkit-backdrop-filter: blur(var(--hg-blur)) saturate(var(--hg-sat));
+  padding: 14px 10px;
+}
+body[data-th=hyperglass].nav-colapsada .app {
+  grid-template-columns: 66px minmax(0, 1fr) 284px;
+}
+body[data-th=hyperglass].nav-colapsada.right-colapsada .app {
+  grid-template-columns: 66px minmax(0, 1fr);
+}
+body[data-th=hyperglass] .topbar.glass {
+  border-radius: 0;
+  margin-bottom: 0;
+  height: 54px;
+  padding: 0 18px;
+  border: none;
+  border-bottom: 1px solid var(--bd-soft);
+  background: var(--hg-bar-bg);
+  box-shadow: none;
+  backdrop-filter: blur(var(--hg-blur)) saturate(var(--hg-sat));
+  -webkit-backdrop-filter: blur(var(--hg-blur)) saturate(var(--hg-sat));
+}
+body[data-th=hyperglass] .topbar .search {
+  height: 36px;
+  border-radius: 10px;
+  padding: 0 12px;
+  background: var(--hg-addr-bg);
+  border: 1px solid var(--bd);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+body[data-th=hyperglass] .topbar .search:focus-within {
+  border-color: color-mix(in srgb, var(--acc1) 65%, var(--bd));
+  background: color-mix(in srgb, var(--hg-addr-bg) 80%, rgba(255, 255, 255, 0.07));
+}
+body[data-th=hyperglass] .mid-scroll {
+  background: var(--hg-content-bg);
+  backdrop-filter: blur(calc(var(--hg-blur) * 0.8)) saturate(var(--hg-sat));
+  -webkit-backdrop-filter: blur(calc(var(--hg-blur) * 0.8)) saturate(var(--hg-sat));
+  padding: 16px 22px 24px;
+}
+body[data-th=hyperglass] #colRight {
+  border-left: 1px solid var(--bd-soft);
+  background: var(--hg-side-bg);
+  backdrop-filter: blur(var(--hg-blur)) saturate(var(--hg-sat));
+  -webkit-backdrop-filter: blur(var(--hg-blur)) saturate(var(--hg-sat));
+  padding: 14px 14px 18px;
+}
+@media (max-width: 1080px) {
+  body[data-th=hyperglass]:not(.right-colapsada) #colRight {
+    border-radius: 14px;
+    border: 1px solid var(--bd);
+    background: var(--glass-strong);
+    box-shadow: var(--sh-win);
+  }
+}
+
+/* Tarjetas, paneles y tiles Fluent sobre HyperGlass (radio 12 px, sobrios) */
+body[data-th=hyperglass] .glass {
+  border-radius: 12px;
+  background: var(--hg-tile-bg);
+  border: 1px solid var(--bd);
+  box-shadow: var(--sh-card);
+  backdrop-filter: blur(var(--hg-blur)) saturate(var(--hg-sat));
+  -webkit-backdrop-filter: blur(var(--hg-blur)) saturate(var(--hg-sat));
+}
+body[data-th=hyperglass] .card.glass,
+body[data-th=hyperglass] .panel.glass,
+body[data-th=hyperglass] .stat.glass {
+  background: var(--hg-tile-bg);
+  border: 1px solid var(--bd);
+  box-shadow: var(--sh-card);
+}
+body[data-th=hyperglass] .card-t.glass,
+body[data-th=hyperglass] .folder-card.glass {
+  border-radius: 10px;
+  background: var(--hg-tile-bg);
+  border: 1px solid var(--bd-soft);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+body[data-th=hyperglass] .card-t.glass:hover,
+body[data-th=hyperglass] .folder-card.glass:hover {
+  background: var(--hg-tile-hov);
+  border-color: var(--bd);
+}
+body[data-th=hyperglass] .user {
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--bd-soft);
+}
+
+/* Lentes HyperGlass (`ApplyLens` de glass.hlsl): cápsulas de cristal claro elevado */
+body[data-th=hyperglass] nav a {
+  border-radius: 999px;
+  padding: 8px 12px;
+  transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+body[data-th=hyperglass] nav a:hover {
+  background: rgba(255, 255, 255, 0.065);
+}
+body[data-th=hyperglass] nav a.on {
+  background: var(--hg-lens-bg);
+  border: 1px solid var(--hg-lens-bd);
+  box-shadow: var(--hg-lens-sh);
+  color: #FFFFFF;
+  font-weight: 600;
+}
+body[data-th=hyperglass] nav a.on .ic {
+  color: var(--acc1);
+}
+body[data-th=hyperglass] .chip,
+body[data-th=hyperglass] .btn,
+body[data-th=hyperglass] .mini,
+body[data-th=hyperglass] .pill,
+body[data-th=hyperglass] .icon-btn,
+body[data-th=hyperglass] .btn-collapse {
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--bd);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+body[data-th=hyperglass] .chip:hover,
+body[data-th=hyperglass] .btn:hover,
+body[data-th=hyperglass] .mini:hover,
+body[data-th=hyperglass] .icon-btn:hover,
+body[data-th=hyperglass] .btn-collapse:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.20);
+}
+body[data-th=hyperglass] .chip.on,
+body[data-th=hyperglass] .mini.on,
+body[data-th=hyperglass] .tabs button.on,
+body[data-th=hyperglass] .gt-p.on {
+  background: var(--hg-lens-bg);
+  border: 1px solid var(--hg-lens-bd);
+  box-shadow: var(--hg-lens-sh);
+  color: #FFFFFF;
+  font-weight: 600;
+}
+body[data-th=hyperglass] .btn.pri {
+  background: var(--acc1);
+  color: var(--acc-ink);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), 0 2px 10px rgba(0, 0, 0, 0.28);
+  font-weight: 600;
+}
+body[data-th=hyperglass] .btn.pri:hover {
+  background: var(--acc1);
+  border-color: rgba(255, 255, 255, 0.42);
+  filter: brightness(1.06);
+}
+body[data-th=hyperglass] .btn.danger {
+  background: rgba(224, 58, 52, 0.90);
+  color: #FFFFFF;
+  border: 1px solid rgba(255, 165, 160, 0.42);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 2px 10px rgba(180, 26, 22, 0.34);
+  font-weight: 600;
+}
+body[data-th=hyperglass] .btn.danger:hover {
+  background: #F04438;
+  color: #FFFFFF;
+  border-color: rgba(255, 185, 180, 0.56);
+}
+body[data-th=hyperglass] .mini.danger {
+  background: rgba(255, 95, 86, 0.14);
+  color: #FF8A82;
+  border: 1px solid rgba(255, 105, 97, 0.34);
+}
+body[data-th=hyperglass] .mini.danger:hover {
+  background: #E03A34;
+  color: #FFFFFF;
+  border-color: transparent;
+}
+body[data-th=hyperglass] .chip.pri-chip {
+  background: rgba(48, 209, 88, 0.18);
+  border-color: rgba(48, 209, 88, 0.48);
+  color: #E8FFF0;
+  font-weight: 600;
+}
+body[data-th=hyperglass] .chip.pri-chip:hover {
+  background: var(--green);
+  color: #071A0E;
+  border-color: transparent;
+}
+body[data-th=hyperglass] .btn.ghost {
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--tx);
+  border-color: var(--bd-soft);
+}
+body[data-th=hyperglass] .btn.ghost:hover {
+  background: rgba(255, 255, 255, 0.11);
+}
+
+/* Miniaturas y selección tipo `grid.png` de rustyfiles */
+body[data-th=hyperglass] .ph {
+  border-radius: 10px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+}
+body[data-th=hyperglass] .ph.sel,
+body[data-th=hyperglass] .card-t.sel,
+body[data-th=hyperglass] .folder-card.sel {
+  outline: 1.5px solid color-mix(in srgb, var(--acc1) 78%, transparent);
+  outline-offset: -1.5px;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--acc1) 18%, transparent), 0 4px 16px rgba(0, 0, 0, 0.28);
+}
+
+/* Popups, barras flotantes y menús densos (`tokens.rs` + `liquid.rs`) */
+body[data-th=hyperglass] .dialog,
+body[data-th=hyperglass] .dd-menu,
+body[data-th=hyperglass] .visor-panel.glass,
+body[data-th=hyperglass] #toast {
+  border-radius: 14px;
+  background: var(--glass-strong);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.52), inset 1px 1px 0 rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(26px) saturate(185%);
+  -webkit-backdrop-filter: blur(26px) saturate(185%);
+}
+body[data-th=hyperglass] .dd-opt {
+  border-radius: 999px;
+}
+body[data-th=hyperglass] .dd-opt:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+body[data-th=hyperglass] .selbar.glass {
+  position: absolute;
+  border-radius: 999px;
+  background: rgba(24, 24, 28, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.20);
+  box-shadow: var(--hg-lens-sh), 0 12px 34px rgba(0, 0, 0, 0.45);
+}
+body[data-th=hyperglass] .prog.glass {
+  position: fixed;
+  border-radius: 14px 0 0 14px;
+  background: rgba(24, 24, 28, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-right: none;
+}
+body[data-th=hyperglass] .tema-sticky {
+  background: rgba(18, 18, 22, 0.80);
+  border: 1px solid var(--bd-soft);
+  border-top: none;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+}
+body[data-th=hyperglass] .orb,
+body[data-th=hyperglass] .tbar .orb-sm {
+  background: radial-gradient(circle at 30% 26%, #FFFFFF 0%, #D8D4EC 34%, #8E83B8 68%, #262530 100%);
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.9), 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+/* Controles líquidos de rustyfiles (`liquid.rs`): sliders de cápsula → lente de cristal */
+body[data-th=hyperglass] input[type="range"].gt-range,
+body[data-th=hyperglass] input[type="range"].hg-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--acc1) 0%, var(--acc1) var(--hg-pct, 50%), var(--track) var(--hg-pct, 50%), var(--track) 100%);
+  outline: none;
+  cursor: pointer;
+}
+body[data-th=hyperglass] input[type="range"].gt-range::-webkit-slider-thumb,
+body[data-th=hyperglass] input[type="range"].hg-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 22px;
+  height: 14px;
+  border-radius: 999px;
+  background: #FFFFFF;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.26);
+  transition: width 0.14s ease, height 0.14s ease, background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+body[data-th=hyperglass] input[type="range"].gt-range:active::-webkit-slider-thumb,
+body[data-th=hyperglass] input[type="range"].hg-range:active::-webkit-slider-thumb {
+  width: 30px;
+  height: 19px;
+  background: rgba(255, 255, 255, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.28);
+}
+
+/* HyperGlass CLARO (fiel a `projects-light.png` de rustyfiles):
+   cristal platino-nieve escarchado (#FFFFFF @ 70%), sin tinte azulado,
+   divisores negros al 8 % y lentes blancas elevadas con brillo superior-izquierdo */
+body[data-th=hyperglass].light {
+  --hg-side-bg: rgba(243, 244, 246, 0.26);
+  --hg-bar-bg: rgba(248, 249, 251, 0.42);
+  --hg-content-bg: rgba(255, 255, 255, 0.46);
+  --hg-addr-bg: rgba(255, 255, 255, 0.58);
+  --hg-tile-bg: rgba(255, 255, 255, 0.56);
+  --hg-tile-hov: rgba(255, 255, 255, 0.78);
+  --hg-lens-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.94) 0%, rgba(255, 255, 255, 0.76) 56%, rgba(244, 245, 248, 0.70) 100%);
+  --hg-lens-bd: rgba(255, 255, 255, 0.94);
+  --hg-lens-sh: inset 1px 1px 0 rgba(255, 255, 255, 1.0), inset -1px -1px 0 rgba(0, 0, 0, 0.11), 0 2px 9px rgba(0, 0, 0, 0.13);
+
+  --page: #D2D3D5;
+  --app-bg: #DCDEE0;
+  --mesh: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 1000' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='bg' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23c8c9cb'/%3E%3Cstop offset='46%25' stop-color='%23e4e4e6'/%3E%3Cstop offset='100%25' stop-color='%23cfd0d2'/%3E%3C/linearGradient%3E%3ClinearGradient id='sw' x1='0' y1='1' x2='1' y2='0'%3E%3Cstop offset='0%25' stop-color='%237e7f82' stop-opacity='0'/%3E%3Cstop offset='35%25' stop-color='%236f7074' stop-opacity='.30'/%3E%3Cstop offset='52%25' stop-color='%23ffffff' stop-opacity='.82'/%3E%3Cstop offset='72%25' stop-color='%238c8d90' stop-opacity='.22'/%3E%3Cstop offset='100%25' stop-color='%23ffffff' stop-opacity='0'/%3E%3C/linearGradient%3E%3Cfilter id='b1'%3E%3CfeGaussianBlur stdDeviation='24'/%3E%3C/filter%3E%3Cfilter id='b2'%3E%3CfeGaussianBlur stdDeviation='4.5'/%3E%3C/filter%3E%3C/defs%3E%3Crect width='1600' height='1000' fill='url(%23bg)'/%3E%3Cpath d='M-120,760 C240,610 540,180 1120,90 C1340,55 1510,160 1720,40' fill='none' stroke='url(%23sw)' stroke-width='108' filter='url(%23b1)' opacity='.90'/%3E%3Cpath d='M120,1040 C480,840 940,940 1280,680 C1460,540 1560,440 1700,360' fill='none' stroke='url(%23sw)' stroke-width='88' filter='url(%23b1)' opacity='.84'/%3E%3Cpath d='M-20,30 C340,10 780,62 1140,18 C1320,-4 1460,26 1620,12' fill='none' stroke='%23ffffff' stroke-width='7' filter='url(%23b2)' opacity='.85'/%3E%3Cpath d='M80,990 C320,962 490,994 760,970 C980,950 1190,994 1480,968' fill='none' stroke='%23ffffff' stroke-width='7' filter='url(%23b2)' opacity='.82'/%3E%3Cpath d='M1584,260 C1566,420 1592,620 1570,860' fill='none' stroke='%23ffffff' stroke-width='6' filter='url(%23b2)' opacity='.76'/%3E%3C/svg%3E");
+  --glass: rgba(255, 255, 255, 0.62);
+  --glass-strong: rgba(245, 245, 247, 0.88);
+  --glass-soft: rgba(0, 0, 0, 0.045);
+  --bd: rgba(0, 0, 0, 0.09);
+  --bd-soft: rgba(0, 0, 0, 0.075);
+  --inset: rgba(255, 255, 255, 0.92);
+  --tx: rgba(0, 0, 0, 0.90);
+  --mu: rgba(0, 0, 0, 0.60);
+  --ic: rgba(0, 0, 0, 0.74);
+  --ph: rgba(0, 0, 0, 0.44);
+  --acc1: #6E56B8;
+  --acc2: #5841A3;
+  --link: #5E47A8;
+  --acc-ink: #FFFFFF;
+  --pill1: rgba(255, 255, 255, 0.84);
+  --pill2: rgba(0, 0, 0, 0.05);
+  --warmc: rgba(255, 255, 255, 0.56);
+  --track: rgba(0, 0, 0, 0.14);
+  --sb: rgba(0, 0, 0, 0.20);
+  --sb-hi: rgba(0, 0, 0, 0.44);
+  --green: #1E8E3E;
+  --badge: #6E56B8;
+  --danger: #C42B1C;
+  --sh-win: 0 22px 54px rgba(0, 0, 0, 0.14);
+  --sh-card: 0 2px 10px rgba(0, 0, 0, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.88);
+  --sh-acc: 0 2px 10px rgba(0, 0, 0, 0.12);
+  --cap-hov: rgba(0, 0, 0, 0.06);
+}
+body[data-th=hyperglass].light .app::after {
+  box-shadow:
+    inset 1.5px 1.5px 0 rgba(255, 255, 255, 0.92),
+    inset -1px -1px 0 rgba(0, 0, 0, 0.10),
+    inset 0 0 24px rgba(255, 255, 255, 0.36),
+    inset 0 -16px 26px -14px rgba(0, 0, 0, 0.07);
+}
+body[data-th=hyperglass].light .topbar .search {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.90), 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+body[data-th=hyperglass].light .user {
+  background: rgba(255, 255, 255, 0.42);
+  border: 1px solid rgba(0, 0, 0, 0.07);
+}
+body[data-th=hyperglass].light nav a:hover {
+  background: rgba(0, 0, 0, 0.045);
+}
+body[data-th=hyperglass].light nav a.on {
+  color: #111216;
+}
+body[data-th=hyperglass].light nav a.on .ic {
+  color: var(--acc1);
+}
+body[data-th=hyperglass].light .chip,
+body[data-th=hyperglass].light .btn,
+body[data-th=hyperglass].light .mini,
+body[data-th=hyperglass].light .pill,
+body[data-th=hyperglass].light .icon-btn,
+body[data-th=hyperglass].light .btn-collapse {
+  background: rgba(255, 255, 255, 0.56);
+  border: 1px solid rgba(0, 0, 0, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.90), 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+body[data-th=hyperglass].light .chip:hover,
+body[data-th=hyperglass].light .btn:hover,
+body[data-th=hyperglass].light .mini:hover,
+body[data-th=hyperglass].light .icon-btn:hover,
+body[data-th=hyperglass].light .btn-collapse:hover {
+  background: rgba(255, 255, 255, 0.80);
+  border-color: rgba(0, 0, 0, 0.14);
+}
+body[data-th=hyperglass].light .chip.on,
+body[data-th=hyperglass].light .mini.on,
+body[data-th=hyperglass].light .tabs button.on,
+body[data-th=hyperglass].light .gt-p.on {
+  background: var(--hg-lens-bg);
+  border: 1px solid var(--hg-lens-bd);
+  box-shadow: var(--hg-lens-sh);
+  color: #111216;
+}
+body[data-th=hyperglass].light .btn.pri {
+  background: var(--acc1);
+  color: #FFFFFF;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 2px 8px rgba(90, 68, 160, 0.24);
+}
+body[data-th=hyperglass].light .btn.pri:hover {
+  background: var(--acc2);
+  color: #FFFFFF;
+  border-color: rgba(0, 0, 0, 0.12);
+}
+body[data-th=hyperglass].light .btn.danger {
+  background: #C42B1C;
+  color: #FFFFFF;
+  border: 1px solid rgba(120, 18, 12, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 2px 10px rgba(196, 43, 28, 0.28);
+  font-weight: 600;
+}
+body[data-th=hyperglass].light .btn.danger:hover {
+  background: #A82215;
+  color: #FFFFFF;
+  border-color: rgba(120, 18, 12, 0.28);
+}
+body[data-th=hyperglass].light .mini.danger {
+  background: rgba(196, 43, 28, 0.09);
+  color: #B42318;
+  border: 1px solid rgba(196, 43, 28, 0.30);
+}
+body[data-th=hyperglass].light .mini.danger:hover {
+  background: #C42B1C;
+  color: #FFFFFF;
+  border-color: transparent;
+}
+body[data-th=hyperglass].light .chip.pri-chip {
+  background: rgba(30, 142, 62, 0.14);
+  border-color: rgba(30, 142, 62, 0.44);
+  color: #115E28;
+  font-weight: 600;
+}
+body[data-th=hyperglass].light .chip.pri-chip:hover {
+  background: var(--green);
+  color: #FFFFFF;
+  border-color: transparent;
+}
+body[data-th=hyperglass].light .btn.ghost {
+  background: rgba(0, 0, 0, 0.045);
+  color: var(--tx);
+  border-color: rgba(0, 0, 0, 0.10);
+}
+body[data-th=hyperglass].light .btn.ghost:hover {
+  background: rgba(0, 0, 0, 0.09);
+}
+body[data-th=hyperglass].light .dialog,
+body[data-th=hyperglass].light .dd-menu,
+body[data-th=hyperglass].light .visor-panel.glass,
+body[data-th=hyperglass].light #toast {
+  background: rgba(246, 246, 248, 0.90);
+  border: 1px solid rgba(0, 0, 0, 0.10);
+  box-shadow: 0 16px 42px rgba(0, 0, 0, 0.14), inset 1px 1px 0 rgba(255, 255, 255, 0.95);
+}
+body[data-th=hyperglass].light .dd-opt:hover {
+  background: rgba(0, 0, 0, 0.06);
+}
+body[data-th=hyperglass].light .selbar.glass,
+body[data-th=hyperglass].light .prog.glass {
+  background: rgba(248, 249, 251, 0.88);
+  border-color: rgba(0, 0, 0, 0.10);
+  box-shadow: var(--hg-lens-sh), 0 10px 28px rgba(0, 0, 0, 0.12);
+}
+body[data-th=hyperglass].light .tema-sticky {
+  background: rgba(244, 245, 248, 0.88);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-top: none;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.06);
+}
+body[data-th=hyperglass].light .orb,
+body[data-th=hyperglass].light .tbar .orb-sm {
+  background: radial-gradient(circle at 30% 26%, #FFFFFF 0%, #E4E2EC 38%, #8E7CB8 74%, #3B364C 100%);
+  box-shadow: inset 0 1px 2px #FFFFFF, 0 2px 6px rgba(0, 0, 0, 0.18);
+}
+
+/* ==================== HYPERGLASS GPU EN VIVO (`rf-glass` / DirectComposition) ====================
+   Cuando el motor nativo Direct3D 11 (`rf-glass`) está acoplado detrás de WebView2,
+   el lienzo web es transparente para mostrar el escritorio real refractado y escarchado
+   en tiempo real por `glass.hlsl`. Los velos siguen `glass_washes(dark, surface)` de
+   rustyfiles y la píldora activa del menú lateral deja ver la lente clara GPU (`ApplyLens`). */
+html:has(body[data-th=hyperglass].hg-live),
+body[data-th=hyperglass].hg-live {
+  background: transparent !important;
+}
+body[data-th=hyperglass].hg-live .app {
+  background: var(--hg-live-win, rgba(32, 32, 32, 0.18)) !important;
+}
+body[data-th=hyperglass].hg-live .app::before,
+body[data-th=hyperglass].hg-live .app::after {
+  display: none !important;
+}
+body[data-th=hyperglass].hg-live .col-side.glass {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.26);
+}
+body[data-th=hyperglass].hg-live .user {
+  background: rgba(18, 18, 22, 0.26);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+body[data-th=hyperglass].light.hg-live .col-side.glass {
+  text-shadow: none;
+}
+body[data-th=hyperglass].light.hg-live .user {
+  background: rgba(255, 255, 255, 0.36);
+  border-color: rgba(0, 0, 0, 0.08);
+}
+body[data-th=hyperglass].hg-live .topbar.glass {
+  background: var(--hg-live-bar, rgba(24, 24, 28, 0.08));
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+body[data-th=hyperglass].hg-live .mid-scroll {
+  background: var(--hg-live-content, rgba(20, 20, 20, 0.22));
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+body[data-th=hyperglass].hg-live #colRight {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+body[data-th=hyperglass].hg-live .glass {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+body[data-th=hyperglass].hg-live .card.glass,
+body[data-th=hyperglass].hg-live .panel.glass,
+body[data-th=hyperglass].hg-live .stat.glass {
+  background: rgba(255, 255, 255, 0.055);
+  border-color: rgba(255, 255, 255, 0.11);
+}
+body[data-th=hyperglass].hg-live .dialog,
+body[data-th=hyperglass].hg-live .dd-menu,
+body[data-th=hyperglass].hg-live .visor-panel.glass,
+body[data-th=hyperglass].hg-live .selbar.glass,
+body[data-th=hyperglass].hg-live .prog.glass,
+body[data-th=hyperglass].hg-live #toast {
+  backdrop-filter: blur(20px) saturate(165%);
+  -webkit-backdrop-filter: blur(20px) saturate(165%);
+}
+body[data-th=hyperglass].hg-live.hg-gpu-lens nav a.on {
+  background: rgba(255, 255, 255, 0.025);
+  border-color: transparent;
+  box-shadow: none;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+}
+body[data-th=hyperglass].light.hg-live .app {
+  background: var(--hg-live-win, rgba(243, 243, 243, 0.20)) !important;
+}
+body[data-th=hyperglass].light.hg-live .topbar.glass {
+  background: var(--hg-live-bar, rgba(255, 255, 255, 0.12));
+}
+body[data-th=hyperglass].light.hg-live .mid-scroll {
+  background: var(--hg-live-content, rgba(255, 255, 255, 0.35));
+}
+body[data-th=hyperglass].light.hg-live .card.glass,
+body[data-th=hyperglass].light.hg-live .panel.glass,
+body[data-th=hyperglass].light.hg-live .stat.glass {
+  background: rgba(255, 255, 255, 0.42);
+  border-color: rgba(0, 0, 0, 0.085);
+}
+body[data-th=hyperglass].light.hg-live.hg-gpu-lens nav a.on {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: transparent;
+  box-shadow: none;
+  text-shadow: none;
+}
+.hg-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--glass-soft);
+  border: 1px solid var(--bd-soft);
+  color: var(--mu);
+}
+.hg-status-pill.live {
+  color: var(--green);
+  border-color: color-mix(in srgb, var(--green) 42%, var(--bd-soft));
+}
+
+/* Barra de título integrada en cristal GPU (WM_NCCALCSIZE = 0):
+   el cristal real `rf-glass` llega sin cortes hasta y = 0, igual que en rustyfiles */
+body[data-th=hyperglass].chrome-nativo.hg-live.hg-chrome-glass .tbar {
+  display: flex;
+  height: 34px;
+  padding-left: 14px;
+  background: var(--hg-live-win, rgba(32, 32, 32, 0.18));
+  border-bottom: 1px solid var(--bd-soft);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+body[data-th=hyperglass].light.chrome-nativo.hg-live.hg-chrome-glass .tbar {
+  background: var(--hg-live-win, rgba(243, 243, 243, 0.20));
+}
+body[data-th=hyperglass].hg-live.hg-chrome-glass .tbar .kbd {
+  display: none;
+}
+body[data-th=hyperglass].hg-live.hg-chrome-glass .tbar .cap {
+  height: 34px;
+  width: 44px;
+  color: var(--tx);
+}
+body[data-th=hyperglass].hg-live.hg-chrome-glass .tbar .ttl {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--tx);
+}
+body[data-th=hyperglass].hg-live.hg-chrome-glass:not(.light) .tbar .ttl {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+}
+.hg-borde {
+  position: fixed;
+  z-index: 99998;
+  display: none;
+  touch-action: none;
+  user-select: none;
+}
+body[data-th=hyperglass].hg-live.hg-chrome-glass .hg-borde {
+  display: block;
+}
+
+/* Panel compacto de 5 ajustes en vivo de HyperGlass (Ajustes → Apariencia) */
+.hg-tuning {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.hg-tuning[hidden] {
+  display: none;
+}
+.hg-tuning-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.hg-tuning-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px 18px;
+}
+.hg-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.hg-slider-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+.hg-slider-top b {
+  font-weight: 600;
+  color: var(--tx);
+}
+.hg-slider-top span {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 11px;
+  color: var(--mu);
+}
+
+.dot-th[data-tema=hyperglass] {
+  background: linear-gradient(135deg, #F5F6F8 0%, #9CA0AA 36%, #26272E 68%, #0E0E12 100%);
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.90), inset -1px -1px 0 rgba(0, 0, 0, 0.45);
+}
+.sw-hyperglass {
+  background: linear-gradient(135deg, #101014 0%, #24252C 34%, #B49BFF 52%, #E4E6EC 76%, #FFFFFF 100%);
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.72), inset -1px -1px 0 rgba(0, 0, 0, 0.32);
+}
+

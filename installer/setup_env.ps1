@@ -1,9 +1,9 @@
 ﻿<#
 .SYNOPSIS
-    Asistente gráfico de configuración inicial para VisionAI Studio 3.
+    Asistente gráfico de configuración inicial para Saturn.
     Prepara automáticamente uv, Python 3.12, PyTorch (GPU CUDA si hay NVIDIA o CPU),
     dependencias y el motor nativo compilado visionai_rust sin que el usuario tenga
-    que abrir ninguna terminal.
+    que abrir ninguna terminal ni congelar la ventana durante descargas.
 #>
 [CmdletBinding()]
 param(
@@ -27,6 +27,37 @@ function Write-SetupLog([string]$Msg) {
     $ts = Get-Date -Format "HH:mm:ss"
     $line = "[$ts] $Msg"
     try { Add-Content -Path $LogFile -Value $line -Encoding UTF8 } catch {}
+}
+
+function Test-WebView2Installed {
+    $keys = @(
+        "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+        "HKLM:\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+        "HKCU:\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+    )
+    foreach ($k in $keys) {
+        try {
+            if (Test-Path $k) {
+                $pv = (Get-ItemProperty -Path $k -Name "pv" -ErrorAction SilentlyContinue).pv
+                if ($pv -and $pv -ne "0.0.0.0") { return $pv }
+            }
+        } catch {}
+    }
+    return $null
+}
+
+function Find-FfmpegExe {
+    $cmd = Get-Command ffmpeg -ErrorAction SilentlyContinue
+    if ($cmd -and $cmd.Source -and (Test-Path $cmd.Source)) { return $cmd.Source }
+    $candidates = @(
+        (Join-Path $AppDir "tools\ffmpeg.exe"),
+        (Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Links\ffmpeg.exe"),
+        "C:\ffmpeg\bin\ffmpeg.exe"
+    )
+    foreach ($c in $candidates) {
+        if (Test-Path $c) { return $c }
+    }
+    return $null
 }
 
 function Find-UvExe {
@@ -110,7 +141,7 @@ function Invoke-LoggedProcess {
 
     $outTask = $proc.StandardOutput.ReadToEndAsync()
     $errTask = $proc.StandardError.ReadToEndAsync()
-    while (-not $proc.WaitForExit(120)) {
+    while (-not $proc.WaitForExit(150)) {
         if ($OnLine) { & $OnLine $null }
     }
     $stdout = $outTask.GetAwaiter().GetResult()
@@ -130,7 +161,35 @@ function Run-SetupSteps {
     )
     Write-SetupLog "=== Inicio de configuración Saturn en $AppDir ==="
 
-    & $Report 5 "Detectando hardware de tu equipo..." "Comprobando GPU NVIDIA y entorno local..."
+    & $Report 5 "Detectando hardware y requisitos de Windows..." "Comprobando WebView2, GPU NVIDIA y FFmpeg..."
+    $wv2 = Test-WebView2Installed
+    if ($wv2) {
+        Write-SetupLog "WebView2 Runtime detectado: v$wv2"
+    } else {
+        Write-SetupLog "Aviso: Microsoft Edge WebView2 Runtime no detectado en el registro."
+        $winget = Get-Command winget -ErrorAction SilentlyContinue
+        if ($winget -and $winget.Source) {
+            & $Report 7 "Instalando Microsoft Edge WebView2 Runtime..." "Necesario en Windows 10 para mostrar la interfaz nativa..."
+            $rWv = Invoke-LoggedProcess -Exe $winget.Source -ArgList @(
+                "install", "--id", "Microsoft.EdgeWebView2Runtime",
+                "--silent", "--accept-source-agreements", "--accept-package-agreements"
+            )
+            if ($rWv.ExitCode -eq 0) {
+                Write-SetupLog "WebView2 Runtime instalado vía winget."
+            } else {
+                Write-SetupLog "Aviso: no se pudo instalar WebView2 automáticamente (instálalo desde https://developer.microsoft.com/microsoft-edge/webview2/)."
+            }
+        }
+    }
+
+    $ffmpegExe = Find-FfmpegExe
+    $ffmpegMissing = -not [bool]$ffmpegExe
+    if ($ffmpegExe) {
+        Write-SetupLog "FFmpeg detectado: $ffmpegExe"
+    } else {
+        Write-SetupLog "Aviso opcional: FFmpeg no detectado en PATH. La reproducción interna PyAV funciona igual; para Mejorar IA de vídeos instala FFmpeg (winget install Gyan.FFmpeg)."
+    }
+
     $gpuName = Detect-NvidiaGpu
     if ($gpuName) {
         Write-SetupLog "GPU NVIDIA detectada: $gpuName"
@@ -158,31 +217,49 @@ function Run-SetupSteps {
         }
     }
 
-    # Instalar PyTorch (CUDA 12.8 en NVIDIA con fallback automático a CPU)
+    # Instalar PyTorch fijado a la serie probada (alineado con requirements.txt en CUDA y CPU)
+    $TorchVer = "2.11.0"
+    $TorchVisionVer = "0.26.0"
     if ($gpuName) {
-        & $Report 48 "Instalando motor IA con aceleración CUDA..." "Descargando PyTorch GPU (puede tardar unos minutos la primera vez)..."
+        & $Report 48 "Instalando motor IA con aceleración CUDA..." "Descargando PyTorch $TorchVer+cu128 (puede tardar unos minutos la primera vez)..."
         $rTorch = Invoke-LoggedProcess -Exe $uv -ArgList @(
             "pip", "install", "--python", $pyExe,
-            "--extra-index-url", "https://download.pytorch.org/whl/cu128",
-            "torch", "torchvision"
+            "--index-url", "https://download.pytorch.org/whl/cu128",
+            "torch==$TorchVer+cu128", "torchvision==$TorchVisionVer+cu128"
         ) -OnLine { & $Report 48 $null $null }
         if ($rTorch.ExitCode -ne 0) {
-            Write-SetupLog "Fallback a PyTorch CPU tras fallo de CUDA: $($rTorch.StdErr)"
-            & $Report 54 "Instalando PyTorch en modo compatible..." "Reintentando con paquete estándar compatible..."
+            Write-SetupLog "Fallback a PyTorch CPU ($TorchVer) tras fallo de CUDA: $($rTorch.StdErr)"
+            & $Report 54 "Instalando PyTorch en modo compatible..." "Reintentando con PyTorch $TorchVer CPU..."
             $rTorch = Invoke-LoggedProcess -Exe $uv -ArgList @(
-                "pip", "install", "--python", $pyExe, "torch", "torchvision"
+                "pip", "install", "--python", $pyExe,
+                "--index-url", "https://download.pytorch.org/whl/cpu",
+                "torch==$TorchVer+cpu", "torchvision==$TorchVisionVer+cpu"
             ) -OnLine { & $Report 54 $null $null }
             if ($rTorch.ExitCode -ne 0) {
-                throw "No se pudo instalar PyTorch.`n$($rTorch.StdErr)"
+                $rTorch = Invoke-LoggedProcess -Exe $uv -ArgList @(
+                    "pip", "install", "--python", $pyExe,
+                    "torch==$TorchVer", "torchvision==$TorchVisionVer"
+                ) -OnLine { & $Report 54 $null $null }
+                if ($rTorch.ExitCode -ne 0) {
+                    throw "No se pudo instalar PyTorch.`n$($rTorch.StdErr)"
+                }
             }
         }
     } else {
-        & $Report 50 "Instalando motor IA (PyTorch CPU)..." "Descargando paquetes base de inteligencia artificial..."
+        & $Report 50 "Instalando motor IA (PyTorch $TorchVer CPU)..." "Descargando paquetes base de inteligencia artificial..."
         $rTorch = Invoke-LoggedProcess -Exe $uv -ArgList @(
-            "pip", "install", "--python", $pyExe, "torch", "torchvision"
+            "pip", "install", "--python", $pyExe,
+            "--index-url", "https://download.pytorch.org/whl/cpu",
+            "torch==$TorchVer+cpu", "torchvision==$TorchVisionVer+cpu"
         ) -OnLine { & $Report 50 $null $null }
         if ($rTorch.ExitCode -ne 0) {
-            throw "No se pudo instalar PyTorch.`n$($rTorch.StdErr)"
+            $rTorch = Invoke-LoggedProcess -Exe $uv -ArgList @(
+                "pip", "install", "--python", $pyExe,
+                "torch==$TorchVer", "torchvision==$TorchVisionVer"
+            ) -OnLine { & $Report 50 $null $null }
+            if ($rTorch.ExitCode -ne 0) {
+                throw "No se pudo instalar PyTorch.`n$($rTorch.StdErr)"
+            }
         }
     }
 
@@ -211,12 +288,33 @@ function Run-SetupSteps {
         }
     }
 
-    # Registrar src/ en site-packages (.pth) para que la app y el agente MCP funcionen sin PYTHONPATH
+    # Instalar el paquete local en modo editable para soportar rutas con tildes/Unicode
+    # bajo Python 3.12/CP1252 (evita el fallo de .pth UTF-8 en rutas como C:\Users\José\...).
     & $Report 95 "Finalizando configuración local..." "Registrando paquete visionai y comprobando arranque..."
     $sitePkg = Join-Path $venvDir "Lib\site-packages"
-    if (Test-Path $sitePkg) {
-        $srcPath = Join-Path $AppDir "src"
-        Set-Content -Path (Join-Path $sitePkg "visionai_src.pth") -Value $srcPath -Encoding ASCII
+    $legacyPth = Join-Path $sitePkg "visionai_src.pth"
+    if (Test-Path $legacyPth) {
+        Remove-Item -Force $legacyPth -ErrorAction SilentlyContinue
+    }
+    $rPkg = Invoke-LoggedProcess -Exe $uv -ArgList @(
+        "pip", "install", "--python", $pyExe, "--no-deps", "-e", $AppDir
+    ) -OnLine { & $Report 95 $null $null }
+    if ($rPkg.ExitCode -ne 0) {
+        Write-SetupLog "Aviso: pip install -e falló ($($rPkg.StdErr)); aplicando fallback .pth ASCII-seguro."
+        if (Test-Path $sitePkg) {
+            $srcPath = Join-Path $AppDir "src"
+            # Escapar cualquier carácter no-ASCII como \uXXXX para que site.py en CP1252 lo lea sin error
+            $sb = New-Object System.Text.StringBuilder
+            foreach ($ch in $srcPath.ToCharArray()) {
+                $code = [int]$ch
+                if ($ch -eq '\') { [void]$sb.Append('\\') }
+                elseif ($ch -eq "'") { [void]$sb.Append("\'") }
+                elseif ($code -ge 32 -and $code -le 126) { [void]$sb.Append($ch) }
+                else { [void]$sb.Append(('\u{0:x4}' -f $code)) }
+            }
+            $pyLine = "import sys; p = '$($sb.ToString())'; p not in sys.path and sys.path.insert(0, p)`r`n"
+            [System.IO.File]::WriteAllText($legacyPth, $pyLine, [System.Text.Encoding]::ASCII)
+        }
     }
 
     # Verificación rápida de importación
@@ -225,15 +323,21 @@ function Run-SetupSteps {
         throw "La verificación final falló:`n$($rCheck.StdErr)"
     }
 
-    & $Report 100 "Saturn está listo" "Instalación completada correctamente."
+    $finMsg = if ($ffmpegMissing) {
+        "Instalación completada. Nota opcional: instala FFmpeg (winget install Gyan.FFmpeg) para Mejorar IA en vídeos."
+    } else {
+        "Instalación completada correctamente."
+    }
+    & $Report 100 "Saturn está listo" $finMsg
     Write-SetupLog "=== Configuración completada con éxito ==="
+    return @{ FfmpegMissing = $ffmpegMissing }
 }
 
 if ($NoGui) {
     Run-SetupSteps -Report {
         param($pct, $title, $detail)
         if ($title) { Write-Host "[$pct%] $title - $detail" }
-    }
+    } | Out-Null
     if ($LaunchAfter) {
         $exe = Join-Path $AppDir "Saturn.exe"
         if (Test-Path $exe) { Start-Process -FilePath $exe -WorkingDirectory $AppDir }
@@ -309,47 +413,117 @@ $btnCerrar.Visible = $false
 $btnCerrar.Add_Click({ $form.Close() })
 $form.Controls.Add($btnCerrar)
 
-$script:setupOk = $false
+# Estado compartido thread-safe: Run-SetupSteps corre en un Runspace en segundo plano
+# para que la ventana WinForms nunca se congele («No responde») durante descargas.
+$sync = [hashtable]::Synchronized(@{
+    Pct    = 4
+    Title  = $lblStatus.Text
+    Detail = $lblDetail.Text
+    Done   = $false
+    Ok     = $false
+    Error  = $null
+})
 
-$form.Add_Shown({
-    [System.Windows.Forms.Application]::DoEvents()
+$iss = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
+foreach ($fnName in @(
+    "Write-SetupLog", "Test-WebView2Installed", "Find-FfmpegExe",
+    "Find-UvExe", "Install-PortableUv", "Detect-NvidiaGpu",
+    "Invoke-LoggedProcess", "Run-SetupSteps"
+)) {
+    $def = (Get-Item "Function:\$fnName").ScriptBlock.ToString()
+    $iss.Commands.Add((New-Object System.Management.Automation.Runspaces.SessionStateFunctionEntry($fnName, $def)))
+}
+$iss.Variables.Add((New-Object System.Management.Automation.Runspaces.SessionStateVariableEntry("AppDir", $AppDir, $null)))
+$iss.Variables.Add((New-Object System.Management.Automation.Runspaces.SessionStateVariableEntry("LogFile", $LogFile, $null)))
+$iss.Variables.Add((New-Object System.Management.Automation.Runspaces.SessionStateVariableEntry("Sync", $sync, $null)))
+
+$script:runspace = [runspacefactory]::CreateRunspace($iss)
+$script:runspace.Open()
+$script:worker = [powershell]::Create()
+$script:worker.Runspace = $script:runspace
+[void]$script:worker.AddScript({
+    $ErrorActionPreference = "Stop"
     try {
         Run-SetupSteps -Report {
             param($pct, $title, $detail)
-            if ($pct -ge 0 -and $pct -le 100) { $bar.Value = [int]$pct }
-            if ($title) { $lblStatus.Text = $title }
-            if ($detail) { $lblDetail.Text = $detail }
-            [System.Windows.Forms.Application]::DoEvents()
-        }
-        $script:setupOk = $true
-        $btnCerrar.Enabled = $true
-        $btnCerrar.Visible = $true
-        if ($LaunchAfter) {
-            Start-Sleep -Milliseconds 600
-            $exe = Join-Path $AppDir "Saturn.exe"
-            if (Test-Path $exe) {
-                Start-Process -FilePath $exe -WorkingDirectory $AppDir
-            }
-            $form.Close()
-        }
+            if ($null -ne $pct -and $pct -ge 0 -and $pct -le 100) { $Sync.Pct = [int]$pct }
+            if ($title) { $Sync.Title = [string]$title }
+            if ($detail) { $Sync.Detail = [string]$detail }
+        } | Out-Null
+        $Sync.Ok = $true
     } catch {
         $errMsg = $_.Exception.Message
         Write-SetupLog "ERROR FATAL: $errMsg"
-        $lblStatus.Text = "Ocurrió un error durante la configuración"
-        $lblStatus.ForeColor = [System.Drawing.Color]::FromArgb(255, 128, 148)
-        $lblDetail.Text = "Revisa salida\setup_env.log o comprueba tu conexión a Internet."
-        $btnCerrar.Text = "Cerrar"
-        $btnCerrar.Enabled = $true
-        $btnCerrar.Visible = $true
-        [System.Windows.Forms.MessageBox]::Show(
-            "No se pudo completar la configuración de Saturn:`n`n$errMsg`n`nRegistro guardado en:`n$LogFile",
-            "Saturn — Error de configuración",
-            [System.Windows.Forms.MessageBoxButtons]::OK,
-            [System.Windows.Forms.MessageBoxIcon]::Error
-        ) | Out-Null
+        $Sync.Error = $errMsg
+        $Sync.Ok = $false
+    } finally {
+        $Sync.Done = $true
     }
 })
 
+$timer = New-Object System.Windows.Forms.Timer
+$timer.Interval = 120
+$script:asyncHandle = $null
+$script:closingDone = $false
+
+$timer.Add_Tick({
+    $pctVal = [int]$sync.Pct
+    if ($pctVal -ge 0 -and $pctVal -le 100 -and $bar.Value -ne $pctVal) {
+        $bar.Value = $pctVal
+    }
+    if ($sync.Title -and $lblStatus.Text -ne $sync.Title) {
+        $lblStatus.Text = $sync.Title
+    }
+    if ($sync.Detail -and $lblDetail.Text -ne $sync.Detail) {
+        $lblDetail.Text = $sync.Detail
+    }
+    if ($sync.Done -and -not $script:closingDone) {
+        $script:closingDone = $true
+        $timer.Stop()
+        if ($sync.Ok) {
+            $bar.Value = 100
+            $btnCerrar.Enabled = $true
+            $btnCerrar.Visible = $true
+            if ($LaunchAfter) {
+                $exe = Join-Path $AppDir "Saturn.exe"
+                if (Test-Path $exe) {
+                    Start-Process -FilePath $exe -WorkingDirectory $AppDir
+                }
+                $form.Close()
+            }
+        } else {
+            $errMsg = [string]$sync.Error
+            $lblStatus.Text = "Ocurrió un error durante la configuración"
+            $lblStatus.ForeColor = [System.Drawing.Color]::FromArgb(255, 128, 148)
+            $lblDetail.Text = "Revisa salida\setup_env.log o comprueba tu conexión a Internet."
+            $btnCerrar.Text = "Cerrar"
+            $btnCerrar.Enabled = $true
+            $btnCerrar.Visible = $true
+            [System.Windows.Forms.MessageBox]::Show(
+                "No se pudo completar la configuración de Saturn:`n`n$errMsg`n`nRegistro guardado en:`n$LogFile",
+                "Saturn — Error de configuración",
+                [System.Windows.Forms.MessageBoxButtons]::OK,
+                [System.Windows.Forms.MessageBoxIcon]::Error
+            ) | Out-Null
+        }
+    }
+})
+
+$form.Add_Shown({
+    $script:asyncHandle = $script:worker.BeginInvoke()
+    $timer.Start()
+})
+
+$form.Add_FormClosed({
+    try { $timer.Stop(); $timer.Dispose() } catch {}
+    try {
+        if ($script:asyncHandle -and $sync.Done) { $script:worker.EndInvoke($script:asyncHandle) | Out-Null }
+        else { $script:worker.Stop() }
+    } catch {}
+    try { $script:worker.Dispose() } catch {}
+    try { $script:runspace.Close(); $script:runspace.Dispose() } catch {}
+})
+
 [void]$form.ShowDialog()
-if (-not $script:setupOk) { exit 1 }
+if (-not $sync.Ok) { exit 1 }
 exit 0

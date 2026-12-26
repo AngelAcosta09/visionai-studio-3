@@ -23,6 +23,7 @@ Reglas inviolables:
 """
 from __future__ import annotations
 
+import importlib.util
 import io
 import logging
 import math
@@ -34,19 +35,45 @@ from pathlib import Path
 
 _log = logging.getLogger("visionai.gui_web.video_engine")
 
-try:
-    import av  # type: ignore
-    from av.codec.hwaccel import HWAccel  # type: ignore
-    _AV_DISPONIBLE = True
-except Exception:
-    av = None  # type: ignore
-    HWAccel = None  # type: ignore
-    _AV_DISPONIBLE = False
+av = None  # type: ignore
+HWAccel = None  # type: ignore
+_AV_CARGADO = False
+_AV_SPEC: bool | None = None
+_ENC_PREFERIDO: str | None = None
+_DEC_PREFERIDO: str | None = None
+_DEC_PROBE_DONE = False
 
 
 def disponible() -> bool:
-    """¿Está disponible PyAV (bibliotecas FFmpeg internas) en el entorno?"""
-    return bool(_AV_DISPONIBLE)
+    """¿Está disponible PyAV (bibliotecas FFmpeg internas) en el entorno?
+    Usa `find_spec` para no cargar DLLs de FFmpeg durante el arranque de la app."""
+    global _AV_SPEC
+    if _AV_CARGADO:
+        return av is not None
+    if _AV_SPEC is None:
+        try:
+            _AV_SPEC = importlib.util.find_spec("av") is not None
+        except Exception:
+            _AV_SPEC = False
+    return bool(_AV_SPEC)
+
+
+def _cargar_av() -> None:
+    """Carga perezosa de `av` y `HWAccel` al abrir el primer flujo de vídeo."""
+    global av, HWAccel, _AV_CARGADO, _AV_SPEC
+    if _AV_CARGADO:
+        return
+    try:
+        import av as _av  # type: ignore
+        from av.codec.hwaccel import HWAccel as _HWAccel  # type: ignore
+        av = _av
+        HWAccel = _HWAccel
+        _AV_SPEC = True
+    except Exception:
+        av = None  # type: ignore
+        HWAccel = None  # type: ignore
+        _AV_SPEC = False
+    _AV_CARGADO = True
 
 
 def _rotacion_stream(vs) -> int:
@@ -119,6 +146,10 @@ def _crear_encoder_video(out_w: int, out_h: int, fps: int):
     """Abre el codificador H.264 más rápido disponible (GPU primero, CPU fallback)
     dentro de un contenedor plantilla MP4 con `start_encoding()` para que
     `add_stream_from_template` copie el `avcC` (SPS/PPS) exacto sin reabrir el encoder."""
+    global _ENC_PREFERIDO
+    _cargar_av()
+    if av is None:
+        raise RuntimeError("PyAV no disponible en este entorno.")
     candidatos = [
         ("h264_nvenc", {
             "preset": "p1", "tune": "ll", "rc": "vbr", "cq": "23",
@@ -130,6 +161,8 @@ def _crear_encoder_video(out_w: int, out_h: int, fps: int):
             "preset": "ultrafast", "tune": "zerolatency", "crf": "23",
         }),
     ]
+    if _ENC_PREFERIDO:
+        candidatos.sort(key=lambda c: 0 if c[0] == _ENC_PREFERIDO else 1)
     disponibles = getattr(av, "codecs_available", set())
     ultimo_err = None
     for nombre, opts in candidatos:
@@ -153,6 +186,7 @@ def _crear_encoder_video(out_w: int, out_h: int, fps: int):
             cctx.flags |= av.codec.context.Flags.global_header
             cctx.options = dict(opts)
             t_oc.start_encoding()
+            _ENC_PREFERIDO = nombre
             return t_oc, t_ov, cctx, nombre
         except Exception as exc:
             ultimo_err = exc
@@ -224,10 +258,17 @@ class SesionVideoInterna:
         self._abrir()
 
     def _abrir(self) -> None:
-        opts = {"probesize": "300000", "analyzeduration": "300000"}
+        global _DEC_PREFERIDO, _DEC_PROBE_DONE
+        _cargar_av()
+        if av is None:
+            raise RuntimeError("PyAV no disponible en este entorno.")
+        opts = {"probesize": "200000", "analyzeduration": "200000"}
         ic = None
-        # Intentar decodificación HW CUDA primero, con respaldo automático a CPU multihilo
-        for dev in ("cuda", "d3d11va", None):
+        # Intentar primero el decodificador HW que ya funcionó en este equipo
+        orden_dev = ("cuda", "d3d11va", None)
+        if _DEC_PROBE_DONE:
+            orden_dev = (_DEC_PREFERIDO,) if _DEC_PREFERIDO is None else (_DEC_PREFERIDO, None)
+        for dev in orden_dev:
             try:
                 if dev is not None and HWAccel is not None:
                     hw = HWAccel(device_type=dev, allow_software_fallback=True)
@@ -235,6 +276,9 @@ class SesionVideoInterna:
                 else:
                     ic = av.open(str(self.ruta), options=opts)
                 if ic.streams.video:
+                    if not _DEC_PROBE_DONE:
+                        _DEC_PREFERIDO = dev
+                        _DEC_PROBE_DONE = True
                     break
             except Exception:
                 if ic is not None:
@@ -576,7 +620,7 @@ class MotorVideoInterno:
     def __init__(self):
         self._lock = threading.Lock()
         self._sesion: SesionVideoInterna | None = None
-        self._calentando: tuple[int, Path] | None = None
+        self._en_curso: dict[tuple[int, Path], dict] = {}
         self._idle_timer: threading.Timer | None = None
 
     def _programar_cierre_inactivo_locked(self, espera_s: float) -> None:
@@ -607,51 +651,101 @@ class MotorVideoInterno:
         if a_cerrar is not None:
             a_cerrar.cerrar()
 
+    @staticmethod
+    def _cerrar_async(sesion: SesionVideoInterna | None) -> None:
+        if sesion is None:
+            return
+        try:
+            sesion.cancelar_flujo_actual()
+        except Exception:
+            pass
+        threading.Thread(target=sesion.cerrar, daemon=True, name="video-close").start()
+
     def precalentar_async(self, fid: int, ruta: str | Path) -> None:
-        """Abre demuxer + CUDA NVDEC + NVENC en segundo plano mientras el visor
-        termina de montar el DOM, reduciendo el arranque en frío a ~40-80 ms."""
+        """Abre demuxer + CUDA NVDEC + NVENC en segundo plano (single-flight)
+        mientras el visor termina de montar el DOM, evitando doble inicialización."""
         fid_i = int(fid)
         p = Path(ruta)
+        clave = (fid_i, p)
         with self._lock:
             if self._sesion is not None and self._sesion.fid == fid_i and self._sesion.ruta == p and not self._sesion._cerrada:
                 return
-            if self._calentando == (fid_i, p):
+            if clave in self._en_curso:
                 return
-            self._calentando = (fid_i, p)
 
         def _warm():
             try:
                 self.obtener(fid_i, p)
             except Exception:
                 pass
-            finally:
-                with self._lock:
-                    if self._calentando == (fid_i, p):
-                        self._calentando = None
 
         threading.Thread(target=_warm, daemon=True, name=f"video-warm-{fid_i}").start()
 
     def obtener(self, fid: int, ruta: str | Path) -> SesionVideoInterna:
         fid_i = int(fid)
         p = Path(ruta)
+        clave = (fid_i, p)
+        esperar: dict | None = None
+        anterior: SesionVideoInterna | None = None
+        entrada: dict | None = None
+
         with self._lock:
             if self._sesion is not None and self._sesion.fid == fid_i and self._sesion.ruta == p and not self._sesion._cerrada:
                 self._sesion.ultimo_uso = time.monotonic()
                 self._programar_cierre_inactivo_locked(self.IDLE_TIMEOUT_S)
                 return self._sesion
-            anterior = self._sesion
-            self._sesion = None
-        if anterior is not None:
-            anterior.cerrar()
-        nueva = SesionVideoInterna(fid_i, p)
+            if clave in self._en_curso:
+                esperar = self._en_curso[clave]
+            else:
+                anterior = self._sesion
+                self._sesion = None
+                entrada = {"ev": threading.Event(), "sesion": None, "err": None}
+                self._en_curso[clave] = entrada
+
+        if esperar is not None:
+            # Otra petición (p. ej. precalentar_async) ya está abriendo este mismo vídeo:
+            # esperar su resultado en vez de duplicar CUDA/NVENC en paralelo.
+            esperar["ev"].wait(timeout=20.0)
+            if esperar["sesion"] is not None and not esperar["sesion"]._cerrada:
+                with self._lock:
+                    esperar["sesion"].ultimo_uso = time.monotonic()
+                    self._programar_cierre_inactivo_locked(self.IDLE_TIMEOUT_S)
+                return esperar["sesion"]
+            if esperar["err"] is not None:
+                raise esperar["err"]
+            # Si cerró entretanto, intentar una apertura limpia
+            return self.obtener(fid_i, p)
+
+        # Cerrar la sesión previa en segundo plano para no bloquear la apertura del vídeo nuevo
+        self._cerrar_async(anterior)
+
+        assert entrada is not None
+        try:
+            nueva = SesionVideoInterna(fid_i, p)
+        except Exception as exc:
+            entrada["err"] = exc
+            with self._lock:
+                self._en_curso.pop(clave, None)
+            entrada["ev"].set()
+            raise
+
+        descartar: SesionVideoInterna | None = None
+        resultado: SesionVideoInterna = nueva
         with self._lock:
-            if self._sesion is not None:
-                # Carrera: alguien abrió otra sesión mientras creábamos esta
-                nueva.cerrar()
-                return self._sesion
-            self._sesion = nueva
-            self._programar_cierre_inactivo_locked(self.IDLE_TIMEOUT_S)
-            return nueva
+            self._en_curso.pop(clave, None)
+            if self._sesion is not None and not self._sesion._cerrada:
+                # Carrera con un vídeo distinto que llegó después: descartar esta
+                descartar = nueva
+                resultado = self._sesion
+            else:
+                self._sesion = nueva
+                self._programar_cierre_inactivo_locked(self.IDLE_TIMEOUT_S)
+                resultado = nueva
+            entrada["sesion"] = resultado
+        entrada["ev"].set()
+        if descartar is not None:
+            self._cerrar_async(descartar)
+        return resultado
 
     def cancelar(self, fid: int | None = None) -> bool:
         with self._lock:

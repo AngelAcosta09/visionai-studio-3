@@ -258,10 +258,9 @@ class ApiPersonasMixin:
                 return {"ok": False, "mensaje": f"No se pudo fusionar: {type(exc).__name__}: {exc}"}
         if r["n_links"]:
             return {"ok": True, "n": r["n_links"],
-                    "mensaje": (f"Fusión completada: {r['n_links']} rostro(s) pasaron a la persona "
-                                "destino. Deshacible desde «Deshacer».")}
+                    "mensaje": f"Fusión completada: {r['n_links']} rostro(s) pasaron a la persona destino · Ctrl+Z para deshacer."}
         return {"ok": True, "n": 0,
-                "mensaje": "Fusión completada (la persona origen no tenía rostros asignados). Deshacible."}
+                "mensaje": "Fusión completada (la persona origen no tenía rostros asignados) · Ctrl+Z para deshacer."}
 
     def personas_fusionar(self, ids, destino_id=None) -> dict:
         """Fusiona varias personas seleccionadas en una sola identidad (FAC-8 en lote)."""
@@ -292,11 +291,9 @@ class ApiPersonasMixin:
         if r["n_links"]:
             return {"ok": True, "n": r["n_links"],
                     "mensaje": (f"Fusión completada: {r['n_links']} rostro(s) de "
-                                f"{r['n_origenes']} personas pasaron a «{r['nombre_destino']}». "
-                                "Deshacible con un solo «Deshacer».")}
+                                f"{r['n_origenes']} personas pasaron a «{r['nombre_destino']}» · Ctrl+Z para deshacer.")}
         return {"ok": True, "n": 0,
-                "mensaje": ("Fusión completada (las personas origen no tenían rostros asignados). "
-                            "Deshacible con un solo «Deshacer».")}
+                "mensaje": "Fusión completada (las personas origen no tenían rostros asignados) · Ctrl+Z para deshacer."}
 
     def personas_rechazar(self, ids) -> dict:
         """Marca «no son personas» los rostros de las personas seleccionadas."""
@@ -318,8 +315,7 @@ class ApiPersonasMixin:
                     "mensaje": "Esas personas no tenían rostros asignados que marcar."}
         return {"ok": True, "n": len(cambios),
                 "personas_eliminadas": [e["id"] for e in eliminadas],
-                "mensaje": (f"{len(cambios)} rostro(s) marcados como «no son personas». "
-                            "Deshacible con un solo «Deshacer».")}
+                "mensaje": f"{len(cambios)} rostro(s) marcados como «no son personas» · Ctrl+Z para deshacer."}
 
     def detectar_rostros(self, incluir_videos: bool = True) -> dict:
         """Detecta rostros en la biblioteca y los agrupa en personas automáticamente."""
@@ -371,6 +367,60 @@ class ApiPersonasMixin:
             with self._cat() as cat:
                 return _reorg(cat, reportar, cancelar)
         return self._lanzar("reorganizar_rostros", fn, "Reorganizando y limpiando rostros…")
+
+    @staticmethod
+    def _asegurar_estado_caras_manual(cat, fid: int, ruta: str, *, mantener_link_id: int | None = None) -> None:
+        """Registra o actualiza la huella en `library_analysis_state` (`file_id, kind, signature,
+        mtime_ns, size`). Si el archivo cambió en disco respecto a una detección anterior,
+        neutraliza los recuadros antiguos obsoletos (conservando las asociaciones de persona con
+        `bbox=[0,0,0,0]`) y actualiza la huella a la versión actual para que la nueva marca
+        manual aparezca inmediatamente en el visor."""
+        try:
+            st = Path(ruta).stat()
+            tiene_las = cat.con.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='library_analysis_state'"
+            ).fetchone()
+            if tiene_las is None:
+                return
+            ya_las = cat.con.execute(
+                "SELECT mtime_ns, size FROM library_analysis_state WHERE file_id=? AND kind='faces'", (fid,)
+            ).fetchone()
+            m_now, s_now = int(st.st_mtime_ns), int(st.st_size)
+            if ya_las is None:
+                cat.con.execute(
+                    "INSERT OR IGNORE INTO library_analysis_state(file_id, kind, signature, mtime_ns, size) "
+                    "VALUES(?, 'faces', 'manual-face-v1', ?, ?)",
+                    (fid, m_now, s_now),
+                )
+            elif (int(ya_las["mtime_ns"]), int(ya_las["size"])) != (m_now, s_now):
+                if mantener_link_id is not None:
+                    viejos = cat.con.execute(
+                        "SELECT id FROM face_links WHERE file_id=? AND id != ? AND bbox != '[0, 0, 0, 0]'",
+                        (fid, int(mantener_link_id)),
+                    ).fetchall()
+                else:
+                    viejos = cat.con.execute(
+                        "SELECT id FROM face_links WHERE file_id=? AND bbox != '[0, 0, 0, 0]'",
+                        (fid,),
+                    ).fetchall()
+                for ol in viejos:
+                    t_free = -1
+                    while cat.con.execute(
+                        "SELECT 1 FROM face_links WHERE file_id=? AND bbox='[0, 0, 0, 0]' AND time_ms=?",
+                        (fid, t_free),
+                    ).fetchone() is not None:
+                        t_free -= 1
+                    cat.con.execute(
+                        "UPDATE face_links SET bbox='[0, 0, 0, 0]', time_ms=? WHERE id=?",
+                        (t_free, int(ol["id"])),
+                    )
+                cat.con.execute(
+                    "UPDATE library_analysis_state SET signature='manual-face-v1', mtime_ns=?, size=? "
+                    "WHERE file_id=? AND kind='faces'",
+                    (m_now, s_now, fid),
+                )
+        except Exception:
+            pass
 
     @staticmethod
     def _crear_link_manual_unico(cat, fid: int, pid: int) -> int:
@@ -446,6 +496,7 @@ class ApiPersonasMixin:
                     continue
                 lid = self._crear_link_manual_unico(cat, fid, pid)
                 if lid > 0:
+                    self._asegurar_estado_caras_manual(cat, fid, row["path"], mantener_link_id=lid)
                     cambios.append({
                         "link_id": lid,
                         "prev_person_id": None,
@@ -480,6 +531,17 @@ class ApiPersonasMixin:
                 if solo_anonimas:
                     prev_pids_anon.update(pids_otras)
 
+            # Solo reutilizamos una detección automática previa cuando pertenece a una persona
+            # sin nombre (anónima); nunca sobrescribimos una persona ya nombrada o confirmada.
+            otra_es_anonima_auto = False
+            if (not fusionar_previas and len(activos_otras) == 1
+                    and activos_otras[0]["state"] == "auto"):
+                r_prev = cat.con.execute(
+                    "SELECT name FROM persons WHERE id=?",
+                    (int(activos_otras[0]["person_id"]),),
+                ).fetchone()
+                otra_es_anonima_auto = (r_prev is not None and r_prev["name"] is None)
+
             if solo_anonimas:
                 for l in activos_otras + sin_asignar:
                     cambios.append({
@@ -496,9 +558,8 @@ class ApiPersonasMixin:
                         "prev_state": l["state"],
                     })
                     cat.set_link_person(int(l["id"]), pid, "accepted")
-            elif (not fusionar_previas and len(activos_otras) == 1
-                  and activos_otras[0]["state"] == "auto"):
-                # Única detección automática sin confirmar por el usuario: corregirla conserva su recorte facial (`bbox`).
+            elif otra_es_anonima_auto:
+                # Única detección automática anónima sin confirmar: corregirla conserva su recorte facial (`bbox`).
                 l = activos_otras[0]
                 cambios.append({
                     "link_id": int(l["id"]),
@@ -511,6 +572,7 @@ class ApiPersonasMixin:
                 # falsos positivos rechazados; creamos un vínculo manual independiente.
                 lid = self._crear_link_manual_unico(cat, fid, pid)
                 if lid > 0:
+                    self._asegurar_estado_caras_manual(cat, fid, row["path"], mantener_link_id=lid)
                     cambios.append({
                         "link_id": lid,
                         "prev_person_id": None,
@@ -558,12 +620,15 @@ class ApiPersonasMixin:
             )
         partes = []
         if res["cambios"]:
-            partes.append(f"{res['cambios']} vínculo(s) asociados")
+            n_c = res["cambios"]
+            partes.append(f"{n_c} {'vínculo asociado' if n_c == 1 else 'vínculos asociados'}")
         if res["fusionadas"]:
-            partes.append(f"{res['fusionadas']} persona(s) previas fusionadas")
+            n_f = res["fusionadas"]
+            partes.append(f"{n_f} {'persona previa fusionada' if n_f == 1 else 'personas previas fusionadas'}")
         if res["ya_estaban"]:
-            partes.append(f"{res['ya_estaban']} ya pertenecía(n) a esta persona")
-        msg = (" · ".join(partes) + ". Deshacible.") if partes else "Sin cambios."
+            n_y = res["ya_estaban"]
+            partes.append(f"{n_y} {'ya pertenecía' if n_y == 1 else 'ya pertenecían'} a esta persona")
+        msg = (" · ".join(partes) + " · Ctrl+Z para deshacer.") if partes else "Sin cambios."
         return {
             "ok": True,
             "directo": True,
@@ -601,7 +666,7 @@ class ApiPersonasMixin:
             "personas_eliminadas": res.get("personas_eliminadas", []),
             "person_id": pid,
             "nombre": nombre,
-            "mensaje": f"Asociado a «{nombre}»{suf_f}{suf_y}. Deshacible.",
+            "mensaje": f"Asociado a «{nombre}»{suf_f}{suf_y} · Ctrl+Z para deshacer.",
         }
 
     def caras_rechazar(self, ids, person_id) -> dict:
@@ -623,7 +688,7 @@ class ApiPersonasMixin:
             "directo": True,
             "cambios": len(cambios),
             "personas_eliminadas": elim_ids,
-            "mensaje": (f"Marcado como «no pertenece» ({len(cambios)} rostro(s)).{suf_el} Deshacible."
+            "mensaje": (f"Marcado como «no pertenece» ({len(cambios)} rostro(s)).{suf_el} · Ctrl+Z para deshacer."
                         if cambios else "Esta foto ya no estaba asignada a esa persona."),
         }
 
@@ -667,7 +732,7 @@ class ApiPersonasMixin:
             "cambios": len(cambios),
             "personas_afectadas": pids,
             "personas_eliminadas": elim_ids,
-            "mensaje": (f"Quitadas {len(pids)} persona(s) de este archivo ({len(cambios)} rostro(s)).{suf_el} Deshacible."
+            "mensaje": (f"Quitadas {len(pids)} persona(s) de este archivo ({len(cambios)} rostro(s)).{suf_el} · Ctrl+Z para deshacer."
                         if cambios else "Esas personas ya no estaban asignadas a este archivo."),
         }
 
@@ -742,7 +807,7 @@ class ApiPersonasMixin:
             "personas_afectadas": sorted(afectadas),
             "personas_eliminadas": elim_ids,
             "mensaje": (
-                f"Quitados {len(cambios)} vínculo(s) de {len(afectadas)} persona(s) en {len(fids)} archivo(s).{suf_el} Deshacible."
+                f"Quitados {len(cambios)} vínculo(s) de {len(afectadas)} persona(s) en {len(fids)} archivo(s).{suf_el} · Ctrl+Z para deshacer."
                 if cambios else "No había vínculos activos que quitar en esos archivos."
             ),
         }
@@ -823,7 +888,7 @@ class ApiPersonasMixin:
             "destino_id": dest_pid,
             "destino_nombre": dest_nombre,
             "personas_eliminadas": elim_ids,
-            "mensaje": (f"Cambiado a «{dest_nombre}» ({len(cambios)} rostro(s)).{suf_el} Deshacible."
+            "mensaje": (f"Cambiado a «{dest_nombre}» ({len(cambios)} rostro(s)).{suf_el} · Ctrl+Z para deshacer."
                         if cambios else "No había rostros de esa persona que cambiar."),
         }
 
@@ -845,8 +910,18 @@ class ApiPersonasMixin:
             ).fetchone()
             if fila is None or fila["in_trash"]:
                 return {"ok": False, "mensaje": "Ese archivo no está disponible en el catálogo."}
-            if fila["width"] and fila["height"]:
-                w_max, h_max = int(fila["width"]), int(fila["height"])
+            w_act, h_act = fila["width"], fila["height"]
+            if not w_act or not h_act:
+                try:
+                    from .api import _imagen_dims
+                    w_d, h_d = _imagen_dims(Path(fila["path"]))
+                    if w_d and h_d:
+                        w_act, h_act = w_d, h_d
+                        cat.con.execute("UPDATE files SET width=?, height=? WHERE id=?", (w_act, h_act, fid))
+                except Exception:
+                    pass
+            if w_act and h_act:
+                w_max, h_max = int(w_act), int(h_act)
                 x1 = max(0, min(w_max - 1, x1))
                 y1 = max(0, min(h_max - 1, y1))
                 x2 = max(x1 + 1, min(w_max, x2))
@@ -900,25 +975,9 @@ class ApiPersonasMixin:
                 }
             cat.record_correction("face_assign", file_id=fid, person_id=dest_pid, payload={"cambios": [cambio]})
             cat.mark_files_reviewed([fid], True)
-            # Asegurar huella vigente en library_analysis_state si el archivo existe en disco y no tenía registro
-            try:
-                st = Path(fila["path"]).stat()
-                tiene_las = cat.con.execute(
-                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='library_analysis_state'"
-                ).fetchone()
-                if tiene_las is not None:
-                    ya_las = cat.con.execute(
-                        "SELECT 1 FROM library_analysis_state WHERE file_id=? AND kind='faces'", (fid,)
-                    ).fetchone()
-                    if ya_las is None:
-                        cat.con.execute(
-                            "INSERT OR IGNORE INTO library_analysis_state(file_id, kind, mtime_ns, size, analyzed_at) "
-                            "VALUES(?, 'faces', ?, ?, strftime('%s','now'))",
-                            (fid, int(st.st_mtime_ns), int(st.st_size)),
-                        )
-                        cat.con.commit()
-            except OSError:
-                pass
+            # Asegurar huella vigente en library_analysis_state (actualizando si el archivo cambió)
+            self._asegurar_estado_caras_manual(cat, fid, fila["path"], mantener_link_id=lid)
+            cat.con.commit()
 
         return {
             "ok": True,
@@ -927,7 +986,7 @@ class ApiPersonasMixin:
             "person_id": dest_pid,
             "nombre": dest_nombre,
             "bbox": [x1, y1, x2, y2],
-            "mensaje": f"Rostro marcado y asociado a «{dest_nombre}». Deshacible.",
+            "mensaje": f"Rostro marcado y asociado a «{dest_nombre}» · Ctrl+Z para deshacer.",
         }
 
     def cara_link_asignar(self, link_id, person_id=None, nombre=None) -> dict:
@@ -986,7 +1045,7 @@ class ApiPersonasMixin:
             "person_id": dest_pid,
             "nombre": dest_nombre,
             "personas_eliminadas": [e["id"] for e in eliminadas],
-            "mensaje": f"Rostro asignado a «{dest_nombre}». Deshacible.",
+            "mensaje": f"Rostro asignado a «{dest_nombre}» · Ctrl+Z para deshacer.",
         }
 
     def cara_link_rechazar(self, link_id) -> dict:
@@ -1020,7 +1079,7 @@ class ApiPersonasMixin:
             "directo": True,
             "link_id": lid,
             "personas_eliminadas": [e["id"] for e in eliminadas],
-            "mensaje": "Recuadro descartado como «no es rostro». Deshacible.",
+            "mensaje": "Recuadro descartado como «no es rostro» · Ctrl+Z para deshacer.",
         }
 
     def cara_links_rechazar(self, link_ids) -> dict:
@@ -1069,7 +1128,7 @@ class ApiPersonasMixin:
             "personas_afectadas": sorted(afectadas),
             "personas_eliminadas": elim_ids,
             "mensaje": (
-                f"{len(cambios)} minuto(s)/rostro(s) descartados.{suf_el} Deshacible."
+                f"{len(cambios)} minuto(s)/rostro(s) descartados.{suf_el} · Ctrl+Z para deshacer."
                 if cambios else "Esos minutos ya estaban descartados."
             ),
         }
@@ -1203,19 +1262,7 @@ class ApiPersonasMixin:
                         })
 
                 if tiene_las:
-                    try:
-                        st = Path(row_f["path"]).stat()
-                        ya_las = cat.con.execute(
-                            "SELECT 1 FROM library_analysis_state WHERE file_id=? AND kind='faces'", (fid,)
-                        ).fetchone()
-                        if ya_las is None:
-                            cat.con.execute(
-                                "INSERT OR IGNORE INTO library_analysis_state(file_id, kind, mtime_ns, size, analyzed_at) "
-                                "VALUES(?, 'faces', ?, ?, strftime('%s','now'))",
-                                (fid, int(st.st_mtime_ns), int(st.st_size)),
-                            )
-                    except OSError:
-                        pass
+                    self._asegurar_estado_caras_manual(cat, fid, row_f["path"])
 
             eliminadas = _podar_personas_vacias(cat, afectadas - target_set) if cambios else []
             if cambios:
@@ -1234,7 +1281,7 @@ class ApiPersonasMixin:
         suf_el = (f" {len(elim_ids)} persona(s) eliminada(s) al quedarse sin archivos."
                   if elim_ids else "")
         msg = (
-            f"Fijado «solo {nombres_txt}» en {len(lista)} archivo(s) ({len(cambios)} cambio(s)).{suf_el} Deshacible."
+            f"Fijado «solo {nombres_txt}» en {len(lista)} archivo(s) ({len(cambios)} cambio(s)).{suf_el} · Ctrl+Z para deshacer."
             if cambios
             else f"Esos {len(lista)} archivo(s) ya tenían exactamente a {nombres_txt}."
         )

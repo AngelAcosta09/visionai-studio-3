@@ -5,12 +5,46 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "visionai-studio"
 version = "3.1.0"
-description = "Gestor local de fotos y vídeos con IA, Rust y servidor MCP integrado"
+description = "Saturn — gestor local de fotos y vídeos con IA, Rust y servidor MCP integrado"
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "open-clip-torch>=3.0.0",
+    "transformers>=4.45.0",
+    "numpy>=2.0.0",
+    "opencv-python>=4.10.0",
+    "pillow>=11.0.0",
+    "imagehash>=4.3.1",
+    "scipy>=1.14.0",
+    "scikit-image>=0.24.0",
+    "insightface>=0.7.3",
+    "onnxruntime>=1.19.0",
+    "pywebview>=5.3.0",
+    "av>=14.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "ruff>=0.8.0",
+]
 
 [project.scripts]
+saturn = "visionai.gui_web.app:main"
 visionai-agent = "visionai.agent.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"visionai.gui_web" = [
+    "web/*",
+    "web/assets/*",
+    "web/css/*",
+    "web/fonts/*",
+    "web/js/*",
+    "web/textures/*",
+    "web/themes/*",
+    "web/themes/custom/*",
+    "web/vendor/*",
+]

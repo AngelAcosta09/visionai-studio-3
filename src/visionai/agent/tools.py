@@ -40,6 +40,38 @@ TOOL_SPECS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "visionai_semantic_search",
+        "description": "Busca fotos y vídeos por descripción en lenguaje natural usando SigLIP 2 100 % local sobre los embeddings CLIP del catálogo.",
+        "inputSchema": {
+            "type": "object",
+            "required": ["consulta"],
+            "properties": {
+                "consulta": {"type": "string", "description": "Descripción visual (ej. 'playa al atardecer', 'perro en el parque')"},
+                "video": {"type": "boolean"},
+                "imagen": {"type": "boolean"},
+                "favorito": {"type": "boolean"},
+                "persona_id": {"type": "integer"},
+                "album_id": {"type": "integer"},
+                "categoria": {"type": "string"},
+                "limite": {"type": "integer", "default": 60, "minimum": 1, "maximum": 400},
+            },
+        },
+    },
+    {
+        "name": "visionai_tematica_set",
+        "description": "Asigna una temática (`tematica`) o la quita (`quitar=true`) a uno o varios archivos/carpetas en una sola operación deshacible.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file_ids": {"type": "array", "items": {"type": "integer"}},
+                "rutas_archivos": {"type": "array", "items": {"type": "string"}},
+                "rutas_carpetas": {"type": "array", "items": {"type": "string"}},
+                "tematica": {"type": "string"},
+                "quitar": {"type": "boolean", "default": False},
+            },
+        },
+    },
+    {
         "name": "visionai_file_detail",
         "description": "Devuelve metadatos detallados, rostros (con link_id y time_ms), álbumes y temática de un archivo por `file_id` o `ruta`.",
         "inputSchema": {
@@ -321,8 +353,24 @@ TOOL_SPECS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "visionai_folders_sync",
+        "description": "Sincroniza cambios externos en disco (archivos o subcarpetas creadas/borradas/renombradas fuera de la app) para una carpeta vinculada concreta o todas las raíces vinculadas.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "ruta": {"type": "string", "default": "", "description": "Carpeta vinculada a sincronizar (vacío = todas las raíces vinculadas)."},
+                "incluir_raices": {"type": "boolean", "default": False},
+            },
+        },
+    },
+    {
+        "name": "visionai_catalog_optimize",
+        "description": "Optimiza el catálogo SQLite: poda personas anónimas huérfanas, elimina índices redundantes, compacta el WAL y recorta informes sobredimensionados sin tocar archivos en disco.",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
         "name": "visionai_undo",
-        "description": "Deshace la última corrección reversible de personas/rostros.",
+        "description": "Deshace la última acción reversible del catálogo (rostros/personas, papelera, favoritos, etiquetas o temáticas).",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
 ]
@@ -351,6 +399,23 @@ def dispatch_tool(api, name: str, args: dict[str, Any] | None = None) -> dict[st
 
     if name == "visionai_list_media":
         return api.listar(p)
+
+    if name == "visionai_semantic_search":
+        consulta = str(p.get("consulta") or p.get("query") or "").strip()
+        lim = int(p.get("limite") or 60)
+        filtros = {k: v for k, v in p.items() if k not in ("consulta", "query", "limite")}
+        return api.buscar_semantica(consulta, filtros=filtros, limite=lim)
+
+    if name == "visionai_tematica_set":
+        ids = _resolver_file_ids(api, p)
+        if not ids:
+            return {"ok": False, "mensaje": "Indica `file_ids`, `rutas_archivos` o `rutas_carpetas`."}
+        if bool(p.get("quitar", False)):
+            return api.tematica_quitar(ids)
+        tema = str(p.get("tematica") or "").strip()
+        if not tema:
+            return {"ok": False, "mensaje": "Indica `tematica` o `quitar=true`."}
+        return api.tematica_asignar(ids, tema)
 
     if name == "visionai_file_detail":
         if p.get("file_id") is not None:
@@ -565,6 +630,15 @@ def dispatch_tool(api, name: str, args: dict[str, Any] | None = None) -> dict[st
             "error_count": err_count,
             "results": resultados,
         }
+
+    if name == "visionai_folders_sync":
+        return api.gestor_sincronizar_vista(
+            ruta=str(p.get("ruta") or ""),
+            incluir_raices=bool(p.get("incluir_raices", False)),
+        )
+
+    if name == "visionai_catalog_optimize":
+        return api.catalogo_optimizar()
 
     if name == "visionai_undo":
         return api.deshacer()

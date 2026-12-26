@@ -3,10 +3,9 @@ from __future__ import annotations
 
 import logging
 import os
+import sys
 import threading
 from pathlib import Path
-
-import numpy as np
 
 from ..core.catalog import Catalog
 from . import chrome, thumbs, video_cache, video_engine
@@ -197,20 +196,57 @@ class ApiMediaMixin:
         return {"ok": True, "liberado_bytes": liberados, "borrados": borrados}
 
     def cerrar(self) -> dict:
-        """Solicita cancelar tareas y apaga servidor y pool de miniaturas."""
+        """Solicita cancelar tareas y apaga servidor, mejora IA, pool de miniaturas e iconos."""
         with self._lock:
             if self._tarea["activa"]:
                 self._tarea["cancelar"] = True
+        if hasattr(self, "_hg") and self._hg is not None:
+            try:
+                self._hg.cerrar()
+            except Exception:
+                pass
+        if hasattr(self, "_mejora_cerrar"):
+            try:
+                self._mejora_cerrar()
+            except Exception:
+                pass
+        srv_lock = getattr(self, "_servidor_lock", None)
+        if srv_lock is not None:
+            with srv_lock:
+                srv_net = getattr(self, "_saturn_server", None)
+                self._saturn_server = None
+                if srv_net is not None:
+                    try:
+                        srv_net.stop()
+                    except Exception:
+                        pass
         with self._media_lock:
             if self._media is not None:
                 self._media.stop()
                 self._media = None
+        clip_lock = getattr(self, "_clip_text_lock", None)
+        if clip_lock is not None:
+            with clip_lock:
+                self._clip_text_clf = None
+        else:
+            self._clip_text_clf = None
         with self._thumbs_ex_lock:
             ex, self._thumbs_ex = self._thumbs_ex, None
         if ex is not None:
             ex.shutdown(wait=False, cancel_futures=True)
         if hasattr(self, "_cerrar_pool_cat"):
             self._cerrar_pool_cat()
+        hicons = getattr(self, "_hicons", ())
+        if hicons:
+            self._hicons = ()
+            try:
+                import ctypes
+                user32 = ctypes.windll.user32
+                for h in hicons:
+                    if h:
+                        user32.DestroyIcon(ctypes.c_void_p(h))
+            except Exception:
+                pass
         try:
             from ..engines import enhance
             enhance.liberar_cache_mejora(detener_seedvr2=True)
@@ -246,6 +282,43 @@ class ApiMediaMixin:
         mw, mh = win.min_size
         win.resize(max(mw, int(ancho)), max(mh, int(alto)), fijo)
         return {"ok": True}
+
+    def _iniciar_nc_win32(self, ht: int) -> dict:
+        if sys.platform != "win32":
+            return {"ok": False}
+        hwnd = self._hwnd()
+        if not hwnd:
+            return {"ok": False}
+        try:
+            import ctypes
+            user32 = ctypes.windll.user32
+
+            def _disparar():
+                user32.ReleaseCapture()
+                user32.PostMessageW(ctypes.c_void_p(hwnd), 0x00A1, int(ht), 0)  # WM_NCLBUTTONDOWN
+
+            bv = getattr(self._window, "native", None)
+            if bv is not None and getattr(bv, "InvokeRequired", False):
+                from System import Action  # type: ignore[import-not-found]
+                bv.BeginInvoke(Action(_disparar))
+            else:
+                _disparar()
+            return {"ok": True}
+        except Exception:
+            return {"ok": False}
+
+    def ventana_arrastrar(self) -> dict:
+        """Inicia arrastre nativo Win32 (conserva Aero Snap y maximizado al borde superior)."""
+        return self._iniciar_nc_win32(2)  # HTCAPTION
+
+    def ventana_redimensionar_nativo(self, borde: str) -> dict:
+        """Inicia redimensionado nativo Win32 sin parpadeo desde bordes en barra de cristal."""
+        hwnd = self._hwnd()
+        hit_map = {"w": 10, "e": 11, "n": 12, "nw": 13, "ne": 14, "s": 15, "sw": 16, "se": 17}
+        ht = hit_map.get(str(borde or "").lower())
+        if not hwnd or not ht or chrome.maximizada(hwnd):
+            return {"ok": False}
+        return self._iniciar_nc_win32(ht)
 
     def ventana_minimizar(self) -> dict:
         win = getattr(self, "_window", None)
@@ -296,6 +369,7 @@ class ApiMediaMixin:
         cache = self._sim_cache
         if cache is not None and cache[0] == clave:
             return cache[1], cache[2]
+        import numpy as np
         filas = cat.con.execute(
             "SELECT e.file_id, e.blob FROM embeddings e JOIN files f ON f.id=e.file_id "
             "WHERE e.kind='clip' AND f.in_trash=0").fetchall()
@@ -346,6 +420,7 @@ class ApiMediaMixin:
         ids, mat = self._matriz_clip(cat)
         if len(ids) <= 1 or mat.shape[1] != emb.shape[0]:
             return []
+        import numpy as np
         # Producto directo sin copiar la matriz completa (ahorra ~100 MB por apertura
         # del visor en bibliotecas de 100k fotos); excluimos `fid` en el vector 1D.
         puntuados = (mat @ emb.astype(np.float16)).astype(np.float32, copy=False)
@@ -368,6 +443,140 @@ class ApiMediaMixin:
             for r in cat.con.execute(f"SELECT id, path FROM files WHERE id IN ({ph})", top_ids)
         }
         return [{"id": tid, "nombre": Path(rutas[tid]).name} for tid in top_ids if tid in rutas]
+
+    def _cargar_clasificador_texto(self):
+        """Carga perezosamente el codificador de texto SigLIP 2 local (100 % offline)."""
+        lock = getattr(self, "_clip_text_lock", None)
+        if lock is None:
+            lock = threading.Lock()
+            self._clip_text_lock = lock
+        with lock:
+            clf = getattr(self, "_clip_text_clf", None)
+            if clf is not None:
+                return clf
+            from ..engines.classify import Classifier
+            clf = Classifier.load()
+            self._clip_text_clf = clf
+            return clf
+
+    def buscar_semantica(self, consulta: str, filtros: dict | None = None, limite: int = 120) -> dict:
+        """Búsqueda semántica 100 % local usando el codificador de texto SigLIP 2
+        sobre la matriz de embeddings CLIP ya indexados en SQLite."""
+        texto = str(consulta or "").strip()
+        if not texto:
+            return {"ok": True, "items": [], "total": 0, "modo": "semantica"}
+        lim = max(1, min(int(limite or 120), 400))
+        with self._cat() as cat:
+            hay_clip = cat.con.execute(
+                "SELECT 1 FROM embeddings WHERE kind='clip' LIMIT 1"
+            ).fetchone()
+        if hay_clip is None:
+            return {
+                "ok": False,
+                "sin_embeddings": True,
+                "items": [],
+                "total": 0,
+                "mensaje": "Todavía no hay embeddings CLIP en el catálogo. Ejecuta «Analizar biblioteca» en Ajustes.",
+            }
+        try:
+            clf = self._cargar_clasificador_texto()
+        except FileNotFoundError:
+            return {
+                "ok": False,
+                "sin_modelo": True,
+                "items": [],
+                "total": 0,
+                "mensaje": "Descarga los pesos locales de SigLIP 2 en Ajustes → Motores de IA para usar búsqueda semántica.",
+            }
+        except Exception as exc:
+            return {
+                "ok": False,
+                "items": [],
+                "total": 0,
+                "mensaje": f"No se pudo cargar SigLIP 2 local: {exc}",
+            }
+
+        import numpy as np
+        prompts = [texto, f"a photo of {texto}"]
+        emb_t = clf.text_embeddings(prompts)
+        if hasattr(emb_t, "detach"):
+            emb_arr = emb_t.detach().cpu().numpy().astype(np.float32, copy=False)
+        else:
+            emb_arr = np.asarray(emb_t, dtype=np.float32)
+        vec = emb_arr.mean(axis=0)
+        norm = float(np.linalg.norm(vec))
+        if norm > 1e-8:
+            vec = vec / norm
+        q_np = vec.astype(np.float16)
+
+        f = dict(filtros or {})
+        f["q"] = ""  # el texto se evalúa semánticamente, no por LIKE
+        where, args = self._construir_filtros_listar(f)
+        with self._cat() as cat:
+            ids, mat = self._matriz_clip(cat)
+            if len(ids) == 0 or mat.shape[1] != q_np.shape[0]:
+                return {
+                    "ok": False,
+                    "sin_embeddings": True,
+                    "items": [],
+                    "total": 0,
+                    "mensaje": "Aún no hay embeddings CLIP calculados. Ejecuta «Analizar biblioteca con IA» primero.",
+                }
+            # Si hay filtros adicionales (vídeo, favoritos, persona, álbum, categoría), restringir candidatos
+            tiene_filtro_extra = any(
+                f.get(k) for k in ("categoria", "etiqueta", "album_id", "persona_id", "favorito", "video", "imagen", "carpeta", "solo_sin_revisar")
+            )
+            if tiene_filtro_extra:
+                permitidos = {
+                    int(r[0]) for r in cat.con.execute(
+                        f"SELECT f.id FROM files f WHERE {' AND '.join(where)}", args
+                    ).fetchall()
+                }
+                if not permitidos:
+                    return {"ok": True, "items": [], "total": 0, "modo": "semantica"}
+                mask = np.fromiter((int(x) in permitidos for x in ids), dtype=bool, count=len(ids))
+                ids_sub = ids[mask]
+                mat_sub = mat[mask]
+            else:
+                ids_sub, mat_sub = ids, mat
+
+            if len(ids_sub) == 0:
+                return {"ok": True, "items": [], "total": 0, "modo": "semantica"}
+
+            scores = (mat_sub @ q_np).astype(np.float32, copy=False)
+            k = min(lim, len(scores))
+            top_idx = np.argpartition(scores, -k)[-k:]
+            top_idx = top_idx[np.argsort(scores[top_idx])[::-1]]
+            pares = [
+                (int(ids_sub[j]), float(scores[j]))
+                for j in top_idx
+                if np.isfinite(scores[j]) and float(scores[j]) > 0.04
+            ]
+            if not pares:
+                return {"ok": True, "items": [], "total": 0, "modo": "semantica"}
+
+            top_ids = [pid for pid, _ in pares]
+            score_map = dict(pares)
+            ph = ",".join("?" * len(top_ids))
+            from .api import _TEMATICA_EXPR
+            rows_page = cat.con.execute(
+                f"SELECT f.*, a.category, {_TEMATICA_EXPR} AS tematica, "
+                "a.decision, a.reasons, a.top3, a.auto_tags, a.quality, a.n_faces, a.analyzed_at "
+                "FROM files f "
+                "LEFT JOIN analyses a ON a.file_id=f.id "
+                "LEFT JOIN file_tematica_override o ON o.file_id=f.id "
+                f"WHERE f.id IN ({ph}) AND f.in_trash=0",
+                top_ids,
+            ).fetchall()
+            por_id = {int(r["id"]): r for r in rows_page}
+            pagina = [por_id[fid] for fid in top_ids if fid in por_id]
+            if self._media is not None:
+                self._media.precalentar_filas(pagina)
+            items = [self._item(cat, r) for r in pagina]
+            self._anotar_lote(cat, items)
+            for it in items:
+                it["similitud"] = round(score_map.get(int(it["id"]), 0.0), 4)
+        return {"ok": True, "items": items, "total": len(items), "modo": "semantica"}
 
     def miniaturas(self, ids, tam=320) -> dict:
         out: dict = {}

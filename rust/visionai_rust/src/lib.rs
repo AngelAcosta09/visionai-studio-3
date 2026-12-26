@@ -2,6 +2,7 @@
 //! Toda operación paralela o de E/S libera el GIL con `py.allow_threads`.
 
 mod file_manager;
+mod hyperglass;
 mod scanner;
 mod similarity;
 mod thumbs;
@@ -117,6 +118,7 @@ fn fm_list_drives(py: Python<'_>) -> Vec<(String, String)> {
 }
 
 #[pyfunction]
+#[pyo3(signature = (path, sort_by="name".to_string(), desc=false, filter_kind="all".to_string(), query="".to_string(), excluded_dirs=None))]
 fn fm_list_dir(
     py: Python<'_>,
     path: String,
@@ -124,12 +126,22 @@ fn fm_list_dir(
     desc: bool,
     filter_kind: String,
     query: String,
+    excluded_dirs: Option<Vec<String>>,
 ) -> (
     Vec<(String, String, u64, u64, u64, f64)>,
     Vec<(String, String, bool, u64, f64, String)>,
     Option<String>,
 ) {
-    py.allow_threads(|| file_manager::fm_list_dir_impl(&path, &sort_by, desc, &filter_kind, &query))
+    py.allow_threads(|| {
+        file_manager::fm_list_dir_impl(
+            &path,
+            &sort_by,
+            desc,
+            &filter_kind,
+            &query,
+            excluded_dirs.as_deref(),
+        )
+    })
 }
 
 #[pyfunction]
@@ -189,6 +201,83 @@ fn fm_list_media_recursive(py: Python<'_>, root_dir: String) -> Vec<(String, boo
     py.allow_threads(|| file_manager::fm_list_media_recursive_impl(&root_dir))
 }
 
+#[pyfunction]
+fn hyperglass_available() -> bool {
+    hyperglass::available()
+}
+
+#[pyfunction]
+fn hyperglass_attach(hwnd: isize, dark: bool) -> bool {
+    hyperglass::attach(hwnd, dark)
+}
+
+#[pyfunction]
+fn hyperglass_detach(hwnd: isize) {
+    hyperglass::detach(hwnd);
+}
+
+#[pyfunction]
+fn hyperglass_set_dark(hwnd: isize, dark: bool) {
+    hyperglass::set_dark(hwnd, dark);
+}
+
+#[pyfunction]
+fn hyperglass_set_look(frost: f32, tint: f32, refraction: f32, saturation: f32) {
+    hyperglass::set_look(frost, tint, refraction, saturation);
+}
+
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+fn hyperglass_set_lens(
+    hwnd: isize,
+    slot: u8,
+    key: u64,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    clip_x: f32,
+    clip_y: f32,
+    clip_w: f32,
+    clip_h: f32,
+    radius: f32,
+    animate: bool,
+) {
+    hyperglass::set_lens(
+        hwnd, slot, key, x, y, w, h, clip_x, clip_y, clip_w, clip_h, radius, animate,
+    );
+}
+
+#[pyfunction]
+fn hyperglass_clear_lens(hwnd: isize, slot: u8, fade: bool) {
+    hyperglass::clear_lens(hwnd, slot, fade);
+}
+
+#[pyfunction]
+fn hyperglass_state(hwnd: isize) -> String {
+    hyperglass::state(hwnd)
+}
+
+#[pyfunction]
+fn hyperglass_capture_mode() -> String {
+    hyperglass::capture_mode()
+}
+
+#[pyfunction]
+fn hyperglass_backdrop_luma(hwnd: isize) -> Option<f32> {
+    hyperglass::backdrop_luma(hwnd)
+}
+
+#[pyfunction]
+fn hyperglass_shown(hwnd: isize) {
+    hyperglass::shown(hwnd);
+}
+
+#[pyfunction]
+fn hyperglass_set_borderless(hwnd: isize, enabled: bool) -> bool {
+    hyperglass::set_borderless(hwnd, enabled)
+}
+
 #[pymodule]
 fn visionai_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(scan_media_fast, m)?)?;
@@ -212,5 +301,17 @@ fn visionai_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(fm_rename_folder, m)?)?;
     m.add_function(wrap_pyfunction!(fm_move_folders, m)?)?;
     m.add_function(wrap_pyfunction!(fm_list_media_recursive, m)?)?;
+    m.add_function(wrap_pyfunction!(hyperglass_available, m)?)?;
+    m.add_function(wrap_pyfunction!(hyperglass_attach, m)?)?;
+    m.add_function(wrap_pyfunction!(hyperglass_detach, m)?)?;
+    m.add_function(wrap_pyfunction!(hyperglass_set_dark, m)?)?;
+    m.add_function(wrap_pyfunction!(hyperglass_set_look, m)?)?;
+    m.add_function(wrap_pyfunction!(hyperglass_set_lens, m)?)?;
+    m.add_function(wrap_pyfunction!(hyperglass_clear_lens, m)?)?;
+    m.add_function(wrap_pyfunction!(hyperglass_state, m)?)?;
+    m.add_function(wrap_pyfunction!(hyperglass_capture_mode, m)?)?;
+    m.add_function(wrap_pyfunction!(hyperglass_backdrop_luma, m)?)?;
+    m.add_function(wrap_pyfunction!(hyperglass_shown, m)?)?;
+    m.add_function(wrap_pyfunction!(hyperglass_set_borderless, m)?)?;
     Ok(())
 }

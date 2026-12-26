@@ -3,7 +3,8 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { test } = require('node:test');
 const { createContext, runInContext } = require('node:vm');
-const source = readFileSync(join(__dirname, '../src/visionai/gui_web/web/app.js'), 'utf8');
+const { leerAppBundle } = require('./_gui_web_bundle.cjs');
+const source = leerAppBundle();
 
 // Columnas explícitas estables de la galería (Tanda 3, dic 2026): «Cargar
 // más» añade tarjetas al final de la columna MÁS CORTA sin mover las
@@ -30,6 +31,15 @@ function crearEl(tag) {
     set: v => { e._classes = new Set(String(v).split(/\s+/).filter(Boolean)); },
   });
   Object.defineProperty(e, "firstChild", { get: () => e.children[0] || null });
+  Object.defineProperty(e, "firstElementChild", { get: () => e.children[0] || null });
+  Object.defineProperty(e, "lastElementChild", { get: () => e.children[e.children.length - 1] || null });
+  Object.defineProperty(e, "nextElementSibling", {
+    get: () => {
+      if (!e.parentNode) return null;
+      const idx = e.parentNode.children.indexOf(e);
+      return idx >= 0 ? (e.parentNode.children[idx + 1] || null) : null;
+    },
+  });
   e.appendChild = c => {
     if (c.parentNode) c.parentNode.removeChild(c);
     c.parentNode = e; e.children.push(c); return c;
@@ -240,7 +250,7 @@ test('cargarMas en modo columnas: append a la columna más corta, las existentes
   assert.equal(rowViejo._removed, true, 'el botón «Cargar más» anterior se retira');
   assert.equal(h.appendados.length, 1);
   assert.match(h.appendados[0].innerHTML, /cargar-mas/);
-  assert.match(h.appendados[0].innerHTML, /1 restante/, 'el botón refleja el resto');
+  assert.match(h.appendados[0].innerHTML, /1\s+(?:archivos?\s+)?restante/, 'el botón refleja el resto');
 });
 
 test('refluirGaleria con el mismo nº de columnas no mueve nada (solo resincroniza)', () => {

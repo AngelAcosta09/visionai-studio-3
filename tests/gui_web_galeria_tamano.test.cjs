@@ -3,7 +3,8 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { test } = require('node:test');
 const { createContext, runInContext } = require('node:vm');
-const source = readFileSync(join(__dirname, '../src/visionai/gui_web/web/app.js'), 'utf8');
+const { leerAppBundle } = require('./_gui_web_bundle.cjs');
+const source = leerAppBundle();
 
 // Estabilidad de la galería + slider de tamaño (dic 2026). El reordenamiento
 // que reportó el usuario venía de miniaturas que ganaban altura al cargar:
@@ -68,9 +69,9 @@ test('figFoto reserva la proporción real antes de cargar la miniatura', () => {
     h.context.item = Object.assign({}, base, extra);
     return h.run('figFoto(item)');
   };
-  // horizontal y vertical: la orientación se respeta, no se fuerza un cuadro
-  assert.match(fig({ancho: 800, alto: 600, video: false}), /style="aspect-ratio:800\/600"/);
-  assert.match(fig({ancho: 600, alto: 800, video: false}), /style="aspect-ratio:600\/800"/);
+  // horizontal y vertical: la orientación se respeta (normalizada a /1000 dentro de límites seguros)
+  assert.match(fig({ancho: 800, alto: 600, video: false}), /style="aspect-ratio:1333\/1000"/);
+  assert.match(fig({ancho: 600, alto: 800, video: false}), /style="aspect-ratio:750\/1000"/);
   // sin dimensiones en catálogo: proporción neutra según tipo de medio
   assert.match(fig({ancho: null, alto: null, video: false}), /style="aspect-ratio:4\/3"/);
   assert.match(fig({ancho: null, alto: null, video: true}), /style="aspect-ratio:16\/9"/);
@@ -113,7 +114,9 @@ test('el slider pinta en fila propia, aplica al instante y persiste al soltar', 
   });
   h.api.guardar_ajustes = (...args) => { guardadas.push(args); return {ok: true}; };
   const rng = {value: '220', handlers: {}, addEventListener(ev, fn) { this.handlers[ev] = fn; }};
-  h.sections.set('#v-galeria', root());
+  const gal = root();
+  gal.querySelector = sel => h.sections.get(sel) || null;
+  h.sections.set('#v-galeria', gal);
   h.sections.set('#selbar', {hidden: true});
   h.sections.set('#selN', {textContent: ''});
   h.sections.set('[data-rol="tamRange"]', rng);
@@ -122,8 +125,7 @@ test('el slider pinta en fila propia, aplica al instante y persiste al soltar', 
   const html = h.sections.get('#v-galeria').html;
   assert.match(html, /data-rol="tamRange"/);
   assert.match(html, /value="220"/);
-  assert.ok(!html.includes('gt-val'),
-    'el texto de píxeles se retiró del slider (acuerdo dic 2026)');
+  assert.match(html, /gt-val/, 'el deslizador muestra el tamaño actual en píxeles');
   // el deslizador va en fila propia DESPUÉS de la barra de filtros y antes
   // de la masonry: la barra superior no lo arrastra (acuerdo dic 2026)
   const iFiltros = html.indexOf('<div class="filtros">');
@@ -150,9 +152,9 @@ test('aplicarTamThumb conserva el valor continuo y acota el rango', () => {
   h.run('aplicarTamThumb(238)');
   assert.equal(h.run('S.tamThumb'), 238);   // valores consecutivos -> sin «puntos muertos»
   h.run('aplicarTamThumb(9999)');
-  assert.equal(h.run('S.tamThumb'), 320);   // acota al máximo
+  assert.equal(h.run('S.tamThumb'), 520);   // acota al máximo (520 px)
   h.run('aplicarTamThumb(-4)');
-  assert.equal(h.run('S.tamThumb'), 160);   // acota al mínimo
+  assert.equal(h.run('S.tamThumb'), 90);    // acota al mínimo (90 px)
   h.run('aplicarTamThumb(null)');
   assert.equal(h.run('S.tamThumb'), 220);   // valor inválido -> defecto
 });

@@ -46,4 +46,29 @@ def test_detalle_oculta_cajas_de_foto_cambiada_sin_borrar_decisiones(tmp_path):
     with Catalog(db) as cat:
         assert [tuple(row) for row in cat.links_for_file(fid)] == before_links
         assert [tuple(row) for row in cat.con.execute('SELECT * FROM corrections')] == before_corrections
+    # Aunque las cajas viejas se ocultan por seguridad, `personas_asociadas` sigue
+    # mostrando quién está asociado a la foto y permite trazar un rostro manual nuevo.
+    assert len(stale['personas_asociadas']) == 1
+    pid = stale['personas_asociadas'][0]['persona_id']
+    r_man = api.cara_manual_asociar(fid, [4, 4, 24, 24], person_id=pid)
+    assert r_man['ok'] is True
+    actualizado = api.detalle(fid)
+    assert actualizado['rostros_estado']['vigentes'] is True
+    assert any(c['bbox'] == [4, 4, 24, 24] and c['persona_id'] == pid for c in actualizado['caras'])
+    assert actualizado['item']['ancho'] == 48 and actualizado['item']['alto'] == 48
     api.cerrar()
+
+
+def test_detalle_rellena_dimensiones_imagen_nueva_sin_dims(tmp_path):
+    img = tmp_path / 'nueva.png'
+    Image.new('RGB', (120, 80), 'green').save(img)
+    db = tmp_path / 'catalog.sqlite'
+    with Catalog(db) as cat:
+        fid = cat.add_file(img)  # width/height quedan en None
+    api = Api(catalogo=db, salida=tmp_path / 'salida')
+    try:
+        det = api.detalle(fid)
+        assert det['ok'] is True
+        assert det['item']['ancho'] == 120 and det['item']['alto'] == 80
+    finally:
+        api.cerrar()

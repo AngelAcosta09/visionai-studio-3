@@ -3,7 +3,8 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { test } = require('node:test');
 const { createContext, runInContext } = require('node:vm');
-const source = readFileSync(join(__dirname, '../src/visionai/gui_web/web/app.js'), 'utf8');
+const { leerAppBundle } = require('./_gui_web_bundle.cjs');
+const source = leerAppBundle();
 
 // Paginación por lotes (dic 2026): «Cargar más» debe añadir un bloque
 // .masonry INDEPENDIENTE tras el último existente, sin tocar el DOM de los
@@ -100,7 +101,7 @@ test('cargar mas añade un bloque .masonry independiente sin tocar el existente'
   assert.equal(rowViejo._removed, true, 'el botón «Cargar más» anterior se retira');
   assert.equal(h.appendados.length, 1, 'queda un solo botón nuevo');
   assert.match(h.appendados[0].innerHTML, /cargar-mas/);
-  assert.match(h.appendados[0].innerHTML, /4 restantes/, 'el botón refleja el resto');
+  assert.match(h.appendados[0].innerHTML, /4\s+(?:archivos\s+)?restantes/, 'el botón refleja el resto');
 });
 
 test('un segundo lote se inserta tras el primero, no tras #grid', async () => {

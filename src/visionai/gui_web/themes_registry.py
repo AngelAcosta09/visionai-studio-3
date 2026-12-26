@@ -37,9 +37,9 @@ _FALLBACK_TEMAS: list[dict] = [
     {"id": "hneu", "nombre": "Horror Neo", "descripcion": "Obsidiana y carmesí visceral",
      "muestra": "linear-gradient(135deg,#2a0505,#DC143C)",
      "fondos": {"oscuro": "#1A0000", "claro": "#E4DCD2"}},
-    {"id": "glass", "nombre": "Liquid Glass", "descripcion": "Cristal líquido translúcido",
-     "muestra": "linear-gradient(135deg,#7CC6FF,#E2F1FF)",
-     "fondos": {"oscuro": "#080B12", "claro": "#EEF2F7"}},
+    {"id": "hyperglass", "nombre": "HyperGlass", "descripcion": "Cristal óptico GPU en vivo, refracción real y lentes claras",
+     "muestra": "linear-gradient(135deg,#101014 0%,#24252C 34%,#B49BFF 52%,#E4E6EC 76%,#FFFFFF 100%)",
+     "fondos": {"oscuro": "#16161A", "claro": "#F0F0F3"}},
 ]
 
 
@@ -136,16 +136,19 @@ def mapa_temas(custom_dir: Path | None = None) -> tuple[dict[str, str], dict[str
 
 
 def resolver_tema_id(valor, custom_dir: Path | None = None) -> str:
-    """Acepta tanto un id (`'vaporwave'`) como un nombre (`'Vaporwave'`)."""
+    """Acepta tanto un id (`'vaporwave'`) como un nombre (`'Vaporwave'`).
+    Migra el tema retirado `'glass'` / `'Liquid Glass'` a `'hyperglass'`."""
     s = str(valor or "").strip()
     if not s:
         return "aurora"
+    s_low = s.lower()
+    if s_low in ("glass", "liquid glass"):
+        return "hyperglass"
     por_id, por_nom = mapa_temas(custom_dir=custom_dir)
     if s in por_id:
         return s
     if s in por_nom:
         return por_nom[s]
-    s_low = s.lower()
     if s_low in por_id:
         return s_low
     return "aurora"

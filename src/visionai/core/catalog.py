@@ -184,11 +184,11 @@ CREATE TABLE IF NOT EXISTS file_revisado (
 class Catalog:
     """Acceso SQLite del catálogo. Un archivo por conexión; usar como contexto."""
 
-    def __init__(self, ruta: str | Path) -> None:
+    def __init__(self, ruta: str | Path, *, check_same_thread: bool = True) -> None:
         self.ruta = Path(ruta)
         self._indexando = False
         self.ruta.parent.mkdir(parents=True, exist_ok=True)
-        self.con = sqlite3.connect(str(self.ruta))
+        self.con = sqlite3.connect(str(self.ruta), check_same_thread=bool(check_same_thread))
         self.con.row_factory = sqlite3.Row
         self.con.execute("PRAGMA foreign_keys = ON")
         # busy_timeout ANTES que WAL: si otra conexión sostiene el lock, espera
@@ -299,13 +299,10 @@ class Catalog:
             "reviewed_at REAL NOT NULL)"
         )
         for ddl in (
-            "CREATE INDEX IF NOT EXISTS idx_files_trash_mtime ON files(in_trash, mtime)",
             "CREATE INDEX IF NOT EXISTS idx_files_trash_mtime_id ON files(in_trash, mtime, id)",
             "CREATE INDEX IF NOT EXISTS idx_files_trash_added ON files(in_trash, added_at)",
-            "CREATE INDEX IF NOT EXISTS idx_files_trash_size ON files(in_trash, size)",
             "CREATE INDEX IF NOT EXISTS idx_files_trash_size_id ON files(in_trash, size, id)",
             # Fase 1: índices para las consultas frecuentes de caras/álbumes.
-            "CREATE INDEX IF NOT EXISTS idx_face_links_person ON face_links(person_id)",
             "CREATE INDEX IF NOT EXISTS idx_face_links_person_state ON face_links(person_id, state, id)",
             "CREATE INDEX IF NOT EXISTS idx_face_links_person_file ON face_links(person_id, state, file_id)",
             "CREATE INDEX IF NOT EXISTS idx_face_links_state_file ON face_links(state, file_id)",
@@ -327,6 +324,58 @@ class Catalog:
                 self.con.execute(ddl)
             except sqlite3.OperationalError:
                 pass  # otra conexión concurrente ya creó el índice
+
+    def ensure_fts(self) -> bool:
+        """Crea y sincroniza bajo demanda el índice FTS5 trigram sobre `files.path`.
+
+        Acelera búsquedas parciales (`len(q) >= 3`) de ~150 ms a <10 ms en
+        bibliotecas de 100k+ archivos, manteniéndose sincronizado mediante
+        triggers SQLite. Devuelve False si el build de SQLite carece de FTS5.
+        """
+        if getattr(self, "_fts_ready", False):
+            return True
+        try:
+            existe = self.con.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='files_fts'"
+            ).fetchone() is not None
+            if not existe:
+                self.con.executescript(
+                    """
+                    CREATE VIRTUAL TABLE IF NOT EXISTS files_fts USING fts5(
+                        path,
+                        tokenize='trigram'
+                    );
+                    CREATE TRIGGER IF NOT EXISTS files_fts_ai AFTER INSERT ON files BEGIN
+                        INSERT INTO files_fts(rowid, path) VALUES (new.id, COALESCE(new.path, ''));
+                    END;
+                    CREATE TRIGGER IF NOT EXISTS files_fts_ad AFTER DELETE ON files BEGIN
+                        DELETE FROM files_fts WHERE rowid = old.id;
+                    END;
+                    CREATE TRIGGER IF NOT EXISTS files_fts_au AFTER UPDATE OF path ON files BEGIN
+                        DELETE FROM files_fts WHERE rowid = old.id;
+                        INSERT INTO files_fts(rowid, path) VALUES (new.id, COALESCE(new.path, ''));
+                    END;
+                    """
+                )
+                self.con.execute(
+                    "INSERT INTO files_fts(rowid, path) SELECT id, COALESCE(path, '') FROM files"
+                )
+                self.con.commit()
+            else:
+                # Si la tabla existía vacía pese a haber filas (p. ej. restauración parcial), repoblar.
+                n_files = int(self.con.execute("SELECT COUNT(*) FROM files").fetchone()[0])
+                if n_files > 0:
+                    tiene_alguna = self.con.execute("SELECT 1 FROM files_fts LIMIT 1").fetchone() is not None
+                    if not tiene_alguna:
+                        self.con.execute(
+                            "INSERT INTO files_fts(rowid, path) SELECT id, COALESCE(path, '') FROM files"
+                        )
+                        self.con.commit()
+            self._fts_ready = True
+            return True
+        except sqlite3.OperationalError:
+            self._fts_ready = False
+            return False
 
     # --- ciclo de vida -------------------------------------------------------
     def close(self) -> None:
@@ -676,8 +725,12 @@ class Catalog:
         origen_id, destino_id = int(origen_id), int(destino_id)
         if origen_id == destino_id:
             raise ValueError("Una persona no puede fusionarse consigo misma.")
-        p_or = self.con.execute("SELECT id, name FROM persons WHERE id=?", (origen_id,)).fetchone()
-        p_de = self.con.execute("SELECT id, name FROM persons WHERE id=?", (destino_id,)).fetchone()
+        p_or = self.con.execute(
+            "SELECT id, name, cover_file_id, cover_bbox FROM persons WHERE id=?", (origen_id,)
+        ).fetchone()
+        p_de = self.con.execute(
+            "SELECT id, name, cover_file_id, cover_bbox FROM persons WHERE id=?", (destino_id,)
+        ).fetchone()
         if p_or is None or p_de is None:
             raise ValueError("Esa persona ya no existe.")
         cambios = [tuple(r) for r in self.con.execute(
@@ -685,10 +738,22 @@ class Catalog:
         nombre_nuevo_destino = p_de["name"]
         if not nombre_nuevo_destino and p_or["name"]:
             nombre_nuevo_destino = p_or["name"]
+        cover_file_nuevo = p_de["cover_file_id"]
+        cover_bbox_nuevo = p_de["cover_bbox"]
+        if cover_file_nuevo is None and p_or["cover_file_id"] is not None:
+            cover_file_nuevo = p_or["cover_file_id"]
+            cover_bbox_nuevo = p_or["cover_bbox"]
         self.con.execute("BEGIN IMMEDIATE")
         try:
-            if nombre_nuevo_destino != p_de["name"]:
-                self.con.execute("UPDATE persons SET name=? WHERE id=?", (nombre_nuevo_destino, destino_id))
+            if (
+                nombre_nuevo_destino != p_de["name"]
+                or cover_file_nuevo != p_de["cover_file_id"]
+                or cover_bbox_nuevo != p_de["cover_bbox"]
+            ):
+                self.con.execute(
+                    "UPDATE persons SET name=?, cover_file_id=?, cover_bbox=? WHERE id=?",
+                    (nombre_nuevo_destino, cover_file_nuevo, cover_bbox_nuevo, destino_id),
+                )
             for lid, _pid, _st in cambios:
                 self.con.execute("UPDATE face_links SET person_id=? WHERE id=?", (destino_id, lid))
             self.con.execute("DELETE FROM persons WHERE id=?", (origen_id,))
@@ -696,9 +761,13 @@ class Catalog:
                 "cambios": [{"link_id": lid, "prev_person_id": pid, "prev_state": st}
                             for lid, pid, st in cambios],
                 "origen_id": origen_id, "origen_nombre": p_or["name"],
+                "origen_cover_file_id": p_or["cover_file_id"],
+                "origen_cover_bbox": p_or["cover_bbox"],
                 "destino_id": destino_id,
                 "destino_nombre_anterior": p_de["name"],
                 "destino_nombre_nuevo": nombre_nuevo_destino,
+                "destino_cover_file_id_anterior": p_de["cover_file_id"],
+                "destino_cover_bbox_anterior": p_de["cover_bbox"],
             }
             self.con.execute(
                 "INSERT INTO corrections(kind, file_id, person_id, payload, created_at) VALUES(?,?,?,?,?)",
@@ -722,12 +791,16 @@ class Catalog:
             raise ValueError("No hay personas origen que fusionar.")
         if destino_id in origenes:
             raise ValueError("La persona destino no puede repetirse en la selección.")
-        p_de = self.con.execute("SELECT id, name FROM persons WHERE id=?", (destino_id,)).fetchone()
+        p_de = self.con.execute(
+            "SELECT id, name, cover_file_id, cover_bbox FROM persons WHERE id=?", (destino_id,)
+        ).fetchone()
         if p_de is None:
             raise ValueError("Esa persona ya no existe.")
         ph = ",".join("?" * len(origenes))
         p_or = [dict(r) for r in self.con.execute(
-            f"SELECT id, name FROM persons WHERE id IN ({ph}) ORDER BY id", origenes)]
+            f"SELECT id, name, cover_file_id, cover_bbox FROM persons WHERE id IN ({ph}) ORDER BY id",
+            origenes,
+        )]
         if len(p_or) != len(set(origenes)):
             raise ValueError("Alguna de las personas a fusionar ya no existe.")
         nombre_destino = p_de["name"]
@@ -736,6 +809,14 @@ class Catalog:
                 if o["name"]:
                     nombre_destino = o["name"]
                     break
+        cover_file_nuevo = p_de["cover_file_id"]
+        cover_bbox_nuevo = p_de["cover_bbox"]
+        if cover_file_nuevo is None:
+            for o in p_or:
+                if o.get("cover_file_id") is not None:
+                    cover_file_nuevo = o["cover_file_id"]
+                    cover_bbox_nuevo = o.get("cover_bbox")
+                    break
         self.con.execute("BEGIN IMMEDIATE")
         try:
             # los enlaces se releen DENTRO de la transacción: el estado vigente
@@ -743,8 +824,15 @@ class Catalog:
             cambios = [tuple(r) for r in self.con.execute(
                 f"SELECT id, person_id, state FROM face_links WHERE person_id IN ({ph}) ORDER BY id",
                 origenes)]
-            if nombre_destino != p_de["name"]:
-                self.con.execute("UPDATE persons SET name=? WHERE id=?", (nombre_destino, destino_id))
+            if (
+                nombre_destino != p_de["name"]
+                or cover_file_nuevo != p_de["cover_file_id"]
+                or cover_bbox_nuevo != p_de["cover_bbox"]
+            ):
+                self.con.execute(
+                    "UPDATE persons SET name=?, cover_file_id=?, cover_bbox=? WHERE id=?",
+                    (nombre_destino, cover_file_nuevo, cover_bbox_nuevo, destino_id),
+                )
             for lid, _pid, _st in cambios:
                 self.con.execute("UPDATE face_links SET person_id=? WHERE id=?", (destino_id, lid))
             for o in p_or:
@@ -752,10 +840,17 @@ class Catalog:
             payload = {
                 "cambios": [{"link_id": lid, "prev_person_id": pid, "prev_state": st}
                             for lid, pid, st in cambios],
-                "origenes": [{"id": o["id"], "nombre": o["name"]} for o in p_or],
+                "origenes": [{
+                    "id": o["id"],
+                    "nombre": o["name"],
+                    "cover_file_id": o.get("cover_file_id"),
+                    "cover_bbox": o.get("cover_bbox"),
+                } for o in p_or],
                 "destino_id": destino_id,
                 "destino_nombre_anterior": p_de["name"],
                 "destino_nombre_nuevo": nombre_destino,
+                "destino_cover_file_id_anterior": p_de["cover_file_id"],
+                "destino_cover_bbox_anterior": p_de["cover_bbox"],
             }
             self.con.execute(
                 "INSERT INTO corrections(kind, file_id, person_id, payload, created_at) VALUES(?,?,?,?,?)",
@@ -829,18 +924,26 @@ class Catalog:
         self.con.commit()
         return int(cur.lastrowid)
 
-    def undo_last(self, kind: str | None = None):
+    def peek_last_correction(self, kind: str | None = None) -> dict | None:
+        """Lee la última corrección SIN borrarla (para deshacer atómicamente)."""
         sql = "SELECT * FROM corrections" + (" WHERE kind = ?" if kind else "") + " ORDER BY id DESC LIMIT 1"
         row = self.con.execute(sql, (kind,) if kind else ()).fetchone()
         if row is None:
             return None
-        out = {
+        return {
+            "id": int(row["id"]),
             "kind": row["kind"],
             "file_id": row["file_id"],
             "person_id": row["person_id"],
             "payload": json.loads(row["payload"]) if row["payload"] else None,
         }
-        self.con.execute("DELETE FROM corrections WHERE id = ?", (row["id"],))
+
+    def undo_last(self, kind: str | None = None):
+        out = self.peek_last_correction(kind)
+        if out is None:
+            return None
+        cid = out.pop("id")
+        self.con.execute("DELETE FROM corrections WHERE id = ?", (cid,))
         self.con.commit()
         return out
 
@@ -1509,3 +1612,81 @@ class Catalog:
             "WHERE e.parent_file_id = ? AND f.in_trash = 0 ORDER BY e.created_at DESC",
             (int(parent_file_id),),
         ).fetchall()
+
+    # --- mantenimiento y optimización del catálogo (R4 / I2) -----------------
+    _INDICES_REDUNDANTES = (
+        "idx_face_links_person",
+        "idx_files_trash_mtime",
+        "idx_files_trash_size",
+    )
+
+    def _tamano_bd_bytes(self) -> int:
+        total = 0
+        for suf in ("", "-wal", "-shm"):
+            p = Path(str(self.ruta) + suf)
+            try:
+                if p.is_file():
+                    total += int(p.stat().st_size)
+            except OSError:
+                pass
+        return total
+
+    def optimizar_catalogo(self) -> dict:
+        """Poda personas anónimas huérfanas, elimina índices redundantes y
+        compacta el WAL/estadísticas SQLite sin tocar ningún archivo original."""
+        bytes_antes = self._tamano_bd_bytes()
+        indices_eliminados = 0
+        existentes = {
+            r[0] for r in self.con.execute(
+                "SELECT name FROM sqlite_master WHERE type='index'"
+            ).fetchall()
+        }
+        for idx in self._INDICES_REDUNDANTES:
+            if idx in existentes:
+                self.con.execute(f"DROP INDEX IF EXISTS {idx}")
+                indices_eliminados += 1
+        if indices_eliminados:
+            self.con.commit()
+
+        huerfanas = [
+            int(r[0]) for r in self.con.execute(
+                "SELECT p.id FROM persons p "
+                "WHERE p.name IS NULL AND NOT EXISTS("
+                "  SELECT 1 FROM face_links fl "
+                "  WHERE fl.person_id = p.id AND fl.state != 'rejected'"
+                ")"
+            ).fetchall()
+        ]
+        if huerfanas:
+            self.con.execute("BEGIN IMMEDIATE")
+            try:
+                for i in range(0, len(huerfanas), 900):
+                    lote = huerfanas[i:i + 900]
+                    ph = ",".join("?" * len(lote))
+                    self.con.execute(
+                        f"UPDATE face_links SET person_id = NULL WHERE person_id IN ({ph})",
+                        lote,
+                    )
+                    self.con.execute(
+                        f"DELETE FROM persons WHERE id IN ({ph})",
+                        lote,
+                    )
+                self.con.commit()
+            except BaseException:
+                self.con.rollback()
+                raise
+
+        try:
+            self.con.execute("PRAGMA optimize")
+            self.con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        except sqlite3.DatabaseError:
+            pass
+
+        bytes_despues = self._tamano_bd_bytes()
+        return {
+            "personas_podadas": len(huerfanas),
+            "indices_eliminados": indices_eliminados,
+            "bytes_antes": bytes_antes,
+            "bytes_despues": bytes_despues,
+            "bytes_liberados": max(0, bytes_antes - bytes_despues),
+        }

@@ -3,7 +3,8 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { test } = require('node:test');
 const { createContext, runInContext } = require('node:vm');
-const source = readFileSync(join(__dirname, '../src/visionai/gui_web/web/app.js'), 'utf8');
+const { leerAppBundle } = require('./_gui_web_bundle.cjs');
+const source = leerAppBundle();
 const html = readFileSync(join(__dirname, '../src/visionai/gui_web/web/index.html'), 'utf8');
 const css = readFileSync(join(__dirname, '../src/visionai/gui_web/web/app.css'), 'utf8');
 
@@ -242,9 +243,11 @@ test('Escape/flechas: el foco recorre solo opciones visibles y Escape devuelve e
 });
 
 test('el manejador de teclado Integra el menú tras diálogos/visor (orden de Escape)', () => {
-  const i = source.indexOf('document.addEventListener("keydown"');
-  assert.ok(i >= 0, 'debe seguir existiendo el manejador de teclado');
-  const bloque = source.slice(i, i + 4200);
+  const iWire = source.indexOf('function wireEventos()');
+  assert.ok(iWire >= 0, 'debe existir wireEventos()');
+  const i = source.indexOf('document.addEventListener("keydown"', iWire);
+  assert.ok(i >= 0, 'debe seguir existiendo el manejador de teclado dentro de wireEventos');
+  const bloque = source.slice(i, i + 7000);
   assert.match(bloque, /menuSelAbierto\(\)/);
   assert.match(bloque, /cierraMenuSel\(true\)/, 'Escape cierra el menú devolviendo el foco');
   assert.match(bloque, /moverFocoMenuSel/, 'las flechas recorren el menú');

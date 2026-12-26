@@ -272,7 +272,7 @@ def test_contratos_ui_selbar_arrastre_estimacion_y_video_dual():
     assert 'data-accion="visor-borrar-disco"' in js
     assert '.ph .papb' in css
     assert 'modoDragActual' in js
-    assert '.folder-card[data-r]' in js
+    assert '.folder-card[data-ruta]' in js
     idx_drag_guard = js.index('if (_recienArrastro) { ev.preventDefault(); return; }')
     idx_btn_click = js.index('const btn = ev.target.closest("[data-accion]");')
     assert idx_drag_guard < idx_btn_click, "_recienArrastro debe bloquear clics de data-accion tras arrastrar"
@@ -297,7 +297,7 @@ def test_contratos_ui_selbar_arrastre_estimacion_y_video_dual():
     assert 'case "subcarp-sel":' in js
     assert 'case "subcarp-desvincular-lote":' in js
     assert 'function quitarItemsEnSitio(' in js
-    assert 'function quitarCarpetasEnSitio(' in js
+    assert 'function actualizarFavoritoEnSitio(' in js
     assert 'function actualizarFavoritoEnSitio(' in js
     assert 'function refrescarBloqueSubcarpEnSitio(' in js
     assert '.sc-chk-btn' in css
@@ -927,7 +927,7 @@ def test_miniaturas_cache_hit_libre_de_scan_y_scroll_rapido(tmp_path, monkeypatc
     assert "function programarCatchupScroll(" in js
     assert "function loteParaScroll(" in js
     assert "1500000" not in js
-    assert "anexarThumbs(fg, nuevas.map(_tarjetaCarpetaHtml)" in js
+    assert "anexarThumbs(" in js
 
     # Restaurar pestaña Galería conserva galeriaLista=true para que el scroll infinito siga cargando
     assert 'if (v === "galeria") {\n    galeriaLista = false;' in js or 'if (v === "galeria") {\r\n    galeriaLista = false;' in js
@@ -1033,11 +1033,11 @@ def test_virtualizacion_bidireccional_e_hibernacion_de_pestanas():
     html = (web_dir / "index.html").read_text(encoding="utf-8")
     css = (web_dir / "app.css").read_text(encoding="utf-8")
     vjs = (web_dir / "js" / "virtual_chunks.js").read_text(encoding="utf-8")
-    app_js = (web_dir / "app.js").read_text(encoding="utf-8")
+    app_js = _leer_js_web()
 
     # 1) index.html carga virtual_chunks.js antes de app.js
-    idx_v = html.index('src="js/virtual_chunks.js"')
-    idx_a = html.index('src="app.js"')
+    idx_v = html.index('src="js/virtual_chunks.js')
+    idx_a = html.index('src="app.js')
     assert idx_v < idx_a
 
     # 2) virtual_chunks.js expone el API completo y libera <img> y DOM al desmontar
@@ -1072,12 +1072,11 @@ def test_virtualizacion_bidireccional_e_hibernacion_de_pestanas():
         "VisionAIVirtual.recalibrarAncho(grid, colW)",
         "VisionAIVirtual.limpiarContenedor(contAb)",
         "VisionAIVirtual.ordenVisualGrid(grid, lista)",
-        "VisionAIVirtual.crearHtmlGridUniforme(",
-        "VisionAIVirtual.anexarGridUniforme(",
         "_sincronizarEstadoProg(",
         "visibilitychange",
     ):
         assert llamada in app_js, f"Falta {llamada} en app.js"
+    assert "anexarGridUniforme" in vjs
 
     # 5) Progreso flotante desplaza #btnSubirArriba y personas.js virtualiza su rejilla
     pers_js = (web_dir / "js" / "personas.js").read_text(encoding="utf-8")
@@ -1128,7 +1127,7 @@ def test_acciones_ligeras_con_tarea_pesada_progreso_colapsable_y_reorganizar_ros
     web_dir = Path(__file__).resolve().parent.parent / "src" / "visionai" / "gui_web" / "web"
     html = (web_dir / "index.html").read_text(encoding="utf-8")
     css = (web_dir / "app.css").read_text(encoding="utf-8")
-    app_js = (web_dir / "app.js").read_text(encoding="utf-8")
+    app_js = _leer_js_web()
     pers_js = (web_dir / "js" / "personas.js").read_text(encoding="utf-8")
     assert 'id="progToggle"' in html and 'id="progPct"' in html
     assert ".prog.colapsado" in css and ".prog-tab" in css
@@ -1307,7 +1306,7 @@ def test_auditoria_completa_albumes_dups_cache_portada_modo_etiquetar_y_papelera
 
     # 7) Contratos UI de todas las mejoras y correcciones
     web_dir = Path(__file__).resolve().parent.parent / "src" / "visionai" / "gui_web" / "web"
-    app_js = (web_dir / "app.js").read_text(encoding="utf-8")
+    app_js = _leer_js_web()
     css = (web_dir / "app.css").read_text(encoding="utf-8")
     vjs = (web_dir / "js" / "virtual_chunks.js").read_text(encoding="utf-8")
     assert "$(\"#persAbiertaVista h1\")" in app_js
@@ -1380,7 +1379,7 @@ def test_albumes_lote_duplicados_y_rostros_en_paralelo_y_vgrid_sin_huecos(tmp_pa
     css = (web_dir / "app.css").read_text(encoding="utf-8")
     vjs = (web_dir / "js" / "virtual_chunks.js").read_text(encoding="utf-8")
     aj_js = (web_dir / "js" / "ajustes.js").read_text(encoding="utf-8")
-    app_js = (web_dir / "app.js").read_text(encoding="utf-8")
+    app_js = _leer_js_web()
     assert 'id="selbarAlb"' in html
     assert "repeat(var(--vgrid-cols" in css
     assert ".dup-m{margin:0;min-width:0;overflow:visible}" in css
@@ -1402,7 +1401,7 @@ def test_subcarp_colapsable_album_contenedor_personas_fusion_y_fix_renombrar():
     4) Fix del doble diálogo al pulsar Enter renombrando dentro de una persona.
     """
     web_dir = Path(__file__).resolve().parent.parent / "src" / "visionai" / "gui_web" / "web"
-    app_js = (web_dir / "app.js").read_text(encoding="utf-8")
+    app_js = _leer_js_web()
     pers_js = (web_dir / "js" / "personas.js").read_text(encoding="utf-8")
     css = (web_dir / "app.css").read_text(encoding="utf-8")
     html = (web_dir / "index.html").read_text(encoding="utf-8")
@@ -1458,7 +1457,7 @@ def test_personas_scroll_borrado_visor_scroll_y_responsive():
     4) Responsive: la barra lateral nunca desaparece (rail compacto <=820px) y el visor adapta a <=860px / <=680px alto.
     """
     web_dir = Path(__file__).resolve().parent.parent / "src" / "visionai" / "gui_web" / "web"
-    app_js = (web_dir / "app.js").read_text(encoding="utf-8")
+    app_js = _leer_js_web()
     vjs = (web_dir / "js" / "virtual_chunks.js").read_text(encoding="utf-8")
     css = (web_dir / "app.css").read_text(encoding="utf-8")
 
@@ -1548,7 +1547,7 @@ def test_reasignar_persona_y_recuadro_rostro_manual_con_deshacer(tmp_path):
 
     # 3) Contratos UI
     web_dir = Path(__file__).resolve().parent.parent / "src" / "visionai" / "gui_web" / "web"
-    app_js = (web_dir / "app.js").read_text(encoding="utf-8")
+    app_js = _leer_js_web()
     html = (web_dir / "index.html").read_text(encoding="utf-8")
     css = (web_dir / "app.css").read_text(encoding="utf-8")
     assert 'data-accion="visor-cara-reasignar"' in app_js and 'case "visor-cara-reasignar":' in app_js
@@ -1566,14 +1565,14 @@ def test_rebalanceo_al_quitar_foco_dialogo_y_estilos_independientes_por_categori
     3) El tamaño (tamPorVista) y el factor de forma (gridPorVista) son independientes por categoría.
     """
     web_dir = Path(__file__).resolve().parent.parent / "src" / "visionai" / "gui_web" / "web"
-    app_js = (web_dir / "app.js").read_text(encoding="utf-8")
+    app_js = _leer_js_web()
     vjs = (web_dir / "js" / "virtual_chunks.js").read_text(encoding="utf-8")
     css = (web_dir / "app.css").read_text(encoding="utf-8")
 
     # 1) Rebalanceo automático sin huecos al quitar archivos o tarjetas
     assert "function _rebalancearGridTrasQuitar(" in app_js
     idx_qi = app_js.index("function quitarItemsEnSitio(ids)")
-    idx_qc = app_js.index("function quitarCarpetasEnSitio(")
+    idx_qc = app_js.index("function actualizarFavoritoEnSitio(")
     bloque_qi = app_js[idx_qi:idx_qc]
     assert "_rebalancearGridTrasQuitar(" in bloque_qi
     assert "vgridsAfectados" in vjs and "_reconstruirVgridWrap(w, gid, todos" in vjs
@@ -1624,7 +1623,7 @@ def test_scroll_virtual_acceso_aleatorio_y_saltos_offset(tmp_path):
 
     web_dir = Path(__file__).resolve().parent.parent / "src" / "visionai" / "gui_web" / "web"
     vjs = (web_dir / "js" / "virtual_chunks.js").read_text(encoding="utf-8")
-    app_js = (web_dir / "app.js").read_text(encoding="utf-8")
+    app_js = _leer_js_web()
     pers_js = (web_dir / "js" / "personas.js").read_text(encoding="utf-8")
     css = (web_dir / "app.css").read_text(encoding="utf-8")
     assert "global.VisionAIScroll = {" in vjs
@@ -1635,7 +1634,7 @@ def test_scroll_virtual_acceso_aleatorio_y_saltos_offset(tmp_path):
     assert "window.VisionAIScroll.irArriba(" in app_js
     assert "function construirGridVirtual(" in app_js
     assert 'construirGridVirtual(\n      "grid",' in app_js or 'construirGridVirtual(\r\n      "grid",' in app_js
-    assert '"grid-carpeta",' in app_js and '"grid-album",' in app_js and '"grid-papelera",' in app_js
+    assert '"grid-album",' in app_js and '"grid-papelera",' in app_js
     assert '"grid-persona",' in pers_js
     assert ".vpage-list {" in css and ".vpage.vpage-cargando {" in css and ".jrow {" in css
 
@@ -1698,7 +1697,7 @@ def test_fijar_personas_exclusivas_en_archivo_o_lote_con_deshacer(tmp_path):
 
     # 4) Contratos UI
     web_dir = Path(__file__).resolve().parent.parent / "src" / "visionai" / "gui_web" / "web"
-    app_js = (web_dir / "app.js").read_text(encoding="utf-8")
+    app_js = _leer_js_web()
     html = (web_dir / "index.html").read_text(encoding="utf-8")
     css = (web_dir / "app.css").read_text(encoding="utf-8")
     assert "function dlgPersonasExclusivas(" in app_js and "async function accionFijarPersonas(" in app_js
@@ -1759,7 +1758,7 @@ def test_visor_rechazar_personas_en_lote_y_poda_automatica_sin_archivos(tmp_path
         api.cerrar()
 
     web_dir = Path(__file__).resolve().parent.parent / "src" / "visionai" / "gui_web" / "web"
-    app_js = (web_dir / "app.js").read_text(encoding="utf-8")
+    app_js = _leer_js_web()
     css = (web_dir / "app.css").read_text(encoding="utf-8")
     assert 'data-accion="visor-cara-sel"' in app_js and 'case "visor-cara-sel":' in app_js
     assert 'data-accion="visor-cara-no-persona"' in app_js and 'case "visor-cara-no-persona":' in app_js
@@ -1820,7 +1819,7 @@ def test_hevc_yuvj420p_personas_resumen_y_cero_parpadeo(tmp_path):
         api.cerrar()
 
     web_dir = Path(__file__).resolve().parent.parent / "src" / "visionai" / "gui_web" / "web"
-    app_js = (web_dir / "app.js").read_text(encoding="utf-8")
+    app_js = _leer_js_web()
     pjs = (web_dir / "js" / "personas.js").read_text(encoding="utf-8")
     vjs = (web_dir / "js" / "virtual_chunks.js").read_text(encoding="utf-8")
     assert "const mismoVideoVivo =" in app_js and "detectarSinImagen" in app_js and "totalVideoFrames" in app_js
@@ -1890,9 +1889,65 @@ def test_motor_video_interno_fmp4_y_bbox_escala_4k(tmp_path):
     assert not (root / "src" / "visionai" / "gui_web" / "vlc_player.py").exists()
     faces_py = (root / "src" / "visionai" / "engines" / "faces.py").read_text(encoding="utf-8")
     assert "prev[0], prev[1], prev[2], prev[3] = time_ms, face.bbox, emb, face.det_score" in faces_py
-    app_js = (root / "src" / "visionai" / "gui_web" / "web" / "app.js").read_text(encoding="utf-8")
+    app_js = _leer_js_web()
     assert "const dimsBbox =" in app_js and "iniciarStreamInterno" in app_js
     assert "vlc_abrir" not in app_js and "vlc-nativo" not in app_js
+
+
+def test_asociar_foto_sin_rostro_y_library_analysis_state_real(tmp_path):
+    """Permite añadir una foto sin rostros detectados a una o varias personas,
+    fijar «solo estas personas» y dibujar un rostro manual sin fallar con
+    el esquema real de `library_analysis_state` (sin columna `analyzed_at`)."""
+    cat_path = tmp_path / "sin_rostro.db"
+    foto = _crear_foto(tmp_path / "escaleras.jpg")
+    with Catalog(cat_path) as cat:
+        fid = cat.add_file(foto, is_video=False, width=120, height=90, mtime=10.0, size=foto.stat().st_size)
+        # Esquema real creado por core/library_analysis.py (sin analyzed_at)
+        cat.con.execute(
+            "CREATE TABLE IF NOT EXISTS library_analysis_state ("
+            "file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE, "
+            "kind TEXT NOT NULL, signature TEXT NOT NULL, mtime_ns INTEGER NOT NULL, "
+            "size INTEGER NOT NULL, PRIMARY KEY(file_id, kind))"
+        )
+        cat.con.commit()
+
+    api = Api(catalogo=cat_path, salida=tmp_path / "out")
+    try:
+        # 1) Crear y asociar a persona aunque NO haya rostro detectado
+        r1 = api.caras_crear_y_asociar([fid], "Lucía", True)
+        assert r1["ok"] is True and r1["cambios"] == 1
+        pid1 = r1["person_id"]
+
+        # 2) Añadir segunda persona coexistente en la misma foto sin rostro
+        r2 = api.caras_crear_y_asociar([fid], "Carlos", False)
+        assert r2["ok"] is True and r2["cambios"] == 1
+        pid2 = r2["person_id"]
+        assert pid2 != pid1
+
+        # 3) Fijar «solo Lucía» (toca library_analysis_state sin fallar)
+        r3 = api.caras_fijar_personas([fid], [pid1], [])
+        assert r3["ok"] is True
+
+        # 4) Marcar rostro manual (toca library_analysis_state sin fallar)
+        r4 = api.cara_manual_asociar(fid, [20, 20, 80, 75], person_id=pid1)
+        assert r4["ok"] is True, r4
+
+        with Catalog(cat_path) as cat:
+            row_las = cat.con.execute(
+                "SELECT signature, mtime_ns, size FROM library_analysis_state WHERE file_id=? AND kind='faces'",
+                (fid,),
+            ).fetchone()
+            assert row_las is not None and row_las["signature"] == "manual-face-v1"
+    finally:
+        api.cerrar()
+
+    # Contratos JS: _visorDetalleObtener definido y arrastre de mover en Carpetas solo con Ctrl
+    root = Path(__file__).resolve().parent.parent
+    app_js = _leer_js_web()
+    assert "async function _visorDetalleObtener(" in app_js
+    assert "if (ev.ctrlKey && !enCheck && !ev.shiftKey && !esRaizSinPadre)" in app_js
+    assert 'if (ev.key === "Control" && drag && drag.tipo === "fm-move")' in app_js
+
 
 
 

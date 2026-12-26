@@ -5,7 +5,11 @@ build-backend = "maturin"
 [project]
 name = "visionai_rust"
 version = "0.1.0"
-requires-python = ">=3.12"
+description = "Aceleración nativa en Rust y motor HyperGlass GPU (rf-glass, MIT) para Saturn"
+requires-python = ">=3.12,<3.14"
 
 [tool.maturin]
 module-name = "visionai_rust"
+include = [
+    { path = "LICENSE-rf-glass.txt", format = ["sdist", "wheel"] },
+]

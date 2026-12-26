@@ -83,13 +83,29 @@ def _safe_name(name: str) -> str:
 
 
 def _video_dims(path: Path):
-    """(ancho, alto, duración en segundos) de un vídeo vía OpenCV;
+    """(ancho, alto, duración en segundos) de un vídeo;
     (None, None, None) si no se puede abrir.
 
-    La calidad de imagen (borrosidad/exposición) NO aplica a vídeos: PIL no
-    decodifica contenedores de vídeo y antes esto terminaba en «ilegible/
-    corrupto» para TODOS los vídeos de la biblioteca.
+    Lee primero las cabeceras con PyAV en proceso (~3-15 ms sin levantar el
+    decodificador completo de OpenCV) y cae a `cv2.VideoCapture` si PyAV no
+    está disponible o falla.
     """
+    try:
+        import av  # type: ignore
+        with av.open(str(path), options={"probesize": "200000", "analyzeduration": "200000"}) as ic:
+            if ic.streams.video:
+                vs = ic.streams.video[0]
+                w = int(vs.codec_context.width or 0)
+                h = int(vs.codec_context.height or 0)
+                if w > 0 and h > 0:
+                    dur = None
+                    if ic.duration and ic.duration > 0:
+                        dur = float(ic.duration) / 1_000_000.0
+                    elif vs.duration and vs.time_base:
+                        dur = float(vs.duration * vs.time_base)
+                    return w, h, dur
+    except Exception:
+        pass
     try:
         import cv2  # diferido: solo vídeos
         cap = cv2.VideoCapture(str(path))
