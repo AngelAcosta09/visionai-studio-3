@@ -58,5 +58,14 @@ def test_frontend_hyperglass_live_y_puente_remoto():
     assert "sincronizarHyperGlassNativo" in js
     assert "sincronizarLensHyperGlass" in js
     assert "_hgGlassWashes" in js
+    # Sin barra horizontal inútil en barra lateral ni desplazamiento de lente durante arranque
+    assert "overflow-x:hidden" in css or "overflow-x: hidden" in css
+    assert "transform: none !important;" in css
+    assert 'classList.contains("arrancando")' in js
+    assert "Math.hypot(mev.screenX - x0, mev.screenY - y0) >= 3" in js
+    api_media_py = (WEB_DIR.parent / "api_media.py").read_text(encoding="utf-8")
+    assert "GetAsyncKeyState(0x01)" in api_media_py and "SetWindowPos" in api_media_py
+    app_py = (WEB_DIR.parent / "app.py").read_text(encoding="utf-8")
+    assert '"private_mode": False' in app_py and '"storage_path"' in app_py
     for fn in ("hyperglass_activar", "hyperglass_look", "hyperglass_lens", "hyperglass_estado"):
         assert f'"{fn}"' in bridge

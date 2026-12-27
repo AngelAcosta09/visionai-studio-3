@@ -5,6 +5,7 @@ import logging
 import os
 import sys
 import threading
+import time
 from pathlib import Path
 
 from ..core.catalog import Catalog
@@ -193,10 +194,12 @@ class ApiMediaMixin:
     def video_limpiar_cache(self) -> dict:
         """Borra el caché de vídeos (MP4 transcodificados + HLS); los originales no se tocan."""
         liberados, borrados = self._vcache.limpiar()
+        self._caches_tamano_cache = None
         return {"ok": True, "liberado_bytes": liberados, "borrados": borrados}
 
     def cerrar(self) -> dict:
         """Solicita cancelar tareas y apaga servidor, mejora IA, pool de miniaturas e iconos."""
+        self._cerrado = True
         with self._lock:
             if self._tarea["activa"]:
                 self._tarea["cancelar"] = True
@@ -247,11 +250,12 @@ class ApiMediaMixin:
                         user32.DestroyIcon(ctypes.c_void_p(h))
             except Exception:
                 pass
-        try:
-            from ..engines import enhance
-            enhance.liberar_cache_mejora(detener_seedvr2=True)
-        except Exception:
-            pass
+        if "visionai.engines.enhance" in sys.modules:
+            try:
+                from ..engines import enhance
+                enhance.liberar_cache_mejora(detener_seedvr2=True)
+            except Exception:
+                pass
         return {"ok": True}
 
     def _hwnd(self) -> int:
@@ -283,42 +287,180 @@ class ApiMediaMixin:
         win.resize(max(mw, int(ancho)), max(mh, int(alto)), fijo)
         return {"ok": True}
 
-    def _iniciar_nc_win32(self, ht: int) -> dict:
+    def _iniciar_nc_win32(self, modo: str = "move") -> dict:
+        """Arrastre o redimensionado nativo por sondeo físico del botón izquierdo.
+
+        En WebView2, el botón izquierdo se pulsa sobre el proceso hijo de Edge
+        (`Chrome_WidgetWin_1`), por lo que enviar `WM_NCLBUTTONDOWN` al HWND padre
+        puede perder el `WM_LBUTTONUP` y dejar la ventana pegada al cursor hasta
+        hacer clic derecho. Sondear `GetAsyncKeyState(VK_LBUTTON)` a ~240 Hz y
+        mover con `SetWindowPos` sale garantizadamente en el milisegundo exacto
+        en que se suelta el botón físico.
+        """
         if sys.platform != "win32":
             return {"ok": False}
         hwnd = self._hwnd()
         if not hwnd:
             return {"ok": False}
+        if getattr(self, "_win_drag_activo", False):
+            return {"ok": True}
         try:
             import ctypes
-            user32 = ctypes.windll.user32
+            from ctypes import wintypes
 
-            def _disparar():
-                user32.ReleaseCapture()
-                user32.PostMessageW(ctypes.c_void_p(hwnd), 0x00A1, int(ht), 0)  # WM_NCLBUTTONDOWN
+            class _MONITORINFO(ctypes.Structure):
+                _fields_ = [
+                    ("cbSize", wintypes.DWORD),
+                    ("rcMonitor", wintypes.RECT),
+                    ("rcWork", wintypes.RECT),
+                    ("dwFlags", wintypes.DWORD),
+                ]
 
-            bv = getattr(self._window, "native", None)
-            if bv is not None and getattr(bv, "InvokeRequired", False):
-                from System import Action  # type: ignore[import-not-found]
-                bv.BeginInvoke(Action(_disparar))
-            else:
-                _disparar()
+            u32 = ctypes.WinDLL("user32")
+            u32.GetAsyncKeyState.argtypes = [ctypes.c_int]
+            u32.GetAsyncKeyState.restype = ctypes.c_short
+            u32.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
+            u32.GetCursorPos.restype = wintypes.BOOL
+            u32.GetWindowRect.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.RECT)]
+            u32.GetWindowRect.restype = wintypes.BOOL
+            u32.IsZoomed.argtypes = [ctypes.c_void_p]
+            u32.IsZoomed.restype = wintypes.BOOL
+            u32.ShowWindow.argtypes = [ctypes.c_void_p, ctypes.c_int]
+            u32.ShowWindow.restype = wintypes.BOOL
+            u32.SetWindowPos.argtypes = [
+                ctypes.c_void_p, ctypes.c_void_p,
+                ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                ctypes.c_uint,
+            ]
+            u32.SetWindowPos.restype = wintypes.BOOL
+            u32.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
+            u32.MonitorFromPoint.restype = ctypes.c_void_p
+            u32.GetMonitorInfoW.argtypes = [ctypes.c_void_p, ctypes.POINTER(_MONITORINFO)]
+            u32.GetMonitorInfoW.restype = wintypes.BOOL
+
+            # Solo iniciar si el botón izquierdo físico sigue pulsado ahora mismo
+            if not (u32.GetAsyncKeyState(0x01) & 0x8000):
+                return {"ok": False, "cancelado": True}
+
+            hw = ctypes.c_void_p(hwnd)
+            pt0 = wintypes.POINT()
+            rc0 = wintypes.RECT()
+            if not u32.GetCursorPos(ctypes.byref(pt0)) or not u32.GetWindowRect(hw, ctypes.byref(rc0)):
+                return {"ok": False}
+
+            win = getattr(self, "_window", None)
+            min_w, min_h = (1100, 700)
+            if win is not None and getattr(win, "min_size", None):
+                try:
+                    min_w, min_h = int(win.min_size[0]), int(win.min_size[1])
+                except Exception:
+                    pass
+
+            SWP_NOZORDER = 0x0004
+            SWP_NOACTIVATE = 0x0010
+            SWP_NOSIZE = 0x0001
+            SWP_ASYNCWINDOWPOS = 0x4000
+            SW_MAXIMIZE = 3
+            SW_RESTORE = 9
+
+            self._win_drag_activo = True
+
+            def _loop():
+                try:
+                    x0, y0 = int(pt0.x), int(pt0.y)
+                    l0, t0, r0, b0 = int(rc0.left), int(rc0.top), int(rc0.right), int(rc0.bottom)
+                    w0, h0 = max(1, r0 - l0), max(1, b0 - t0)
+                    era_max = bool(u32.IsZoomed(hw))
+                    restaurada = False
+                    ultimo = (l0, t0, w0, h0)
+                    pt = wintypes.POINT()
+                    hubo_mov = False
+
+                    while u32.GetAsyncKeyState(0x01) & 0x8000:
+                        if not u32.GetCursorPos(ctypes.byref(pt)):
+                            break
+                        dx = int(pt.x) - x0
+                        dy = int(pt.y) - y0
+                        if modo == "move":
+                            if era_max and not restaurada:
+                                if abs(dx) + abs(dy) < 6:
+                                    time.sleep(0.004)
+                                    continue
+                                ratio_x = max(0.1, min(0.9, (x0 - l0) / float(max(1, w0))))
+                                u32.ShowWindow(hw, SW_RESTORE)
+                                rc_r = wintypes.RECT()
+                                if u32.GetWindowRect(hw, ctypes.byref(rc_r)):
+                                    w0 = max(min_w, int(rc_r.right - rc_r.left))
+                                    h0 = max(min_h, int(rc_r.bottom - rc_r.top))
+                                l0 = int(pt.x) - int(w0 * ratio_x)
+                                t0 = int(pt.y) - 16
+                                x0, y0 = int(pt.x), int(pt.y)
+                                dx = dy = 0
+                                restaurada = True
+                            nx, ny = l0 + dx, t0 + dy
+                            if (nx, ny) != (ultimo[0], ultimo[1]):
+                                hubo_mov = True
+                                ultimo = (nx, ny, w0, h0)
+                                u32.SetWindowPos(
+                                    hw, None, nx, ny, 0, 0,
+                                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
+                                )
+                        else:
+                            nl, nt, nr, nb = l0, t0, r0, b0
+                            if "w" in modo:
+                                nl = min(r0 - min_w, l0 + dx)
+                            if "e" in modo:
+                                nr = max(l0 + min_w, r0 + dx)
+                            if "n" in modo:
+                                nt = min(b0 - min_h, t0 + dy)
+                            if "s" in modo:
+                                nb = max(t0 + min_h, b0 + dy)
+                            nw, nh = max(min_w, nr - nl), max(min_h, nb - nt)
+                            if (nl, nt, nw, nh) != ultimo:
+                                ultimo = (nl, nt, nw, nh)
+                                u32.SetWindowPos(
+                                    hw, None, nl, nt, nw, nh,
+                                    SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
+                                )
+                        time.sleep(0.004)
+
+                    # Snap suave al soltar en el borde superior/lateral del monitor
+                    if modo == "move" and hubo_mov and u32.GetCursorPos(ctypes.byref(pt)):
+                        hmon = u32.MonitorFromPoint(pt, 2)  # MONITOR_DEFAULTTONEAREST
+                        mi = _MONITORINFO()
+                        mi.cbSize = ctypes.sizeof(_MONITORINFO)
+                        if hmon and u32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+                            wk = mi.rcWork
+                            ww = int(wk.right - wk.left)
+                            wh = int(wk.bottom - wk.top)
+                            if int(pt.y) <= int(wk.top) + 6:
+                                u32.ShowWindow(hw, SW_MAXIMIZE)
+                            elif int(pt.x) <= int(wk.left) + 6 and ww >= min_w * 2:
+                                u32.SetWindowPos(hw, None, int(wk.left), int(wk.top), ww // 2, wh, SWP_NOZORDER | SWP_NOACTIVATE)
+                            elif int(pt.x) >= int(wk.right) - 6 and ww >= min_w * 2:
+                                u32.SetWindowPos(hw, None, int(wk.left) + ww // 2, int(wk.top), ww - ww // 2, wh, SWP_NOZORDER | SWP_NOACTIVATE)
+                except Exception as exc:
+                    _log.debug("_iniciar_nc_win32 falló: %s", exc)
+                finally:
+                    self._win_drag_activo = False
+
+            threading.Thread(target=_loop, daemon=True, name="saturn-win-drag").start()
             return {"ok": True}
         except Exception:
+            self._win_drag_activo = False
             return {"ok": False}
 
     def ventana_arrastrar(self) -> dict:
-        """Inicia arrastre nativo Win32 (conserva Aero Snap y maximizado al borde superior)."""
-        return self._iniciar_nc_win32(2)  # HTCAPTION
+        """Inicia arrastre nativo con seguimiento físico de VK_LBUTTON (nunca se queda pegado)."""
+        return self._iniciar_nc_win32("move")
 
     def ventana_redimensionar_nativo(self, borde: str) -> dict:
-        """Inicia redimensionado nativo Win32 sin parpadeo desde bordes en barra de cristal."""
+        """Inicia redimensionado nativo desde bordes en barra de cristal sin bloqueo modal."""
         hwnd = self._hwnd()
-        hit_map = {"w": 10, "e": 11, "n": 12, "nw": 13, "ne": 14, "s": 15, "sw": 16, "se": 17}
-        ht = hit_map.get(str(borde or "").lower())
-        if not hwnd or not ht or chrome.maximizada(hwnd):
+        b = str(borde or "").lower()
+        if not hwnd or b not in ("n", "s", "e", "w", "nw", "ne", "sw", "se") or chrome.maximizada(hwnd):
             return {"ok": False}
-        return self._iniciar_nc_win32(ht)
+        return self._iniciar_nc_win32(b)
 
     def ventana_minimizar(self) -> dict:
         win = getattr(self, "_window", None)
@@ -592,8 +734,11 @@ class ApiMediaMixin:
             r = filas.get(i)
             if r is None:
                 return str(i), None
+            es_vid = bool(r["is_video"])
+            ext = (not es_vid) and thumbs.es_proporcion_extrema(r["width"], r["height"], 3.0)
             return str(i), thumbs.data_uri(r["path"], i, r["mtime"], int(tam),
-                                           self._dir_thumbs(), es_video=bool(r["is_video"]))
+                                           self._dir_thumbs(), es_video=es_vid,
+                                           recortar_extremo=ext)
 
         if len(ids) > 2:
             pares = list(self._executor_thumbs().map(_una, ids))
@@ -610,19 +755,36 @@ class ApiMediaMixin:
                                                      thread_name_prefix="thumbs")
             return self._thumbs_ex
 
-    def caches_tamano(self) -> dict:
-        """Devuelve el tamaño en disco de las cachés locales (vídeo, miniaturas y copias IA)."""
+    def caches_tamano(self, forzar: bool = False) -> dict:
+        """Devuelve el tamaño en disco de las cachés locales (vídeo, miniaturas y copias IA).
+
+        Usa `os.scandir` iterativo (en Windows lee el tamaño directo de FindFirstFileW
+        sin syscalls `stat` extra: ~20x más rápido) y cachea 60 s en memoria."""
+        ahora = time.monotonic()
+        cached = getattr(self, "_caches_tamano_cache", None)
+        if not forzar and cached is not None and (ahora - cached[0]) < 60.0:
+            return dict(cached[1])
+
         def _medir(d: Path) -> tuple[int, int]:
             if not d.is_dir():
                 return 0, 0
             tot, n = 0, 0
-            for root, _, files in os.walk(d):
-                for nom in files:
-                    n += 1
-                    try:
-                        tot += os.path.getsize(os.path.join(root, nom))
-                    except OSError:
-                        pass
+            pila = [str(d)]
+            while pila:
+                cur = pila.pop()
+                try:
+                    with os.scandir(cur) as it:
+                        for ent in it:
+                            try:
+                                if ent.is_dir(follow_symlinks=False):
+                                    pila.append(ent.path)
+                                elif ent.is_file(follow_symlinks=False):
+                                    n += 1
+                                    tot += ent.stat(follow_symlinks=False).st_size
+                            except OSError:
+                                pass
+                except OSError:
+                    pass
             return tot, n
 
         vid_b = 0
@@ -634,7 +796,7 @@ class ApiMediaMixin:
             vid_b, _ = _medir(self.salida / "video_cache")
         th_b, th_n = _medir(self._dir_thumbs())
         mej_b, mej_n = _medir(self.salida / "mejoradas")
-        return {
+        res = {
             "ok": True,
             "video_bytes": vid_b,
             "thumbs_bytes": th_b,
@@ -642,6 +804,8 @@ class ApiMediaMixin:
             "mejoradas_bytes": mej_b,
             "mejoradas_archivos": mej_n,
         }
+        self._caches_tamano_cache = (ahora, res)
+        return dict(res)
 
     def thumbs_limpiar(self) -> dict:
         """Limpia la caché de miniaturas (se regeneran bajo demanda; nunca toca originales)."""
@@ -659,6 +823,7 @@ class ApiMediaMixin:
                         liberado += sz
                     except OSError:
                         pass
+        self._caches_tamano_cache = None
         return {
             "ok": True,
             "borrados": borrados,

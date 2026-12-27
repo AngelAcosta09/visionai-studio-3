@@ -142,10 +142,17 @@ class ApiPersonasMixin:
             ).fetchall()
         if _cat is not None:
             filas = _query(_cat)
-        else:
-            with self._cat() as cat:
-                filas = _query(cat)
-        return self._formatear_filas_personas(filas)
+            return self._formatear_filas_personas(filas)
+        with self._cat() as cat:
+            firma = self._cat_firma_rapida(cat) if hasattr(self, "_cat_firma_rapida") else None
+            cache = getattr(self, "_personas_lista_cache", None)
+            if firma is not None and cache is not None and cache[0] == firma:
+                return [dict(x) for x in cache[1]]
+            filas = _query(cat)
+            out = self._formatear_filas_personas(filas)
+            if firma is not None:
+                self._personas_lista_cache = (firma, out)
+            return [dict(x) for x in out]
 
     def personas_resumen(self, ids) -> list:
         """Consulta quirúrgica de 1..N personas por ID (<0.5 ms) para actualizar

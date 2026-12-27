@@ -122,20 +122,34 @@ test('toda la barra tiene nombres explícitos (aria-label) y la papelera sigue s
   assert.match(cerrar, /aria-label="[^"]*selección/i);
 });
 
-test('el menú «Más acciones» expone ARIA de menú y agrupa las acciones secundarias', () => {
+test('los menús de la barra exponen ARIA de menú y agrupan las acciones secundarias (F33)', () => {
   const b = bloqueSelbar();
-  assert.ok(b.includes('id="selMenu"'), 'debe existir el menú #selMenu');
-  const disparador = (b.match(/<button\b[^>]*data-accion="sel-mas"[^>]*>/) || [null])[0];
-  assert.ok(disparador, 'debe existir el botón disparador data-accion="sel-mas"');
-  assert.match(disparador, /aria-haspopup="menu"/);
-  assert.match(disparador, /aria-controls="selMenu"/);
-  assert.match(disparador, /aria-expanded="false"/, 'arranca contraído');
-  // las acciones secundarias viven DENTRO del menú
-  const iMenu = b.indexOf('id="selMenu"');
-  const dentro = b.slice(iMenu);
-  for (const a of ['tematica-asignar', 'tematica-quitar', 'album-add',
-                   'cara-asignar', 'cara-rechazar']) {
-    assert.ok(dentro.includes(`data-accion="${a}"`), `«${a}» debe estar en el menú`);
+  for (const [accion, menuId] of [
+    ['sel-menu-persona', 'selMenuPersona'],
+    ['sel-menu-album', 'selMenuAlbum'],
+    ['sel-menu-tematica', 'selMenuTematica'],
+    ['sel-mas', 'selMenu'],
+  ]) {
+    assert.ok(b.includes(`id="${menuId}"`), `debe existir el menú #${menuId}`);
+    const disparador = (b.match(new RegExp(`<button\\b[^>]*data-accion="${accion}"[^>]*>`)) || [null])[0];
+    assert.ok(disparador, `debe existir el botón disparador data-accion="${accion}"`);
+    assert.match(disparador, /aria-haspopup="menu"/);
+    assert.match(disparador, new RegExp(`aria-controls="${menuId}"`));
+    assert.match(disparador, /aria-expanded="false"/, `${accion} arranca contraído`);
+  }
+  // las acciones secundarias viven DENTRO de sus menús correspondientes
+  for (const [menuId, accs] of [
+    ['selMenuPersona', ['pers-foto-reasignar', 'pers-foto-rechazar', 'cara-fijar-personas', 'cara-asignar', 'cara-rechazar']],
+    ['selMenuAlbum', ['album-add', 'album-quitar-sel']],
+    ['selMenuTematica', ['tematica-asignar', 'tematica-quitar']],
+    ['selMenu', ['mover-carpeta', 'sacar-carpeta']],
+  ]) {
+    const ini = b.indexOf(`id="${menuId}"`);
+    const fin = b.indexOf('</div>', ini);
+    const bloque = b.slice(ini, fin);
+    for (const a of accs) {
+      assert.ok(bloque.includes(`data-accion="${a}"`), `«${a}» debe estar dentro de #${menuId}`);
+    }
   }
   // sin referencias de desarrollo ni emoji en la UI (regla 11 del proyecto).
   // Ojo: «Todo» (seleccionar todo) es texto legítimo en español — la busca
@@ -258,8 +272,8 @@ test('el manejador de teclado Integra el menú tras diálogos/visor (orden de Es
 test('la delegación de clics sigue intacta y sincroniza aria-expanded al cerrar por fuera', () => {
   assert.match(source, /document\.addEventListener\("click", async ev => \{/);
   assert.match(source, /ev\.target\.closest\("\[data-accion\]"\)/, 'la delegación global no cambia');
-  assert.match(source, /btn\.closest\("#selMenu"\)/,
-    'una opción del menú cierra el menú antes de ejecutar su acción');
+  assert.match(source, /btn\.closest\("\.dd-menu"\)/,
+    'una opción de cualquier menú de la barra cierra su menú antes de ejecutar su acción');
   // el cierre genérico por clic fuera también deja aria-expanded en false
   const iCierre = source.indexOf('if (!ev.target.closest(".dd"))');
   assert.ok(iCierre >= 0);

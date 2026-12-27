@@ -115,9 +115,18 @@
       _pintarVista();
     }
 
+    /* F34/C36: «paginaCarpeta» lo declara CORE en app.js y lo lee scrollTickRaf
+       para no disputar el sentinel durante una carga. Gestor NO pagina por
+       páginas — fmCargar trae la carpeta entera de una vez — así que la bandera
+       cubre el ciclo de carga completo: true al empezar, false al terminar
+       (mismo patrón que paginaAlbum/paginaGaleria). La asignación nua resuelve
+       al binding «let» de app.js en el entorno léxico global, no a window. */
+    if (typeof paginaCarpeta !== "undefined") paginaCarpeta = true;
     const res = await safe("gestor_listar", fm.ruta, fm.orden, !!fm.desc, fm.tipo, fm.q);
+    /* Un pedido más nuevo (reqSeq) manda: su propia vuelta limpiará la bandera. */
     if (seq !== fm.reqSeq) return;
     fm.cargando = false;
+    if (typeof paginaCarpeta !== "undefined") paginaCarpeta = false;
     if (res && res.ok) {
       fm.datos = res;
       fm.ruta = res.ruta || "";
@@ -338,6 +347,26 @@
     const enRaiz = !fm.ruta;
     const res = (d && d.resumen) || { carpetas: 0, fotos: 0, videos: 0, total: 0, bytes: 0 };
     const titulo = (d && d.nombre) || "Carpetas vinculadas";
+    /* F7: la ruta completa vivía repetida (migas, línea mono y panel de
+       duplicados) → se queda solo en las migas/breadcrumb (cada miga lleva la
+       ruta completa en el title). La línea mono pasa a resumen de la carpeta
+       (conteos) y, cuando hay un análisis de duplicados vigente para ESTA
+       carpeta, al resumen «N duplicados en esta carpeta» con enlace al panel.
+       F7 (entradas): «Duplicados aquí» + «Duplicados en otras» eran dos botones
+       de cabecera → una sola entrada contextual («Duplicados» abre el panel de
+       la carpeta); el alcance «dentro de esta carpeta» vive dentro del panel. */
+    const conteos = d
+      ? `${num(res.carpetas)} carpetas · ${num(res.fotos)} fotos · ${num(res.videos)} vídeos${res.bytes ? ` · ${bytes(res.bytes)}` : ""}`
+      : "";
+    const intro = enRaiz
+      ? "Organiza tus carpetas vinculadas: renombrar, crear, agrupar, mover y sacar se aplican en disco; borrar envía a la Papelera."
+      : "";
+    const resumen = [intro, conteos].filter(Boolean).join(" · ");
+    const rDups = fm.dups;
+    const dupsEnlace = (!enRaiz && rDups && rDups.origen && rDups.total_duplicados > 0 &&
+      _normRuta(rDups.origen) === _normRuta(fm.ruta))
+      ? ` · <button type="button" class="chip" data-accion="fm-dups-carpeta" title="Abrir el panel de duplicados de esta carpeta (también verás el alcance «dentro de esta carpeta» ahí dentro)">${num(rDups.total_duplicados)} duplicado${rDups.total_duplicados === 1 ? "" : "s"} en esta carpeta</button>`
+      : "";
     return (
       `<div class="greet carp-head fm-head">` +
       `<div class="gtext">` +
@@ -348,17 +377,18 @@
       `<div class="fm-migas">${_pintaMigasHtml(d && d.migas)}</div>` +
       `</div>` +
       `<h1>${esc(titulo)}</h1>` +
-      `<p class="carp-ruta mono">${esc(fm.ruta || "Organiza tus carpetas vinculadas: renombrar, crear, agrupar, mover y sacar se aplican en disco; borrar envía a la Papelera.")}${d ? ` · ${num(res.carpetas)} carpetas · ${num(res.fotos)} fotos · ${num(res.videos)} vídeos${res.bytes ? ` · ${bytes(res.bytes)}` : ""}` : ""}</p>` +
+      `<p class="carp-ruta mono">${esc(resumen)}${dupsEnlace}</p>` +
       `</div>` +
       `<div class="row-der fm-top-acc">` +
       (!enRaiz
         ? `<button type="button" class="btn sm" data-accion="fm-nueva-carpeta" title="Crear una carpeta nueva dentro de esta carpeta en disco">${ic("plus")} Nueva carpeta</button>` +
           `<button type="button" class="btn sm" data-accion="fm-persona-carpeta-actual" title="Marcar todas las fotos y vídeos de esta carpeta con una persona">${ic("people")} Marcar persona</button>` +
           `<button type="button" class="btn sm" data-accion="fm-renombrar-actual" title="Cambiar el nombre de esta carpeta en disco">${ic("edit")} Renombrar</button>` +
-          `<button type="button" class="btn sm" data-accion="fm-dups-aqui" title="Buscar duplicados DENTRO de esta misma carpeta en la pestaña Duplicados">${ic("search")} Duplicados aquí</button>` +
-          `<button type="button" class="btn sm pri" data-accion="fm-dups-carpeta" title="Buscar duplicados de esta carpeta en el resto de carpetas">${ic("copy")} Duplicados en otras</button>`
+          `<button type="button" class="btn sm" data-accion="fm-dups-carpeta" title="Panel de duplicados de esta carpeta: compararla con el resto de carpetas vinculadas">${ic("copy")} Duplicados</button>`
         : `<button type="button" class="btn sm" data-accion="ir-indexar" title="Vincular nuevas carpetas desde Ajustes">${ic("upload")} Vincular carpeta</button>`) +
-      `<button type="button" class="btn sm" data-accion="fm-refrescar" title="Volver a escanear con Rust">${ic("refresh")}</button>` +
+      /* F13: glifo i-refresh propio (distinto del i-undo de deshacer) + title y
+         aria-label con la acción real. */
+      `<button type="button" class="btn sm" data-accion="fm-refrescar" title="Volver a escanear con Rust" aria-label="Volver a escanear con Rust">${ic("refresh")}</button>` +
       `</div>` +
       `</div>`
     );
@@ -429,11 +459,17 @@
       `<div class="fm-dups-head">` +
       `<div class="fm-dups-title">` +
       `<div class="fm-dups-keep-pill">${ic("shield")} Conservando intacta: <b>${esc(r.origen_nombre)}</b></div>` +
-      `<div class="fm-dups-sub" title="${esc(r.origen)}">${esc(r.origen)} · <b>${num(r.total_duplicados)} duplicado${r.total_duplicados === 1 ? "" : "s"}</b> en ${num(r.total_carpetas)} carpeta${r.total_carpetas === 1 ? "" : "s"} · <b>${esc(bytes(r.total_bytes))}</b> recuperables · <span class="fm-motor-pill">${esc(motorTxt)}</span></div>` +
+      /* F7: la ruta completa del origen salía del texto visible (quedó en el
+         title) → la línea mono pasa a resumen: «N duplicados en esta carpeta
+         comparada con M carpetas · X recuperables · motor». */
+      `<div class="fm-dups-sub" title="${esc(r.origen)}"><b>${num(r.total_duplicados)} duplicado${r.total_duplicados === 1 ? "" : "s"}</b> en esta carpeta frente a ${num(r.total_carpetas)} carpeta${r.total_carpetas === 1 ? "" : "s"} · <b>${esc(bytes(r.total_bytes))}</b> recuperables · <span class="fm-motor-pill" title="Motor de comparación: hashes y embeddings ejecutados en Rust">${esc(motorTxt)}</span></div>` +
       `</div>` +
       `<div class="fm-dups-actions">` +
+      /* F7: «Duplicados aquí» (antes botón de cabecera) vive ahora dentro del
+         panel de la carpeta, como segundo alcance. */
+      `<button type="button" class="btn sm" data-accion="fm-dups-aqui" title="Buscar duplicados DENTRO de esta misma carpeta y abrirlos en la pestaña Duplicados">${ic("search")} Dentro de esta carpeta</button>` +
       (r.total_duplicados > 0
-        ? `<button type="button" class="btn sm danger" data-accion="fm-dups-borrar-todo">${ic("trash")} Enviar todos (${num(r.total_duplicados)} · ${esc(bytes(r.total_bytes))}) a Papelera</button>`
+        ? `<button type="button" class="btn sm danger" data-accion="fm-dups-borrar-todo" title="Enviar todos los duplicados encontrados a la Papelera de Saturn (recuperables 30 días; los originales de tu disco solo se tocan si vacías la papelera)">${ic("trash")} Enviar todos (${num(r.total_duplicados)} · ${esc(bytes(r.total_bytes))}) a Papelera</button>`
         : "") +
       `<button type="button" class="mini" data-accion="fm-dups-cerrar">${ic("x")} Cerrar</button>` +
       `</div>` +
@@ -557,20 +593,34 @@
     const dirs = (d && d.carpetas) || [];
     const files = (d && d.archivos) || [];
     const nTotSel = fm.selDirs.size + fm.sel.size;
-    return (
-      (!enRaiz
-        ? `<button type="button" class="chip ${fm.tipo === "todo" ? "on" : ""}" data-accion="fm-tipo" data-v="todo">Todo</button>` +
+    /* F6/C11: 8 chips sueltos con 3 ejes mezclados (y 2 activos a la vez) →
+       3 grupos etiquetados con separador: [Tipo] · [Orden + dirección] ·
+       [Selección]. Tipo y orden son excluyentes por estado (un activo por
+       grupo); selección es toggle independiente. El estilo .fm-grp/.fm-sep
+       lo pone css. */
+    const grpTipo = enRaiz
+      ? ""
+      : `<div class="fm-grp" role="group" aria-label="Tipo de contenido">` +
+          `<b class="fm-lbl">Tipo</b>` +
+          `<button type="button" class="chip ${fm.tipo === "todo" ? "on" : ""}" data-accion="fm-tipo" data-v="todo">Todo</button>` +
           `<button type="button" class="chip ${fm.tipo === "fotos" ? "on" : ""}" data-accion="fm-tipo" data-v="fotos">${ic("image")} Fotos</button>` +
-          `<button type="button" class="chip ${fm.tipo === "videos" ? "on" : ""}" data-accion="fm-tipo" data-v="videos">${ic("film")} Vídeos</button>`
-        : "") +
-      `<button type="button" class="chip ${fm.orden === "nombre" ? "on" : ""}" data-accion="fm-orden" data-v="nombre">Nombre</button>` +
-      `<button type="button" class="chip ${fm.orden === "tamano" ? "on" : ""}" data-accion="fm-orden" data-v="tamano">${enRaiz ? "Más archivos" : "Peso"}</button>` +
-      `<button type="button" class="chip ${fm.orden === "fecha" ? "on" : ""}" data-accion="fm-orden" data-v="fecha">Fecha</button>` +
-      `<button type="button" class="chip" data-accion="fm-orden-dir" title="Invertir orden">${fm.desc ? "Desc" : "Asc"}</button>` +
-      ((dirs.length || files.length)
-        ? `<button type="button" class="chip ${fm.modoSel || nTotSel > 0 ? "on" : ""}" data-accion="fm-modo-sel" title="Activar modo selección (o arrastra directamente con clic izquierdo)">${ic("check")} Seleccionar${nTotSel ? ` (${num(nTotSel)})` : ""}</button>`
-        : "")
-    );
+          `<button type="button" class="chip ${fm.tipo === "videos" ? "on" : ""}" data-accion="fm-tipo" data-v="videos">${ic("film")} Vídeos</button>` +
+        `</div>`;
+    const grpOrden = `<div class="fm-grp" role="group" aria-label="Orden">` +
+        `<b class="fm-lbl">Orden</b>` +
+        `<button type="button" class="chip ${fm.orden === "nombre" ? "on" : ""}" data-accion="fm-orden" data-v="nombre">Nombre</button>` +
+        `<button type="button" class="chip ${fm.orden === "tamano" ? "on" : ""}" data-accion="fm-orden" data-v="tamano">${enRaiz ? "Más archivos" : "Peso"}</button>` +
+        `<button type="button" class="chip ${fm.orden === "fecha" ? "on" : ""}" data-accion="fm-orden" data-v="fecha">Fecha</button>` +
+        `<span class="fm-sep" aria-hidden="true"></span>` +
+        `<button type="button" class="chip ${fm.desc ? "on" : ""}" data-accion="fm-orden-dir" aria-pressed="${fm.desc ? "true" : "false"}" title="Dirección actual: ${fm.desc ? "descendente" : "ascendente"} — pulsa para invertir" aria-label="Invertir la dirección del orden (actual: ${fm.desc ? "descendente" : "ascendente"})">${fm.desc ? "Desc" : "Asc"}</button>` +
+      `</div>`;
+    const grpSel = (dirs.length || files.length)
+      ? `<div class="fm-grp" role="group" aria-label="Selección">` +
+          `<b class="fm-lbl">Selección</b>` +
+          `<button type="button" class="chip ${fm.modoSel || nTotSel > 0 ? "on" : ""}" data-accion="fm-modo-sel" title="Activar modo selección (o arrastra directamente con clic izquierdo)">${ic("check")} Seleccionar${nTotSel ? ` (${num(nTotSel)})` : ""}</button>` +
+        `</div>`
+      : "";
+    return [grpTipo, grpOrden, grpSel].filter(Boolean).join(`<span class="fm-sep" aria-hidden="true"></span>`);
   }
 
   function _pintaContenidoHtml() {

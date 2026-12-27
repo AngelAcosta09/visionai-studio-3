@@ -475,4 +475,70 @@ test('Fase 3 y 4 · contratos PWA, subida móvil y módulos extraídos', () => {
   assert.match(rb, /\/_upload/);
 });
 
+test('Mejorar IA · al salir de pickMode se retira .mej-pick-banner del DOM cacheado de Galería y se apaga Seleccionar', () => {
+  const h = crearDomMini();
+  let removed = false;
+  const banner = h.mkEl('DIV');
+  banner.remove = () => { removed = true; };
+  const btnModoSel = h.mkEl('BUTTON');
+  btnModoSel.classList.add('on');
+  btnModoSel.setAttribute('aria-pressed', 'true');
+  h.sections.set('#v-galeria .mej-pick-banner', banner);
+  const origQSA = h.document.querySelectorAll;
+  h.document.querySelectorAll = sel => {
+    if (sel === '[data-accion="modo-sel"]') return [btnModoSel];
+    return origQSA(sel);
+  };
+
+  h.run('S.vista = "galeria"; S.mej.pickMode = true; S.modoSel = true; pintaSel();');
+  assert.equal(removed, false, 'mientras pickMode sigue activo el banner permanece');
+  assert.equal(btnModoSel.classList.contains('on'), true);
+
+  h.run('S.mej.pickMode = false; S.modoSel = false; pintaSel();');
+  assert.equal(removed, true, 'al desactivar pickMode el banner se elimina del DOM cacheado de Galería');
+  assert.equal(btnModoSel.classList.contains('on'), false, 'el botón Seleccionar se desmarca');
+  assert.equal(btnModoSel.getAttribute('aria-pressed'), 'false');
+});
+
+test('Fotos largas · figFoto marca data-larga y el visor activa modo lectura/scroll automáticamente', () => {
+  const h = crearDomMini();
+  const htmlLarga = h.run('figFoto({id: 1, nombre: "tira.jpg", ancho: 500, alto: 12000, video: false})');
+  const htmlNormal = h.run('figFoto({id: 2, nombre: "normal.jpg", ancho: 1200, alto: 800, video: false})');
+  assert.match(htmlLarga, /data-larga="1"/, 'foto muy larga se marca para encuadre superior');
+  assert.doesNotMatch(htmlNormal, /data-larga="1"/, 'foto normal no lleva data-larga');
+
+  const props = {};
+  const medio = h.mkEl('DIV');
+  medio.scrollTop = 90;
+  const wrap = h.mkEl('DIV');
+  wrap.style = { setProperty(k, v) { props[k] = v; }, removeProperty(k) { delete props[k]; } };
+  const img = h.mkEl('IMG');
+  const fitBtn = h.mkEl('BUTTON');
+  wrap.querySelector = sel => sel === 'img.visor-pic' ? img : null;
+  medio.querySelector = sel => sel === '.visor-pic-wrap' ? wrap : null;
+  const visor = h.mkEl('DIV');
+  visor.querySelector = sel => ({ '#visorMedio': medio, '.visor-fit-btn': fitBtn, 'img.visor-pic': img }[sel] || null);
+  h.sections.set('#visor', visor);
+
+  h.context._visor = visor;
+  h.run('S.visorAjuste = "auto"; S.visorDatos = { item: { id: 1, ancho: 500, alto: 12000, video: false } };');
+  h.run('_aplicarAjusteVisor(_visor, S.visorDatos.item, true);');
+  assert.equal(medio.classList.contains('modo-scroll'), true, 'activa scroll vertical automático en foto larga');
+  assert.equal(wrap.classList.contains('modo-scroll'), true);
+  assert.equal(medio.scrollTop, 0, 'al abrir reinicia scroll arriba');
+  assert.equal(props['--visor-read-w'], '580px', 'fija ancho legible mínimo');
+  assert.equal(fitBtn.classList.contains('on'), true);
+
+  // Alternar manualmente a «pantalla» y volver a «ancho»
+  h.run('alternarAjusteVisor();');
+  assert.equal(medio.classList.contains('modo-scroll'), false, 'permite ver la foto larga encajada en pantalla');
+  assert.equal(fitBtn.classList.contains('on'), false);
+
+  // Foto normal en modo auto no activa scroll
+  h.run('S.visorAjuste = "auto"; S.visorDatos = { item: { id: 2, ancho: 1200, alto: 800, video: false } };');
+  h.run('_aplicarAjusteVisor(_visor, S.visorDatos.item, true);');
+  assert.equal(medio.classList.contains('modo-scroll'), false, 'foto normal abre ajustada a pantalla');
+});
+
+
 

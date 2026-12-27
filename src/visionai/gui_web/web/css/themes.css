@@ -33,7 +33,7 @@ body[data-th=vaporwave]{
 body[data-th=vaporwave]{font-family:'JetBrains Mono',ui-monospace,'Cascadia Mono','Courier New',monospace}
 body[data-th=vaporwave] .logo,body[data-th=vaporwave] .greet h1,body[data-th=vaporwave] .sec-head h2,body[data-th=vaporwave] .card h3{font-family:'Space Grotesk','Segoe UI',system-ui,sans-serif}
 body[data-th=vaporwave] nav a,body[data-th=vaporwave] .chip,body[data-th=vaporwave] .mini,body[data-th=vaporwave] .btn,body[data-th=vaporwave] .pill,body[data-th=vaporwave] .tlab,body[data-th=vaporwave] .kbd{text-transform:uppercase;letter-spacing:.18em}
-body[data-th=vaporwave] .card h3{font-size:10.5px;letter-spacing:.24em}
+body[data-th=vaporwave] .card h3{font-size:11px;letter-spacing:.24em}
 body[data-th=vaporwave] nav a{font-size:12px}
 body[data-th=vaporwave] .greet h1{font-weight:700;letter-spacing:.02em;background:linear-gradient(90deg,#ff71ce 0%,#b967ff 48%,#01cdfe 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 10px rgba(255,113,206,.55)) drop-shadow(0 0 20px rgba(1,205,254,.35))}
 body[data-th=vaporwave] .sec-head h2,body[data-th=vaporwave] .logo{text-shadow:0 0 10px rgba(255,113,206,.6),0 0 20px rgba(1,205,254,.4)}
@@ -228,8 +228,8 @@ body[data-th=hneu]{
          radial-gradient(95% 85% at 50% 50%, transparent 48%, rgba(0,0,0,.62) 100%);
   --glass:#1A0000; --glass-strong:#1C0202; --glass-soft:#1A0000;
   --bd:rgba(26,0,0,0); --bd-soft:rgba(8,0,0,.55); --inset:rgba(255,80,80,.05);
-  --tx:#EEDFDF; --mu:#B59A9A; --ic:#D2B2B2; --ph:#7A6060;
-  --acc1:#FF5050; --acc2:#C0392B; --link:#FF6A6A; --acc-ink:#1A0000;
+  --tx:#EEDFDF; --mu:#B59A9A; --ic:#D2B2B2; --ph:#9A7E7E; /* F26: 3.52→5.42:1 */
+  --acc1:#FF5050; --acc2:#E04840; --link:#FF6A6A; --acc-ink:#1A0000;
   --pill1:#1E0202; --pill2:#1E0202;
   --warmc:rgba(139,0,0,.10); --track:rgba(6,0,0,.65);
   --sb:rgba(139,0,0,.50); --sb-hi:rgba(255,80,80,.55);
@@ -246,7 +246,7 @@ body[data-th=hneu]{font-family:'JetBrains Mono',ui-monospace,'Cascadia Mono','Co
 body[data-th=hneu] .logo,body[data-th=hneu] .greet h1,body[data-th=hneu] .sec-head h2{font-family:'Pirata One','UnifrakturMaguntia',Georgia,serif;font-weight:400}
 body[data-th=hneu] .greet h1{font-size:34px;letter-spacing:.02em;color:#F2E4E4;text-shadow:0 0 10px rgba(255,0,0,.45),0 0 26px rgba(139,0,0,.35);animation:hneu-flicker 9s linear infinite}
 @keyframes hneu-flicker{0%,91%,100%{opacity:1}92%{opacity:.5}93%{opacity:.92}94.5%{opacity:.4}96%{opacity:1}}
-body[data-th=hneu] .sec-head h2{font-size:22px;letter-spacing:.03em}
+body[data-th=hneu] .sec-head h2{font-size:20px;letter-spacing:.07em;text-shadow:none} /* F30: ~60% del H1, sin glow */
 body[data-th=hneu] .logo{font-size:22px;letter-spacing:.04em}
 body[data-th=hneu] .card h3{text-transform:uppercase;letter-spacing:.16em;font-size:10px}
 body[data-th=hneu] .glass{background:#1A0000;border:none;backdrop-filter:none;-webkit-backdrop-filter:none;border-radius:16px;box-shadow:10px 10px 22px #050000,-10px -10px 22px #3A0808;transition:box-shadow .2s ease-out,transform .2s ease-out}
@@ -263,7 +263,7 @@ body[data-th=hneu] nav a.on{background:#1A0000;border:none;box-shadow:inset 4px 
 body[data-th=hneu] .chip,body[data-th=hneu] .mini,body[data-th=hneu] .btn,body[data-th=hneu] .pill,body[data-th=hneu] .icon-btn{border:none;border-radius:999px;background:#240505;color:#F2E4E4;box-shadow:5px 5px 12px #0A0000,-5px -5px 12px #3E0B0B}
 body[data-th=hneu] .chip:hover,body[data-th=hneu] .mini:hover,body[data-th=hneu] .btn:hover,body[data-th=hneu] .pill:hover,body[data-th=hneu] .icon-btn:hover{background:#2C0707;box-shadow:5px 5px 12px #0A0000,-5px -5px 12px #4A0D0D}
 body[data-th=hneu] .icon-btn .ic{color:#E8C9C9}
-body[data-th=hneu] .chip.on,body[data-th=hneu] .mini.on,body[data-th=hneu] .tabs button.on{background:#1A0000;color:#FF5050;box-shadow:inset 4px 4px 9px #050000,inset -4px -4px 9px #3A0808;text-shadow:0 0 8px rgba(255,0,0,.35)}
+body[data-th=hneu] .chip.on,body[data-th=hneu] .mini.on,body[data-th=hneu] .tabs button.on{background:#1A0000;color:#FF5050;box-shadow:inset 4px 4px 9px #050000,inset -4px -4px 9px #3A0808,inset 0 0 0 1.5px rgba(255,80,80,.40);text-shadow:0 0 8px rgba(255,0,0,.35)} /* F22: ring inset */
 body[data-th=hneu] .btn.danger{background:#2A0505;color:#FF5050;box-shadow:5px 5px 12px #050000,-5px -5px 12px #320707,inset 0 0 0 1.5px rgba(255,80,80,.28)}
 body[data-th=hneu] .mini.danger:hover{background:#1A0000;color:#FF5050}
 body[data-th=hneu] #dlgOk{background:linear-gradient(180deg,#A31220,#8B0000);color:#FFE9E9;border:none;border-radius:999px;box-shadow:5px 5px 12px #050000,-5px -5px 12px #320707,0 0 16px rgba(255,80,80,.25);font-weight:700;text-shadow:0 1px 2px rgba(0,0,0,.5)}
@@ -284,7 +284,7 @@ body[data-th=hneu] .user{background:#1A0000;border:none;border-radius:18px;box-s
 body[data-th=hneu] .orb{background:radial-gradient(circle at 32% 28%, #FF8A8A 0%, #FF5050 26%, #8B0000 62%, #330000 88%, #1A0000 100%);box-shadow:6px 6px 14px #050000,-6px -6px 14px #3A0808,0 0 18px rgba(255,80,80,.40)}
 body[data-th=hneu] .orb::after{border-color:rgba(255,80,80,.40)}
 body[data-th=hneu] .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #FF8A8A 0%, #C0392B 45%, #330000 100%)}
-body[data-th=hneu] .app::after{content:"";position:absolute;inset:0;background:url(textures/grain.jpg) center/300px;opacity:.07;mix-blend-mode:overlay;pointer-events:none}
+body[data-th=hneu] .app::after{content:"";position:absolute;inset:0;background:url(../textures/grain.jpg) center/300px;opacity:.07;mix-blend-mode:overlay;pointer-events:none}
 body[data-th=hneu] :focus-visible{outline:2px solid #FF5050;outline-offset:2px}
 /* ============ HORROR NEO — variante CLARA (R8 / DD-14: «horror de hueso») ============
    designmd marca la referencia ✗ para modo claro, pero DD-14 exige modo dual
@@ -301,7 +301,7 @@ body[data-th=hneu].light{
          radial-gradient(95% 85% at 50% 50%, transparent 48%, rgba(94,74,64,.30) 100%);
   --glass:#E4DCD2; --glass-strong:#EAE3DA; --glass-soft:#E4DCD2;
   --bd:rgba(228,220,210,0); --bd-soft:rgba(120,100,90,.25); --inset:rgba(255,255,255,.55);
-  --tx:#241A1A; --mu:#6B5A56; --ic:#4A3838; --ph:#7A6A62;
+  --tx:#241A1A; --mu:#645350; --ic:#4A3838; --ph:#67574F; /* F26: --mu 4.80→5.34, --ph 3.80→5.07 */
   --acc1:#A31220; --acc2:#7A0C18; --link:#A31220; --acc-ink:#F7F1E8;
   --pill1:#E4DCD2; --pill2:#E4DCD2;
   --warmc:rgba(139,0,0,.06); --track:rgba(36,26,26,.14);
@@ -329,7 +329,7 @@ body[data-th=hneu].light .chip,body[data-th=hneu].light .mini,body[data-th=hneu]
 body[data-th=hneu].light .chip:hover,body[data-th=hneu].light .mini:hover,body[data-th=hneu].light .btn:hover,body[data-th=hneu].light .pill:hover,body[data-th=hneu].light .icon-btn:hover{filter:brightness(1.05)}
 body[data-th=hneu].light .chip:active,body[data-th=hneu].light .mini:active,body[data-th=hneu].light .btn:active,body[data-th=hneu].light .pill:active,body[data-th=hneu].light .icon-btn:active{box-shadow:inset 4px 4px 9px #BFB2A4,inset -4px -4px 9px #F7F2EA;filter:none}
 body[data-th=hneu].light .btn.pri{background:linear-gradient(180deg,#A31220,#7A0C18);color:#FFE9E9;border-color:transparent}
-body[data-th=hneu].light .chip.on,body[data-th=hneu].light .mini.on,body[data-th=hneu].light .tabs button.on{background:#E4DCD2;color:#A31220;box-shadow:inset 4px 4px 9px #BFB2A4,inset -4px -4px 9px #F7F2EA;text-shadow:none}
+body[data-th=hneu].light .chip.on,body[data-th=hneu].light .mini.on,body[data-th=hneu].light .tabs button.on{background:#E4DCD2;color:#A31220;box-shadow:inset 4px 4px 9px #BFB2A4,inset -4px -4px 9px #F7F2EA,inset 0 0 0 1.5px rgba(163,18,32,.38);text-shadow:none} /* F22: ring inset */
 body[data-th=hneu].light .btn.danger{background:linear-gradient(145deg,#F0E8DE,#D9CFC2);color:#8A0E1B;box-shadow:5px 5px 12px #B4A798,-5px -5px 12px #FBF7F0;border:1px solid rgba(255,255,255,.55)}
 body[data-th=hneu].light .mini.danger:hover{color:#A31220}
 body[data-th=hneu].light #dlgOk{background:linear-gradient(180deg,#A31220,#7A0C18);color:#FFE9E9;box-shadow:5px 5px 12px #B4A798,-5px -5px 12px #F5EFE7;text-shadow:0 1px 2px rgba(0,0,0,.35)}
@@ -344,7 +344,7 @@ body[data-th=hneu].light .ph:hover{box-shadow:6px 6px 16px #B4A798,-6px -6px 16p
 body[data-th=hneu].light .ph img{filter:saturate(.6) contrast(1.12) brightness(.95) sepia(.18)}
 body[data-th=hneu].light .dialog{background:#EAE3DA;box-shadow:14px 14px 30px #B4A798,-14px -14px 30px #F7F2EA}
 body[data-th=hneu].light #toast{background:#EAE3DA;box-shadow:10px 10px 22px #B4A798,-10px -10px 22px #F7F2EA}
-body[data-th=hneu].light .scrim{background:rgba(58,44,40,.45)}
+body[data-th=hneu].light .scrim{background:rgba(50,38,34,.56)} /* F41: scrim exterior coherente */
 body[data-th=hneu].light .user{background:#E4DCD2;box-shadow:inset 3px 3px 8px #BFB2A4,inset -3px -3px 8px #F5EFE7}
 body[data-th=hneu].light .orb{background:radial-gradient(circle at 32% 28%, #F5EFE7 0%, #D9A79E 30%, #A31220 68%, #4A060C 100%);box-shadow:6px 6px 14px #B4A798,-6px -6px 14px #F5EFE7}
 body[data-th=hneu].light .orb::after{border-color:rgba(163,18,32,.45)}
@@ -485,11 +485,22 @@ body[data-th=hyperglass] .topbar .search:focus-within {
   border-color: color-mix(in srgb, var(--acc1) 65%, var(--bd));
   background: color-mix(in srgb, var(--hg-addr-bg) 80%, rgba(255, 255, 255, 0.07));
 }
-body[data-th=hyperglass] .mid-scroll {
+body[data-th=hyperglass] .col-mid {
   background: var(--hg-content-bg);
   backdrop-filter: blur(calc(var(--hg-blur) * 0.8)) saturate(var(--hg-sat));
   -webkit-backdrop-filter: blur(calc(var(--hg-blur) * 0.8)) saturate(var(--hg-sat));
-  padding: 16px 22px 24px;
+}
+body[data-th=hyperglass] .mid-scroll {
+  background: transparent;
+  padding: 16px 14px 24px 22px;
+  margin-right: 10px;
+}
+body[data-th=hyperglass].hg-chrome-glass .mid-scroll {
+  /* Separa la barra de desplazamiento 12 px del borde redimensionable sin cortar el fondo */
+  margin-right: 12px;
+}
+body[data-th=hyperglass].hg-chrome-glass #colRight {
+  margin-right: 8px;
 }
 body[data-th=hyperglass] #colRight {
   border-left: 1px solid var(--bd-soft);
@@ -548,6 +559,11 @@ body[data-th=hyperglass] nav a {
   border-radius: 999px;
   padding: 8px 12px;
   transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+body[data-th=hyperglass].nav-colapsada nav a {
+  width: 42px;
+  height: 38px;
+  padding: 0;
 }
 body[data-th=hyperglass] nav a:hover {
   background: rgba(255, 255, 255, 0.065);
@@ -704,7 +720,35 @@ body[data-th=hyperglass] .tbar .orb-sm {
   box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.9), 0 2px 8px rgba(0, 0, 0, 0.45);
 }
 
-/* Controles líquidos de rustyfiles (`liquid.rs`): sliders de cápsula → lente de cristal */
+body[data-th=hyperglass] .galeria-tam .gt-presets {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: var(--bd);
+}
+body[data-th=hyperglass] .galeria-tam .gt-p.gt-grid {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: var(--bd);
+}
+body[data-th=hyperglass] .galeria-tam .gt-p.on {
+  background: var(--hg-lens-bg);
+  border: 1px solid var(--hg-lens-bd);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  color: #FFFFFF;
+}
+body[data-th=hyperglass].light .galeria-tam .gt-presets {
+  background: rgba(255, 255, 255, 0.46);
+  border-color: rgba(0, 0, 0, 0.09);
+}
+body[data-th=hyperglass].light .galeria-tam .gt-p.gt-grid {
+  background: rgba(255, 255, 255, 0.56);
+  border-color: rgba(0, 0, 0, 0.09);
+}
+body[data-th=hyperglass].light .galeria-tam .gt-p.on {
+  background: var(--hg-lens-bg);
+  border: 1px solid var(--hg-lens-bd);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.90), 0 1px 3px rgba(0, 0, 0, 0.08);
+  color: #111216;
+}
+/* Sliders refinados en HyperGlass (pulgar sobrio de 14 px, sin saturar las miniaturas) */
 body[data-th=hyperglass] input[type="range"].gt-range,
 body[data-th=hyperglass] input[type="range"].hg-range {
   -webkit-appearance: none;
@@ -719,21 +763,26 @@ body[data-th=hyperglass] input[type="range"].gt-range::-webkit-slider-thumb,
 body[data-th=hyperglass] input[type="range"].hg-range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 22px;
+  width: 14px;
   height: 14px;
+  /* pista 4 px: (4-14)/2 = -5. Sin esto heredaba el margin-top:-9px del pulgar
+     base de 22 px y el círculo flotaba ~5 px por encima del eje de la pista */
+  margin-top: -5px;
   border-radius: 999px;
-  background: #FFFFFF;
-  border: 1px solid rgba(0, 0, 0, 0.08);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.26);
-  transition: width 0.14s ease, height 0.14s ease, background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+  background: #F4F2FF;
+  border: 1.5px solid var(--acc1);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.34);
+  transition: transform 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+body[data-th=hyperglass] input[type="range"].gt-range:hover::-webkit-slider-thumb,
+body[data-th=hyperglass] input[type="range"].hg-range:hover::-webkit-slider-thumb {
+  transform: scale(1.12);
 }
 body[data-th=hyperglass] input[type="range"].gt-range:active::-webkit-slider-thumb,
 body[data-th=hyperglass] input[type="range"].hg-range:active::-webkit-slider-thumb {
-  width: 30px;
-  height: 19px;
-  background: rgba(255, 255, 255, 0.55);
-  border: 1px solid rgba(255, 255, 255, 0.92);
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.28);
+  transform: scale(1.18);
+  background: #FFFFFF;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--acc1) 28%, transparent);
 }
 
 /* HyperGlass CLARO (fiel a `projects-light.png` de rustyfiles):
@@ -923,6 +972,12 @@ body[data-th=hyperglass].hg-live {
 }
 body[data-th=hyperglass].hg-live .app {
   background: var(--hg-live-win, rgba(32, 32, 32, 0.18)) !important;
+  transform: none !important;
+}
+body[data-th=hyperglass].hg-live .col-side,
+body[data-th=hyperglass].hg-live .topbar,
+body[data-th=hyperglass].hg-live .col-right {
+  animation: none !important;
 }
 body[data-th=hyperglass].hg-live .app::before,
 body[data-th=hyperglass].hg-live .app::after {
@@ -950,8 +1005,13 @@ body[data-th=hyperglass].hg-live .topbar.glass {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
-body[data-th=hyperglass].hg-live .mid-scroll {
+body[data-th=hyperglass].hg-live .col-mid {
   background: var(--hg-live-content, rgba(20, 20, 20, 0.22));
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+body[data-th=hyperglass].hg-live .mid-scroll {
+  background: transparent;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
@@ -991,8 +1051,11 @@ body[data-th=hyperglass].light.hg-live .app {
 body[data-th=hyperglass].light.hg-live .topbar.glass {
   background: var(--hg-live-bar, rgba(255, 255, 255, 0.12));
 }
-body[data-th=hyperglass].light.hg-live .mid-scroll {
+body[data-th=hyperglass].light.hg-live .col-mid {
   background: var(--hg-live-content, rgba(255, 255, 255, 0.35));
+}
+body[data-th=hyperglass].light.hg-live .mid-scroll {
+  background: transparent;
 }
 body[data-th=hyperglass].light.hg-live .card.glass,
 body[data-th=hyperglass].light.hg-live .panel.glass,
@@ -1110,12 +1173,62 @@ body[data-th=hyperglass].hg-live.hg-chrome-glass .hg-borde {
   color: var(--mu);
 }
 
-.dot-th[data-tema=hyperglass] {
-  background: linear-gradient(135deg, #F5F6F8 0%, #9CA0AA 36%, #26272E 68%, #0E0E12 100%);
-  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.90), inset -1px -1px 0 rgba(0, 0, 0, 0.45);
+.dot-th[data-tema=hyperglass] .dot-sw {
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.72), inset -1px -1px 0 rgba(0, 0, 0, 0.35);
 }
 .sw-hyperglass {
   background: linear-gradient(135deg, #101014 0%, #24252C 34%, #B49BFF 52%, #E4E6EC 76%, #FFFFFF 100%);
   box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.72), inset -1px -1px 0 rgba(0, 0, 0, 0.32);
 }
+
+/* ═══════════════════════════════════════════════════════════════════════
+   RONDA 3 · LA BARRA STICKY DE TEMÁTICA EN NEU / HORROR-NEO
+   ─────────────────────────────────────────────────────────────────────────
+   La base (.tema-sticky, app.css:1076) es genérica: banda 0 4px 14px
+   rgba(0,0,0,.08) + borde en U + radio 0 0 12 12, y dentro los .mini
+   heredan el raised dual del tema CON su borde → doble filo, sombras
+   solapadas (gap 6px < spread 12px) y el halo de la papelera recortado
+   por la esquina de la barra (medido + vision 2x). Arreglo en el propio
+   idioma de cada tema: la barra es la superficie raised (.glass dual, sin
+   banda ni borde) y los controles de dentro se incrustan (el inset de
+   .search/.on) — las sombras inset viven dentro del botón: cero solapes,
+   cero recortes en esquinas, cero stroke doble. Solo neu/hneu × claro/
+   oscuro; aurora, vaporwave e hyperglass conservan la base intacta.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* Neumorphism — barra = superficie raised del tema */
+body[data-th=neu] .tema-sticky { background: #e0e5ec; border: none; box-shadow: 8px 8px 16px #b8bcc2, -8px -8px 16px #ffffff; }
+body[data-th=neu]:not(.light) .tema-sticky { background: #26292F; box-shadow: 8px 8px 16px #15171B, -8px -8px 16px #424957; }
+/* controles incrustados (mismo inset que .search / .on del tema) */
+body[data-th=neu] .tema-sticky .mini { background: #e0e5ec; box-shadow: inset 3px 3px 6px #b8bcc2, inset -3px -3px 6px #ffffff; }
+/* border:none: la regla oscura del tema NO lo cancela (sólo la clara) y el
+   borde base 1px de .mini (app.css:294) se colaba → «chips delineados» en vez
+   de tallados (vision 2x). Sin borde, el par inset es el único filo. Par
+   reforzado sobre los valores .on del tema (vision: «conservador en pantallas
+   de baja luminancia»): penumbra #121417, luz #4A5260 — mismo mordiente que
+   el par reforzado de hneu oscuro. */
+body[data-th=neu]:not(.light) .tema-sticky .mini { background: #26292F; border: none; box-shadow: inset 3px 3px 6px #121417, inset -3px -3px 6px #4A5260; }
+
+/* Horror Neo — barra = superficie raised del tema */
+body[data-th=hneu] .tema-sticky { background: #1A0000; border: none; box-shadow: 10px 10px 22px #050000, -10px -10px 22px #3A0808; }
+body[data-th=hneu].light .tema-sticky { background: #E4DCD2; box-shadow: 10px 10px 22px #C4B8AC, -10px -10px 22px #F5EFE7; }
+/* hneu oscuro: el inset base #050000/#3A0808 sobre #1A0000 tiene ~3% de delta
+   y no se leía (vision 2x: «ghost/outlined»). Par reforzado hasta que el hueco
+   sea inequívico — oscuro a #000 y luz al #4A0D0D (el propio hover del tema,
+   +48 sobre el fondo) — más un anillo interior .45 (más blando que el .6
+   inicial) para crispar el filo sin crear «ring-in-ring» con la luz del inset. */
+body[data-th=hneu] .tema-sticky .mini { background: #1A0000; border: none; box-shadow: inset 4px 4px 10px #000000, inset -4px -4px 10px #4A0D0D, inset 0 0 0 1px rgba(0, 0, 0, .45); }
+/* app.css:971 («contrastes puntuales») pinta filo rgba(232,201,201,.22) sobre
+   .mini:not(.danger) de hneu oscuro con especificidad (0,4,1) — y sólo a és-
+   tos: la papelera (.mini.danger) se quedaba sin filo → dos lenguajes en el
+   mismo grupo (vision 2x). Esta regla lo supera por specificity (0,5,1):
+   los tres controles del grupo sin filo; el par inset es el único borde. */
+body[data-th=hneu]:not(.light) .tema-sticky .row-der .mini { border: none; }
+body[data-th=hneu] .tema-sticky .mini:hover { background: #2C0707; }
+body[data-th=hneu].light .tema-sticky .mini { background: #E4DCD2; border: none; box-shadow: inset 4px 4px 9px #BFB2A4, inset -4px -4px 9px #F7F2EA; }
+
+/* Las píldoras informativas (34 / Tuya) quedan como contorno limpio sobre la
+   superficie: el fondo glass-soft ya no contrasta con la barra del tema. */
+body[data-th=neu] .tema-sticky .cnt-pill,
+body[data-th=hneu] .tema-sticky .cnt-pill { background: transparent; }
 

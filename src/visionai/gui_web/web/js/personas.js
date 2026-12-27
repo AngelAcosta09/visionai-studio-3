@@ -44,9 +44,11 @@ function _tarjetaPersonaHtml(p) {
     `<div class="cover"><span class="cbx" data-accion="pers-sel" data-id="${p.id}" title="Seleccionar persona">${ic("check")}</span>${p.portada_id ? `<img ${imgAttrs} alt="">` : `<span class="ph-na">${ic("user")}</span>`}</div>` +
     `<div class="card-t-info"><b>${esc(p.nombre)}</b><span>${conteoTxt}</span></div>` +
     `<div class="card-t-acc">` +
-    `<button class="mini" data-accion="persona-fusionar" data-id="${p.id}" data-n="${esc(p.nombre)}" title="Fusionar con otra persona (despliega buscador de personas)">${ic("people")}</button>` +
-    `<button class="mini" data-accion="persona-renombrar" data-id="${p.id}" data-n="${esc(p.nombre)}" title="Renombrar">${ic("edit")}</button>` +
-    `<button class="mini danger" data-accion="persona-borrar" data-id="${p.id}" data-n="${esc(p.nombre)}" title="Eliminar">${ic("trash")}</button>` +
+    /* F22: mini-acciones con borde marcado (css) + aria-label propio: son
+       icono-solo y el title no anuncia en NVDA ni existe en táctil. */
+    `<button class="mini" data-accion="persona-fusionar" data-id="${p.id}" data-n="${esc(p.nombre)}" title="Fusionar con otra persona (despliega buscador de personas)" aria-label="Fusionar a ${esc(p.nombre)} con otra persona">${ic("people")}</button>` +
+    `<button class="mini" data-accion="persona-renombrar" data-id="${p.id}" data-n="${esc(p.nombre)}" title="Renombrar a esta persona" aria-label="Renombrar a ${esc(p.nombre)}">${ic("edit")}</button>` +
+    `<button class="mini danger" data-accion="persona-borrar" data-id="${p.id}" data-n="${esc(p.nombre)}" title="Eliminar a esta persona (sus fotos no se tocan)" aria-label="Eliminar a ${esc(p.nombre)}">${ic("trash")}</button>` +
     `</div></div>`;
 }
 
@@ -90,6 +92,23 @@ function _aplicarFiltroPersonasEnSitio() {
   if (window.VisionAIVirtual) window.VisionAIVirtual.actualizarVista(contInd, true);
   observarThumbs(zona);
 }
+
+/* ---- F23/C7: búsqueda con alcance local ------------------------------------
+   El chip .search-alcance de la topbar y el cableado de #q los pone CORE: al
+   teclear estando en esta vista, CORE llama a window.filtroPersonasLocal(q)
+   en vez de teletransportar a la galería. Aquí se reutiliza el mismo estado
+   que el buscador local (#persBusqInput): S.pers.q + refiltrado en sitio de
+   las tarjetas ya renderizadas. Devuelve true (alcance local gestionado);
+   false si no estamos en personas (CORE mantiene entonces el alcance global). */
+window.filtroPersonasLocal = function (q) {
+  if (S.vista !== "personas") return false;
+  const texto = String(q == null ? "" : q);
+  S.pers.q = texto;
+  const inpBusq = document.getElementById("persBusqInput");
+  if (inpBusq && inpBusq.value !== texto) inpBusq.value = texto;
+  _aplicarFiltroPersonasEnSitio();
+  return true;
+};
 
 async function actualizarTarjetasPersonasEnSitio(idsEliminar = [], idsActualizar = [], resaltarDestino = false) {
   const contInd = $("#persIndiceVista") || $("#v-personas");
@@ -307,12 +326,14 @@ async function renderPersonas(vigente = () => S.vista === "personas") {
             "No hay personas que coincidan con ese filtro o búsqueda.",
             `<button class="btn sm" data-accion="pers-filtro-limpiar">Mostrar todas</button>`))
     : vacio("people", "Sin personas todavía",
-        "Pulsa «Detectar rostros» para analizar tus fotos localmente con buffalo_l y agrupar caras automáticamente.",
-        `<button class="btn pri" data-accion="personas-detectar">${ic("search")} Detectar rostros ahora</button>`);
+        /* F2: buffalo_l pasa al title del botón (el texto visible dice la
+           acción, no el modelo). */
+        "Pulsa «Detectar rostros» para analizar tus fotos y vídeos localmente y agrupar caras automáticamente.",
+        `<button class="btn pri" data-accion="personas-detectar" title="Escanea con el detector de rostros buffalo_l en local y agrupa las caras nuevas">${ic("search")} Detectar rostros ahora</button>`);
   const filtroAct = S.pers.filtro || "todas";
   const busqBarHtml = personas.length
     ? `<div class="pers-busq-bar">` +
-      `<div class="pers-busq-inp">${ic("search")}<input id="persBusqInput" type="search" value="${esc(S.pers.q || "")}" placeholder="Buscar persona por nombre o número…" aria-label="Buscar persona"></div>` +
+      `<div class="pers-busq-inp">${ic("search")}<input id="persBusqInput" type="search" value="${esc(S.pers.q || "")}" placeholder="Buscar personas…" aria-label="Buscar personas por nombre o número"></div>` +
       `<div class="pers-busq-chips">` +
       `<button class="chip ${filtroAct === "todas" ? "on" : ""}" data-accion="pers-filtro-tipo" data-v="todas">Todas (${num(personas.length)})</button>` +
       `<button class="chip ${filtroAct === "con_nombre" ? "on" : ""}" data-accion="pers-filtro-tipo" data-v="con_nombre">Con nombre (${num(nConNombre)})</button>` +
@@ -326,8 +347,9 @@ async function renderPersonas(vigente = () => S.vista === "personas") {
     `<p>Haz clic en una persona para ver sus fotos y vídeos, o pulsa Seleccionar para fusionar o descartar en lote.</p></div>` +
     `<div class="pers-actions">` +
     (personas.length ? `<button class="chip ${S.pers.modoSel ? "on" : ""}" data-accion="pers-modo-sel" title="Seleccionar una o varias personas para fusionar o marcar «no son personas»">${ic("check")} Seleccionar</button>` : "") +
-    `<button class="btn" data-accion="deshacer" title="Deshacer la última corrección (Ctrl+Z)">` +
-    `${ic("undo")} Deshacer</button>` +
+    /* F13: el «Deshacer» de esta toolbar repetía el que ya vive en la topbar y
+       en la selbar (mismo glifo i-undo en 3 sitios) → se quita de aquí; la
+       selbar de personas lo conserva para las correcciones en lote. */
     `<button class="btn pri" data-accion="personas-detectar" title="Escanea fotos y vídeos con buffalo_l en local y agrupa los rostros nuevos">${ic("search")} Detectar rostros</button>` +
     `<button class="btn" data-accion="persona-nueva">${ic("plus")} Nueva</button>` +
     `<span class="dd"><button class="btn dd-btn" data-accion="dd-orden" aria-haspopup="menu" aria-expanded="false" title="Herramientas avanzadas de agrupación">${ic("sparkles")} Más ${ic("chev")}</button>` +

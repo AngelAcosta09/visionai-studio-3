@@ -24,16 +24,21 @@ async function renderAlbumes() {
         `<div class="cover" data-thumb-wrap="${a.portada_id || ""}">` +
         (a.portada_id ? `<img ${attrsThumb(a.portada_id)} alt="">` : `<span class="ph-na">${ic("book")}</span>`) +
         `</div><div class="card-t-info"><b>${esc(a.nombre)}</b><span>${a.n} foto${a.n === 1 ? "" : "s"}</span></div>` +
+        /* F31: el gating por hover/focus-within lo pone css (opacity); el
+           markup asegura los targets. aria-label para lectores de pantalla
+           (el title no se anuncia en NVDA ni existe en táctil) y
+           data-n/data-fotos para que el dlgConfirm del handler nombre el
+           álbum y su recuento. */
         `<div class="card-t-acc">` +
-        `<button class="mini" data-accion="album-renombrar" data-id="${a.id}" data-n="${esc(a.nombre)}" title="Renombrar">${ic("edit")}</button>` +
-        `<button class="mini danger" data-accion="album-borrar" data-id="${a.id}" title="Borrar">${ic("trash")}</button>` +
+        `<button class="mini" data-accion="album-renombrar" data-id="${a.id}" data-n="${esc(a.nombre)}" title="Renombrar el álbum" aria-label="Renombrar el álbum ${esc(a.nombre)}">${ic("edit")}</button>` +
+        `<button class="mini danger" data-accion="album-borrar" data-id="${a.id}" data-n="${esc(a.nombre)}" data-fotos="${a.n || 0}" title="Disolver el álbum — las fotos no se borran (se confirma antes)" aria-label="Borrar el álbum ${esc(a.nombre)}">${ic("trash")}</button>` +
         `</div></div>`;
     }).join("");
     sec.innerHTML =
       `<div id="albIndiceVista">` +
       `<div class="greet"><div class="gtext"><h1>Álbumes</h1><p>Colecciones virtuales: las fotos nunca se mueven. Haz clic en un álbum para abrir sus archivos aquí mismo o selecciona varios para eliminarlos.</p></div>` +
       `<div class="row-der" style="gap:8px;flex-wrap:wrap">` +
-      (albums.length ? `<button class="chip ${S.alb.modoSel ? "on" : ""}" data-accion="album-modo-sel" title="Seleccionar varios álbumes para eliminarlos">${ic("check")} Seleccionar</button>` : "") +
+      (albums.length ? `<button class="chip ${S.alb.modoSel ? "on" : ""}" data-accion="album-modo-sel" aria-pressed="${S.alb.modoSel ? "true" : "false"}" title="Seleccionar varios álbumes para eliminarlos">${ic("check")} Seleccionar</button>` : "") +
       `<button class="btn pri" data-accion="album-nuevo">${ic("plus")} Nuevo álbum</button></div></div>` +
       (albums.length ? sliderTamHtml("Tamaño de las tarjetas de álbumes") : "") +
       (albums.length
@@ -125,14 +130,18 @@ async function renderAlbumes() {
     `<p>Colección virtual: tus archivos nunca se mueven ni duplican en el disco.</p></div>` +
     `<div class="row-der">` +
     `<button class="btn sm" data-accion="album-renombrar" data-id="${aAb.id}" data-n="${esc(aAb.nombre)}">${ic("edit")} Renombrar</button>` +
-    `<button class="btn sm danger" data-accion="album-borrar" data-id="${aAb.id}">${ic("trash")} Eliminar álbum</button>` +
+    `<button class="btn sm danger" data-accion="album-borrar" data-id="${aAb.id}" data-n="${esc(aAb.nombre)}" data-fotos="${S.alb.total || 0}" title="Disolver el álbum — las fotos no se borran (se confirma antes)">${ic("trash")} Eliminar álbum</button>` +
     `</div></div>` +
     `<div class="filtros">` +
     `<button class="chip ${af.favorito ? "on" : ""}" data-accion="album-fil-fav">${ic("heart")} Favoritas</button>` +
     `<button class="chip ${af.video ? "on" : ""}" data-accion="album-fil-video">${ic("film")} Vídeos</button>` +
     `<button class="chip ${af.imagen ? "on" : ""}" data-accion="album-fil-imagen">${ic("image")} Imágenes</button>` +
     ordSel +
-    `<button class="chip ${S.modoSel ? "on" : ""}" data-accion="modo-sel" title="Seleccionar fotos o vídeos">${ic("check")} Seleccionar</button>` +
+    `<button class="chip ${S.modoSel ? "on" : ""}" data-accion="modo-sel" aria-pressed="${S.modoSel ? "true" : "false"}" title="Seleccionar fotos o vídeos">${ic("check")} Seleccionar</button>` +
+    /* F32/C10: «Modo etiquetar» deja de ser un botón paralelo ajeno y aquí es
+       un chip del mismo componente que la galería (data-accion intacta; el
+       handler global conmuta S.modoEtiquetar y abre la galería en triage). */
+    `<button class="chip ${S.modoEtiquetar ? "on" : ""}" data-accion="modo-etiquetar" aria-pressed="${S.modoEtiquetar ? "true" : "false"}" title="Abrir la galería en modo etiquetar: temática, persona o visto bueno archivo a archivo">${ic("sparkles")} Etiquetar</button>` +
     `<button class="chip" id="btnAlbQuitarSel" data-accion="album-quitar-sel" ${nSel ? "" : "hidden"} title="Quitar los archivos seleccionados de este álbum (no borra archivos del disco)">${ic("minus")} Quitar del álbum (${num(nSel)})</button>` +
     `</div>` +
     (S.alb.total > 0 ? sliderTamHtml("Tamaño de las miniaturas", true) : "") +
@@ -208,11 +217,14 @@ function fmtDur(s) {
            : `${m}:${String(ss).padStart(2, "0")}`;
 }
 function infoDup(m) {
-  const cal = `calidad ${(m.score ?? 0).toFixed(2)}`;
+  /* F9: «calidad 0.00» sin definición → «nitidez 0–1» en el texto visible y
+     la definición técnica (pHash, escala 0-1) en el title del span. */
+  const cal = (m.score ?? 0).toFixed(2);
+  const calTxt = `<span title="Nitidez de imagen (0–1): mide el detalle local con pHash. 0.00 suele ser una copia recomprimida o sin metadatos; cuanto más alto, más nítida.">nitidez ${cal}</span>`;
   const tam = m.bytes > 0 ? ` · ${bytes(m.bytes)}` : "";
-  if (!m.video) return cal + tam;
+  if (!m.video) return calTxt + tam;
   return `Vídeo${m.duracion ? " · " + fmtDur(m.duracion) : ""}` +
-         (m.ancho && m.alto ? ` · ${m.ancho}×${m.alto}` : "") + tam + ` · ${cal}`;
+         (m.ancho && m.alto ? ` · ${m.ancho}×${m.alto}` : "") + tam + ` · ${calTxt}`;
 }
 
 function fmtEspacioGB(b) {
@@ -332,17 +344,27 @@ function pintaGrupoDup(g) {
           ? `<span class="dup-loc orig">${ic("shield")} En carpeta protegida</span>`
           : `<span class="dup-loc otra" title="${esc(m.carpeta || m.path || "")}">${ic("folder")} ${esc(m.carpeta || "Otra carpeta")}</span>`)
       : (m.carpeta ? `<span class="dup-loc mono" title="${esc(m.carpeta)}">${esc(m.carpeta)}</span>` : "");
+    /* F40: layout uniforme de miembros — misma proporción fija en el cover
+       (antes cada miniatura dictaba su altura y las bases del par se
+       desalineaban), skeleton [data-cargando] + icono hasta que carga la
+       miniatura (el listener de «load» de virtual_chunks lo apaga) y los 3
+       huecos de botones en el mismo orden para TODOS los miembros: el
+       «mejor» ocupa el hueco de Papelera con un espaciador invisible. */
     return `<figure class="dup-m ${m.mejor ? "mejor" : ""}">` +
-      `<div class="cover" data-accion="dup-ver" data-g="${g.grupo}" data-id="${m.file_id}" data-ids="${idsGrupo.join(",")}" title="Ver en grande — las flechas recorren solo este grupo y puedes elegir cuál conservar">${ic("eye")}` +
+      `<div class="cover" data-cargando="1" style="aspect-ratio:4/3;overflow:hidden" data-accion="dup-ver" data-g="${g.grupo}" data-id="${m.file_id}" data-ids="${idsGrupo.join(",")}" title="Ver en grande — las flechas recorren solo este grupo y puedes elegir cuál conservar">` +
+      `<span class="ph-na" aria-hidden="true"><svg class="ic"><use href="#${m.video ? "i-film" : "i-image"}"/></svg></span>` +
+      `${ic("eye")}` +
       `${m.video ? `<span class="dup-vid">${ic("film")}${fmtDur(m.duracion)}</span>` : ""}` +
-      `<img ${attrsThumb(m.file_id)} alt=""></div>` +
-      `<figcaption><b>${esc(m.nombre)}</b><span>${infoDup(m)}</span>${carpTag}</figcaption>` +
+      `<img ${attrsThumb(m.file_id)} alt="" style="width:100%;height:100%;object-fit:cover"></div>` +
+      `<figcaption><b title="${esc(m.nombre)}">${esc(m.nombre)}</b><span>${infoDup(m)}</span>${carpTag}</figcaption>` +
       `<div class="dup-btns">` +
       (m.mejor
         ? `<span class="mini on" title="Esta es la copia que se conservará; las demás copias del grupo irán a la papelera si pulsas Papelar el resto">${ic("check")} ${g.elegida_id === m.file_id ? "Elegida" : (m.en_origen ? "Protegida" : "Conservar esta")}</span>`
         : `<button class="mini keep-pick" data-accion="dups-elegir" data-g="${g.grupo}" data-id="${m.file_id}" title="Elegir esta foto o vídeo como la copia a conservar; las demás copias del grupo podrán ir a la papelera">${ic("check")} Conservar esta</button>`) +
       `<button class="mini" data-accion="dups-miembro-conservar" data-id="${m.file_id}" title="Este archivo NO es duplicado (la IA se equivocó): queda marcado «no duplicado» y no volverá a agruparse ni tras re-escanear. Reevaluable en «Excepciones conservadas».">${ic("shield")} No es duplicado</button>` +
-      (m.mejor ? "" : `<button class="mini danger" data-accion="dups-miembro" data-id="${m.file_id}" data-n="${esc(m.nombre)}" title="Enviar solo este archivo a la papelera (recuperable 30 días)">${ic("trash")} Papelera</button>`) +
+      (m.mejor
+        ? `<span class="mini" style="visibility:hidden" aria-hidden="true" title="">${ic("trash")} Papelera</span>`
+        : `<button class="mini danger" data-accion="dups-miembro" data-id="${m.file_id}" data-n="${esc(m.nombre)}" title="Enviar solo este archivo a la papelera (recuperable 30 días)">${ic("trash")} Papelera</button>`) +
       `</div></figure>`;
   }).join("");
   const restoMiembros = esModoCarp && !g.elegida_id
@@ -352,9 +374,11 @@ function pintaGrupoDup(g) {
   const bytesResto = _sumarBytesUnicos(restoMiembros);
   const sufBytes = bytesResto > 0 ? ` · ${bytes(bytesResto)}` : "";
   const esExacto = g.tipo === "exacto";
+  /* F2: el nombre del motor/códec sale del texto visible del badge y pasa al
+     title (definición completa de cada tipo). */
   const badgeTipo = esExacto
-    ? `<span class="dup-badge exacto">Copia exacta · SHA-256</span>`
-    : `<span class="dup-badge similar">Visualmente similar · DINOv2</span>`;
+    ? `<span class="dup-badge exacto" title="Mismo contenido byte a byte: el hash SHA-256 de los archivos del grupo es idéntico.">Copia exacta</span>`
+    : `<span class="dup-badge similar" title="Contenido parecido según el análisis de similitud visual (DINOv2): misma escena o motivo, no necesariamente los mismos bytes.">Visualmente similar</span>`;
   const txtResto = esModoCarp && !g.elegida_id
     ? `Papelar de otras carpetas (${resto.length}${sufBytes})`
     : `Papelar el resto (${resto.length}${sufBytes})`;
@@ -367,9 +391,7 @@ function pintaGrupoDup(g) {
 
 async function renderDuplicados(vigente = () => S.vista === "duplicados") {
   _cargarDupsExcluidas();
-  const d = await safe("duplicados");
-  if (!vigente()) return;
-  const ex = await safe("dups_excepciones");
+  const [d, ex] = await Promise.all([safe("duplicados"), safe("dups_excepciones")]);
   if (!vigente()) return;
   S.dups = d;
   const gruposBrutos = (d && d.grupos) || [];
@@ -440,32 +462,61 @@ async function renderDuplicados(vigente = () => S.vista === "duplicados") {
         `<button class="btn sm ghost" data-accion="dups-quitar-carpeta" title="Volver a todos los duplicados de la biblioteca">${ic("x")} Quitar carpeta</button>` +
         `</div></div>`
       : "");
+  /* F2/F9: el nombre del motor sale del texto de las pestañas y va al title;
+     la definición en línea (.dups-def, C14) vive justo debajo de ellas. */
   const tabsHtml = grupos.length
     ? `<div class="dup-tabs">` +
-      `<button class="chip ${S.dupsFiltro === "todos" ? "on" : ""}" data-accion="dups-filtro" data-v="todos">Todos (${num(grupos.length)})</button>` +
-      `<button class="chip ${S.dupsFiltro === "exacto" ? "on" : ""}" data-accion="dups-filtro" data-v="exacto">Exactos SHA-256 (${num(nExactos)})</button>` +
-      `<button class="chip ${S.dupsFiltro === "similar" ? "on" : ""}" data-accion="dups-filtro" data-v="similar">Similares DINOv2 (${num(nSimilares)})</button>` +
+      `<button class="chip ${S.dupsFiltro === "todos" ? "on" : ""}" data-accion="dups-filtro" data-v="todos" aria-pressed="${S.dupsFiltro === "todos" ? "true" : "false"}" title="Todos los grupos, exactos y similares">Todos (${num(grupos.length)})</button>` +
+      `<button class="chip ${S.dupsFiltro === "exacto" ? "on" : ""}" data-accion="dups-filtro" data-v="exacto" aria-pressed="${S.dupsFiltro === "exacto" ? "true" : "false"}" title="Copias exactas: mismo contenido byte a byte (hash SHA-256 idéntico)">Exactos (${num(nExactos)})</button>` +
+      `<button class="chip ${S.dupsFiltro === "similar" ? "on" : ""}" data-accion="dups-filtro" data-v="similar" aria-pressed="${S.dupsFiltro === "similar" ? "true" : "false"}" title="Contenido parecido según el análisis de similitud visual (DINOv2)">Similares (${num(nSimilares)})</button>` +
       `</div>`
     : "";
+  /* F8/C8: el muro de métricas → KPIs clicables. Sin data-accion propia:
+     listener directo (más abajo) que dispara la pestaña equivalente (mismo
+     handler dups-filtro de CORE) + scroll a la lista + toast. */
+  const kpiRow = grupos.length
+    ? `<div class="kpi-row" role="group" aria-label="Resumen de duplicados">` +
+      `<button type="button" class="kpi-card" data-kpi="todos" title="Ver todos los grupos, exactos y similares"><b>${num(grupos.length)}</b><span>grupos en total</span></button>` +
+      `<button type="button" class="kpi-card" data-kpi="exacto" title="Copias exactas: mismo contenido byte a byte (hash SHA-256 idéntico). Pulsa para filtrar."><b>${num(nExactos)}</b><span>copias exactas</span></button>` +
+      `<button type="button" class="kpi-card" data-kpi="similar" title="Versiones parecidas según el análisis de similitud (DINOv2). Pulsa para filtrar."><b>${num(nSimilares)}</b><span>versiones parecidas</span></button>` +
+      `<button type="button" class="kpi-card" data-kpi="espacio" title="Espacio que se libera al papelar todas las copias no conservadas${nExactos > 0 && nSimilares > 0 ? ` (${esc(fmtEspacioGB(bytesExactosLibera))} de ellos son copias exactas)` : ""}. Pulsa para ir a la lista."><b>${esc(fmtEspacioGB(bytesTodosLibera))}</b><span>liberables al papelar el resto</span></button>` +
+      `</div>`
+    : "";
+  /* F9/C14: definición en línea de los términos del primer uso. */
+  const dupsDef = grupos.length
+    ? `<p class="dups-def"><b>¿Cómo se decide?</b> <b>Exacta</b> = mismo contenido byte a byte (hash SHA-256 idéntico). <b>Similar</b> = contenido parecido según el análisis de similitud (DINOv2). <b>Nitidez</b> = 0–1 (pHash): 0.00 suele ser una recompresión. <b>Margen</b> bajo el umbral → el archivo pasa a la cola de revisión del informe.</p>`
+    : "";
   $("#v-duplicados").innerHTML =
+    /* F8: el muro de métricas del subtitular pasa a la fila de KPIs
+       clicables; aquí se queda solo la fuente del análisis. */
     `<div class="greet dup-head"><div class="gtext"><h1>Duplicados</h1>` +
-    `<p>${grupos.length ? `${num(grupos.length)} grupo${grupos.length === 1 ? "" : "s"} (${num(nExactos)} exacto${nExactos === 1 ? "" : "s"}, ${num(nSimilares)} similar${nSimilares === 1 ? "" : "es"}) · fuente: ${esc(fuente)}${resumenEspacio}. El borrado masivo solo toca copias exactas SHA-256.` : (esModoCarp ? `No se encontraron duplicados de «${esc(d.carpeta_origen)}» en otras carpetas.` : "Copias exactas (SHA-256) separadas de visualmente similares (DINOv2), 100 % local.")}</p></div></div>` +
+    `<p>${grupos.length
+      ? `${num(grupos.length)} grupo${grupos.length === 1 ? "" : "s"} · fuente: ${esc(fuente)}`
+      : (esModoCarp ? `No se encontraron duplicados de «${esc(d.carpeta_origen)}» en otras carpetas.` : "Copias exactas y visualmente similares, separadas en pestañas — análisis 100 % local.")}</p></div></div>` +
+    /* F8: alcance visible + el resto de acciones (y la roja masiva, que pesa
+       como un P1 antes del primer grupo) al menú «Más» del componente .dd
+       que ya usa Personas. */
     `<div class="dup-actions">` +
     `<button class="btn sm${esModoCarpInt ? " pri" : ""}" data-accion="dups-carpeta-interna-elegir" title="Elige una carpeta para buscar archivos duplicados DENTRO de esa misma carpeta">${ic("folder")} Dentro de una carpeta…</button>` +
     `<button class="btn sm${esModoCarp ? " pri" : ""}" data-accion="dups-carpeta-elegir" title="Elige una carpeta protegida para buscar sus copias repetidas en el resto de la biblioteca">${ic("copy")} De una carpeta en el resto…</button>` +
     (gruposBrutos.length
-      ? `<button class="btn sm" data-accion="dups-excluir-carpeta" title="Deseleccionar / excluir una carpeta para que sus archivos no aparezcan ni se borren en duplicados">${ic("minus")} Deseleccionar carpeta…</button>`
-      : "") +
-    (gruposBrutos.length
-      ? `<button class="btn sm" data-accion="dups-analizar">${ic("refresh")} Reanalizar todo</button>` +
+      ? `<span class="dd">` +
+        `<button class="btn sm dd-btn" data-accion="dd-orden" aria-haspopup="menu" aria-expanded="false" title="Deseleccionar carpetas, reanalizar y acción masiva">Más ${ic("chev")}</button>` +
+        `<div class="dd-menu" role="menu" hidden>` +
+        `<button class="dd-opt" role="menuitem" data-accion="dups-excluir-carpeta" title="Deseleccionar / excluir una carpeta para que sus archivos no aparezcan ni se borren en duplicados">${ic("minus")} Deseleccionar carpeta…</button>` +
+        `<button class="dd-opt" role="menuitem" data-accion="dups-analizar" title="Volver a comparar todo el catálogo desde disco">${ic("refresh")} Reanalizar todo</button>` +
         (todosExactosResto.length
-          ? `<button class="btn sm danger" data-accion="dups-todos" data-ids="${todosExactosResto.join(",")}" title="Envía a la papelera SOLO las copias exactas SHA-256 (recuperables 30 días). Nunca toca grupos visualmente similares de DINOv2.">${ic("trash")} ${esModoCarp ? `Papelar exactos en otras (${num(todosExactosResto.length)}${bytesExactosLibera > 0 ? " · " + bytes(bytesExactosLibera) : ""})` : `Papelera solo exactos (${num(todosExactosResto.length)}${bytesExactosLibera > 0 ? " · " + bytes(bytesExactosLibera) : ""})`}</button>`
-          : "")
+          ? `<span class="dd-grp" aria-hidden="true">Acción masiva</span>` +
+            `<button class="dd-opt danger" role="menuitem" data-accion="dups-todos" data-ids="${todosExactosResto.join(",")}" title="Envía a la papelera reversible SOLO las copias exactas (mismo contenido byte a byte). Nunca toca los grupos visualmente similares.">${ic("trash")} ${esModoCarp ? `Papelar exactos en otras (${num(todosExactosResto.length)}${bytesExactosLibera > 0 ? " · " + bytes(bytesExactosLibera) : ""})` : `Papelera solo exactos (${num(todosExactosResto.length)}${bytesExactosLibera > 0 ? " · " + bytes(bytesExactosLibera) : ""})`}</button>`
+          : "") +
+        `</div></span>`
       : `<button class="btn sm pri" data-accion="dups-analizar">${ic("search")} Analizar ahora</button>`) +
     `</div>` +
+    kpiRow +
     exclHtml +
     bannerCarp +
     tabsHtml +
+    dupsDef +
     (visibles.length ? sliderTamHtml("Tamaño de las miniaturas de duplicados") : "") +
     (visibles.length
       ? `<div id="dupsLista">` + visibles.slice(0, S.dupsPag).map(pintaGrupoDup).join("") + `</div>` +
@@ -490,6 +541,32 @@ async function renderDuplicados(vigente = () => S.vista === "duplicados") {
   if (restantes > 0) {
     const mas = $(".dups-mas");
     if (mas) { sentinelDups = mas; ioDups.observe(mas); }  // carga automática al acercarse al final
+  }
+  /* F8/C8: los KPIs son atajos a las pestañas (mismo handler dups-filtro de
+     CORE) + scroll a la lista + toast. Listener directo, sin data-accion:
+     no duplica lógica de filtrado. */
+  const secDup = $("#v-duplicados");
+  secDup.querySelectorAll(".kpi-card[data-kpi]").forEach(b => b.addEventListener("click", () => {
+    const v = b.dataset.kpi;
+    if (v === "espacio") {
+      const listaE = $("#dupsLista");
+      if (listaE) listaE.scrollIntoView({behavior: "smooth", block: "start"});
+      toast(`Al papelar el resto de cada grupo se liberan ${fmtEspacioGB(bytesTodosLibera)}` +
+        (nExactos > 0 && nSimilares > 0 ? ` · ${fmtEspacioGB(bytesExactosLibera)} de copias exactas` : ""));
+      return;
+    }
+    const chip = secDup.querySelector(`.dup-tabs [data-accion="dups-filtro"][data-v="${v}"]`);
+    if (chip) chip.click(); // re-render con el filtro (handler de CORE)
+    else { S.dupsFiltro = v; renderDuplicados(); }
+    setTimeout(() => {
+      const listaD = $("#dupsLista");
+      if (listaD) listaD.scrollIntoView({behavior: "smooth", block: "start"});
+    }, 120);
+    toast(v === "exacto" ? "Filtro: copias exactas." : (v === "similar" ? "Filtro: versiones parecidas." : "Filtro: todos los grupos."));
+  }));
+  /* F40: miembros cuya miniatura ya está en caché → sin shimmer. */
+  if (window.VisionAIVirtual && typeof window.VisionAIVirtual.resolverCargando === "function") {
+    window.VisionAIVirtual.resolverCargando(secDup);
   }
   cablearSliderTam($("#v-duplicados"));
 }
@@ -622,6 +699,44 @@ async function cargarMasPapelera() {
 }
 
 /* ============================ VISTA: INFORME ================================ */
+/* ---- F24: paginación de la cola de revisión ---------------------------------
+   Lote de 50 en 50 con «Revisar las N siguientes» (sin data-accion propia:
+   listener directo que re-pinta solo el panel, mismo patrón que los KPIs de
+   Duplicados). Antes: slice(0, 60) mudo + «… y N más» sin acción. */
+let informeColaPag = 50;
+/* F9: «margen 0.010 < 0.050» sin definición → texto claro en el cuerpo y la
+   definición técnica (top1−top2, umbral) en el title. El resto de motivos
+   («imagen borrosa», «subexpuesta», «sin clasificación…») ya son claros. */
+function _razonLegible(x) {
+  const t = String(x == null ? "" : x);
+  const m = t.match(/^margen de confianza bajo \(([\d.]+) < ([\d.]+)\)$/);
+  if (m) {
+    return `<span title="Margen de confianza: diferencia entre la temática más probable y la segunda (top1 − top2). Aquí ${m[1]}, por debajo del umbral ${m[2]} → la IA no se fía y el archivo pasa a revisión manual.">margen de confianza bajo</span>`;
+  }
+  return esc(t);
+}
+function _htmlColaInforme(colaRev, colaTotal) {
+  const vis = colaRev.slice(0, informeColaPag);
+  const restantes = Math.max(0, colaTotal - Math.min(informeColaPag, colaTotal));
+  const lote = Math.min(50, restantes);
+  return vis.map(it =>
+    `<div class="dup-row"><span class="meta"><b class="mono" style="font-size:11px" title="${esc(it.path || "")}">${esc((it.path || "").split(/[\\/]/).pop())}</b>` +
+    `<span>${(it.reasons || []).map(_razonLegible).join(" · ") || "sin motivo"}${it.error ? " · " + esc(it.error) : ""}</span></span>` +
+    `<span class="dup-btns"><button class="mini" data-accion="mostrar-ruta" data-r="${esc(it.path)}" title="Mostrar el archivo en su carpeta">${ic("external")} Mostrar</button></span></div>`).join("") +
+    (restantes > 0
+      ? `<div class="dups-mas"><button class="btn sm" data-inf-cola-mas title="Ensancha la lista con el siguiente lote de archivos en revisión">Revisar las ${num(lote)} siguientes (${num(restantes - lote)} más después)</button></div>`
+      : (colaTotal > vis.length ? `<p class="mu" style="padding:8px 2px">… y ${num(colaTotal - vis.length)} más (el informe entrega ${num(colaRev.length)} en total).</p>` : ""));
+}
+function _cablearColaInforme(panel, colaRev, colaTotal) {
+  if (!panel) return;
+  panel.innerHTML = _htmlColaInforme(colaRev, colaTotal);
+  const btn = panel.querySelector("[data-inf-cola-mas]");
+  if (btn) btn.addEventListener("click", () => {
+    informeColaPag += 50;
+    _cablearColaInforme(panel, colaRev, colaTotal);
+  });
+}
+
 async function renderInforme() {
   const rep = await safe("informe");
   if (!rep) {
@@ -637,27 +752,52 @@ async function renderInforme() {
   const colaTotal = Number(rep.cola_revision_total != null ? rep.cola_revision_total : colaRev.length);
   const dupsArr = Array.isArray(rep.duplicados) ? rep.duplicados : [];
   const dupsTotal = Number(rep.duplicados_total != null ? rep.duplicados_total : dupsArr.length);
+  informeColaPag = 50; // cada corrida del informe vuelve a empezar por el primer lote
   $("#v-informe").innerHTML =
     `<div class="greet"><div class="gtext"><h1>Informe</h1><p>Corrida del ${fechaHora((S.estado.manifest || {}).finished_at)} · ${esc(r.carpeta || "")}</p></div>` +
     `<div class="row-der"><button class="btn" data-accion="ir-galeria">${ic("grid")} Ir a la galería</button></div></div>` +
-    `<div class="stats4">` +
-    `<div class="stat glass"><b>${r.total}</b><span>archivos</span></div>` +
-    `<div class="stat glass"><b>${r.organizadas}</b><span>organizadas</span></div>` +
-    `<div class="stat glass"><b>${r.revision}</b><span>en revisión</span></div>` +
-    `<div class="stat glass"><b>${r.grupos_duplicados}</b><span>grupos duplicados</span></div>` +
+    /* F24/C8: KPIs muertos → tarjetas clicables que llevan a su destino
+       (galería, temática, cola de revisión, duplicados) + toast. */
+    `<div class="kpi-row" role="group" aria-label="Resumen del informe">` +
+    `<button type="button" class="kpi-card" data-kpi-inf="total" title="Ver todos los archivos en la galería"><b>${num(r.total)}</b><span>archivos</span></button>` +
+    `<button type="button" class="kpi-card" data-kpi-inf="organizadas" title="Verlas agrupadas por temática en la galería"><b>${num(r.organizadas)}</b><span>organizadas</span></button>` +
+    `<button type="button" class="kpi-card" data-kpi-inf="revision" title="Ir a la cola de revisión de este informe"><b>${num(r.revision)}</b><span>en revisión</span></button>` +
+    `<button type="button" class="kpi-card" data-kpi-inf="dups" title="Gestionar los grupos de duplicados"><b>${num(r.grupos_duplicados)}</b><span>grupos duplicados</span></button>` +
     `</div>` +
-    (cats.length ? `<div class="sec-head"><h2>Por categoría</h2></div><div class="panel glass">` +
-      cats.map(([c, n]) => `<div class="tag-row"><span class="nm" style="width:130px">${esc(c)}</span>` +
-        `<span class="bar"><i style="width:${Math.round(100 * n / maxCat)}%"></i></span><span class="ct">${n}</span></div>`).join("") +
+    /* F24: barras por categoría → enlaces a la temática en la galería. */
+    (cats.length ? `<div class="sec-head"><h2>Por categoría</h2><span class="mu">pulsa una temática para ver sus archivos en la galería</span></div><div class="panel glass">` +
+      cats.map(([c, n]) => `<div class="tag-row" data-cat="${esc(c)}" role="button" tabindex="0" style="cursor:pointer" title="Ver en la galería los archivos de «${esc(c)}»"><span class="nm" style="width:130px">${esc(c)}</span>` +
+        `<span class="bar"><i style="width:${Math.round(100 * n / maxCat)}%"></i></span><span class="ct">${num(n)}</span></div>`).join("") +
       `</div>` : "") +
-    (colaRev.length ? `<div class="sec-head"><h2>Cola de revisión</h2><span class="mu">archivos que necesitas mirar tú</span></div>` +
-      `<div class="panel glass">${colaRev.slice(0, 60).map(it =>
-        `<div class="dup-row"><span class="meta"><b class="mono" style="font-size:11px">${esc((it.path || "").split(/[\\/]/).pop())}</b>` +
-        `<span>${(it.reasons || []).map(x => esc(x)).join(" · ") || "sin motivo"}${it.error ? " · " + esc(it.error) : ""}</span></span>` +
-        `<span class="dup-btns"><button class="mini" data-accion="mostrar-ruta" data-r="${esc(it.path)}">${ic("external")} Mostrar</button></span></div>`).join("")}` +
-      (colaTotal > 60 ? `<p class="mu" style="padding:8px 2px">… y ${num(colaTotal - 60)} más.</p>` : "") +
-      `</div>` : "") +
+    /* F24: cola de revisión paginada (lote de 50) con acciones por lote. */
+    (colaRev.length ? `<div class="sec-head"><h2>Cola de revisión</h2><span class="mu">archivos que necesitas mirar tú · lote de 50 en 50</span></div>` +
+      `<div class="panel glass" id="infCola"></div>` : "") +
     (dupsTotal > 0 ? `<div class="sec-head"><h2>Duplicados</h2><span class="mu">${num(dupsTotal)} grupos</span></div>` +
       `<div class="row-der"><button class="btn" data-accion="ir-duplicados">${ic("copy")} Gestionar duplicados</button></div>` : "");
+  /* F24: cableado de KPIs, barras por categoría y cola paginada. */
+  const secInf = $("#v-informe");
+  secInf.querySelectorAll(".kpi-card[data-kpi-inf]").forEach(b => b.addEventListener("click", () => {
+    const v = b.dataset.kpiInf;
+    if (v === "revision") {
+      const cola = $("#infCola");
+      if (cola) cola.scrollIntoView({behavior: "smooth", block: "start"});
+      toast(`${num(r.revision)} archivo${r.revision === 1 ? "" : "s"} en revisión — lote a lote, con el motivo de cada uno.`);
+    } else if (v === "dups") {
+      go("duplicados");
+      toast(`${num(r.grupos_duplicados)} grupo${r.grupos_duplicados === 1 ? "" : "s"} de duplicados.`);
+    } else if (v === "organizadas") {
+      go("galeria", {orden: "tematica"});
+      toast(`${num(r.organizadas)} archivo${r.organizadas === 1 ? "" : "s"} organizados — los tienes agrupados por temática.`);
+    } else {
+      go("galeria");
+      toast(`${num(r.total)} archivo${r.total === 1 ? "" : "s"} en la galería.`);
+    }
+  }));
+  secInf.querySelectorAll(".tag-row[data-cat]").forEach(el => {
+    const ir = () => { go("galeria", {categoria: el.dataset.cat}); toast(`Temática «${el.dataset.cat}» abierta en la galería.`); };
+    el.addEventListener("click", ir);
+    el.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); ir(); } });
+  });
+  _cablearColaInforme($("#infCola"), colaRev, colaTotal);
 }
 

@@ -140,9 +140,9 @@ test('el slider pinta en fila propia, aplica al instante y persiste al soltar', 
   assert.equal(h.run('S.tamThumb'), 300);
   assert.equal(h.context.document.documentElement.style._p['--thumb-w'], '300px');
   assert.equal(guardadas.length, 0, 'input no debe persistir (solo change)');
-  // soltar: persiste junto con tema y modo actuales
+  // soltar: encaja al preset más cercano (F29: 300 -> L = 320 px) y persiste
   rng.handlers.change();
-  assert.deepEqual(guardadas, [['aurora', 'claro', 300]]);
+  assert.deepEqual(guardadas, [['aurora', 'claro', 320]]);
 });
 
 test('aplicarTamThumb conserva el valor continuo y acota el rango', () => {

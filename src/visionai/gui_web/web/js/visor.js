@@ -115,6 +115,105 @@ function _navIdsVisuales(vista = S.vista) {
   return lista.map(x => Number(x.id));
 }
 
+/* ---- F15/F16: copiar ruta al portapapeles ----------------------------------
+   Botones [data-copiar-ruta] del pie (.vf-name) y de la ruta del panel de
+   detalles. Sin data-accion (no pasan por el dispatcher global): listener
+   propio con fallback execCommand para contextos sin Clipboard API. Se llama
+   tras montar o refrescar el visor (ambas ramas de abrirVisor). */
+function _cablearCopiarRutaVisor(raiz) {
+  if (!raiz || !raiz.querySelectorAll) return;
+  raiz.querySelectorAll("[data-copiar-ruta]").forEach(b => {
+    if (b.dataset.cableadoRuta) return;
+    b.dataset.cableadoRuta = "1";
+    b.addEventListener("click", async ev => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const ruta = b.dataset.ruta || "";
+      let ok = false;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(ruta);
+          ok = true;
+        }
+      } catch (_) {}
+      if (!ok) {
+        try {
+          const ta = document.createElement("textarea");
+          ta.value = ruta;
+          ta.setAttribute("readonly", "");
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          ok = document.execCommand("copy");
+          ta.remove();
+        } catch (_) {}
+      }
+      if (typeof toast === "function") {
+        toast(ok ? "Ruta copiada al portapapeles" : "No se pudo copiar la ruta", ok ? "ok" : "alert");
+      }
+    });
+  });
+}
+
+function _esFotoLarga(it, imgEl = null) {
+  if (!it || it.video) return false;
+  const w = Number(it.ancho || (imgEl && imgEl.naturalWidth) || 0);
+  const h = Number(it.alto || (imgEl && imgEl.naturalHeight) || 0);
+  return w > 0 && h > 0 && (h / w) >= 2.2;
+}
+function _aplicarAjusteVisor(visor, it, resetScroll = false) {
+  if (!visor || !it) return;
+  const medioEl = visor.querySelector ? visor.querySelector("#visorMedio") : null;
+  const wrap = medioEl && medioEl.querySelector ? medioEl.querySelector(".visor-pic-wrap") : null;
+  const imgEl = wrap && wrap.querySelector ? wrap.querySelector("img.visor-pic") : null;
+  const fitBtn = visor.querySelector ? visor.querySelector(".visor-fit-btn") : null;
+  if (it.video) {
+    if (medioEl && medioEl.classList) medioEl.classList.remove("modo-scroll");
+    if (fitBtn) fitBtn.hidden = true;
+    return;
+  }
+  const esLarga = _esFotoLarga(it, imgEl);
+  const modo = S.visorAjuste || "auto";
+  const usarScroll = modo === "ancho" || (modo === "auto" && esLarga);
+  if (medioEl && medioEl.classList) {
+    medioEl.classList.toggle("modo-scroll", usarScroll);
+    if (resetScroll) medioEl.scrollTop = 0;
+  }
+  if (wrap && wrap.classList) {
+    wrap.classList.toggle("modo-scroll", usarScroll);
+    if (usarScroll && wrap.style && typeof wrap.style.setProperty === "function") {
+      const natW = Number(it.ancho || (imgEl && imgEl.naturalWidth) || 0);
+      const wLeer = Math.min(920, Math.max(580, natW || 720));
+      wrap.style.setProperty("--visor-read-w", `${wLeer}px`);
+    } else if (wrap.style && typeof wrap.style.removeProperty === "function") {
+      wrap.style.removeProperty("--visor-read-w");
+    }
+  }
+  if (fitBtn) {
+    fitBtn.hidden = false;
+    if (fitBtn.classList) fitBtn.classList.toggle("on", usarScroll);
+    const lbl = usarScroll
+      ? "Ajustar a la pantalla (ver foto completa)"
+      : "Ajustar al ancho (leer foto larga con desplazamiento)";
+    if (typeof fitBtn.setAttribute === "function") {
+      fitBtn.setAttribute("title", lbl);
+      fitBtn.setAttribute("aria-label", lbl);
+      fitBtn.setAttribute("aria-pressed", usarScroll ? "true" : "false");
+    }
+  }
+}
+function alternarAjusteVisor() {
+  const visor = $("#visor");
+  const it = S.visorDatos && S.visorDatos.item;
+  if (!visor || !it || it.video) return;
+  const imgEl = visor.querySelector ? visor.querySelector("img.visor-pic") : null;
+  const actualScroll = (S.visorAjuste === "ancho")
+    || ((S.visorAjuste || "auto") === "auto" && _esFotoLarga(it, imgEl));
+  S.visorAjuste = actualScroll ? "pantalla" : "ancho";
+  _aplicarAjusteVisor(visor, it, true);
+}
+
 async function abrirVisor(id, navIds = null, dupGrupoId = null, forzarFresco = false, detalleInicial = null) {
   const turno = ++renderVisor;
   const visor = $("#visor");
@@ -152,9 +251,11 @@ async function abrirVisor(id, navIds = null, dupGrupoId = null, forzarFresco = f
   // Si actualizamos metadatos/personas sobre el MISMO vídeo ya abierto, NO detener ni
   // recrear <video>: se conserva la reproducción/fotograma actual sin parpadeo negro.
   if (!mismoVideoVivo) detenerVideo();
+  const cambioArchivoVisor = !yaAbierto || Number(S.visorId) !== Number(id);
   if (Number(S.visorId) !== Number(id)) {
     S.visorCarasSel.clear();
     S.visorTiemposSel.clear();
+    S.visorAjuste = "auto";
   }
   S.visorId = id; S.visorDatos = d;
   S.visorDibujandoRostro = false;
@@ -249,7 +350,10 @@ async function abrirVisor(id, navIds = null, dupGrupoId = null, forzarFresco = f
       `<div class="visor-face-row${selP ? " sel" : ""}" data-vfr-pid="${g.pid}">` +
       `<div class="vfr-main">` +
       `<button type="button" class="vfr-chk${selP ? " on" : ""}" role="checkbox" aria-checked="${selP}" data-accion="visor-cara-sel" data-pid="${g.pid}" title="Seleccionar a ${esc(g.nombre)} para marcar «no pertenece» en lote">${ic("check")}</button>` +
-      `<button type="button" class="chip-t vfr-name" data-accion="visor-persona" data-id="${g.pid}" data-v="${esc(g.nombre)}" title="Ver los archivos de ${esc(g.nombre)} en Personas">${ic("people")} <span>${esc(g.nombre)}</span></button>` +
+      /* F15: etiqueta tintada (.vf-lbl) que no compite con las acciones de la fila,
+         manteniendo la navegación clicable a la vista Personas (esencial con recuadros
+         faciales ocultos por defecto y en vídeos). */
+      `<button type="button" class="vf-lbl" data-accion="visor-persona" data-id="${g.pid}" data-v="${esc(g.nombre)}" title="Ver los archivos de ${esc(g.nombre)} en Personas">${ic("people")} <span>${esc(g.nombre)}</span></button>` +
       (tsHtml ? `<div class="vfr-times">${tsHtml}</div>` : "") +
       `</div>` +
       `<div class="vfr-acc">` +
@@ -381,7 +485,14 @@ async function abrirVisor(id, navIds = null, dupGrupoId = null, forzarFresco = f
     `<div><span>Tamaño</span><b>${bytes(d.tamano_bytes)}</b></div>` +
     `<div><span>Tipo</span><b>${it.video ? "Vídeo" : "Imagen"}</b></div>` +
     `</div>` +
-    `<p class="mono ruta" title="${esc(it.ruta)}">${esc(it.ruta)}</p>` +
+    /* F16: la ruta partía en dos líneas (word-break de .ruta) como si fuera el
+       texto más importante del panel → ellipsis con la ruta completa en el
+       title + botón de copiar. El word-break:normal inline anula el break-all
+       de la clase sin tocar css. */
+    `<div class="visor-ruta-fila" style="display:flex;align-items:center;gap:6px;min-width:0">` +
+    `<p class="mono ruta" style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;word-break:normal" title="${esc(it.ruta)}">${esc(it.ruta)}</p>` +
+    `<button type="button" class="mini" data-copiar-ruta data-ruta="${esc(it.ruta)}" title="Copiar la ruta completa al portapapeles" aria-label="Copiar la ruta completa al portapapeles">${ic("copy")}</button>` +
+    `</div>` +
     `<div class="visor-sec"><h3>${ic("sparkles")} Temática</h3>` +
     `<p class="mu" style="margin-bottom:8px">Actual: <b>${esc(it.tematica || it.categoria || "Sin clasificar")}</b></p>` +
     `<div class="visor-sec-acc">` +
@@ -432,7 +543,15 @@ async function abrirVisor(id, navIds = null, dupGrupoId = null, forzarFresco = f
       ? `<button class="btn sm pri" data-accion="etq-card-ok" data-id="${id}">${ic("check")} Confirmar revisado</button>`
       : "") +
     `</div></div>` +
-    (similar ? `<div class="visor-sec"><h3>${ic("copy")} Fotos similares</h3><div class="sim-row">${similar}</div></div>` : "") +
+    /* F17: la tira de similares solo apareía a veces (con 18.245 grupos
+       analizados debería casi siempre) → la sección es permanente: con
+       resultados, o deshabilitada con title que lo explica. d.similar sí se
+       pide: _visorDetalleObtener → api «detalle» → self._similares(cat, fid). */
+    `<div class="visor-sec"><h3 title="Archivos con contenido parecido según el análisis de similitud (DINOv2)">${ic("copy")} Fotos similares</h3>` +
+    (similar
+      ? `<div class="sim-row">${similar}</div>`
+      : `<button type="button" class="chip-t" disabled title="Sin fotos similares analizadas para este archivo — la tira se completa cuando el análisis de similitud encuentra versiones parecidas en la biblioteca">${ic("copy")} Sin fotos similares analizadas</button>`) +
+    `</div>` +
     `</div>` +
     `<div class="visor-acc">` +
     (() => {
@@ -440,23 +559,53 @@ async function abrirVisor(id, navIds = null, dupGrupoId = null, forzarFresco = f
         (S.estado && S.estado.servidor_remoto && S.estado.servidor_remoto.remoto)
         || (window.SaturnRemote && typeof window.SaturnRemote.esRemoto === "function" && window.SaturnRemote.esRemoto())
       );
-      return it.trash_at || S.vista === "papelera"
-        ? `<button class="btn sm pri" data-accion="visor-restaurar" data-id="${id}">${ic("undo")} Restaurar</button>` +
+      const esPapelera = !!(it.trash_at || S.vista === "papelera");
+      const nomVf = it.nombre || "";
+      /* F15/C9: el pie llano de controles planos pasa a 3 grupos con
+         separadores — Frecuentes | Organizar | Peligro — y el nombre del
+         fichero con ellipsis + botón de copiar (.vf-name). F14: glifos
+         inequívocos entre sí y con la barra: Sacar i-salir (antes i-chevl,
+         que en la misma pantalla significa «imagen anterior»), Mostrar en
+         carpeta i-external (antes i-eye), Mover i-arrow (antes i-folder),
+         Álbum i-book. «Borrar del disco» confirma con dlgConfirm (handler de
+         CORE) y siempre cae en el grupo de peligro. */
+      const vfNombre = `<span class="vf-nomwrap">` +
+        `<span class="vf-name" title="${esc(it.ruta || nomVf)}">${esc(nomVf)}</span>` +
+        `<button type="button" class="mini" data-copiar-ruta data-ruta="${esc(it.ruta || "")}" title="Copiar la ruta completa al portapapeles" aria-label="Copiar la ruta completa al portapapeles">${ic("copy")}</button>` +
+        `</span>`;
+      const vfGrp = (etq, inner) => `<div class="vf-grp" role="group" aria-label="${etq}">${inner}</div>`;
+      const vfSep = `<span class="vf-sep" aria-hidden="true"></span>`;
+      if (esPapelera) {
+        return vfNombre +
+          vfGrp("Organizar",
+            `<button class="btn sm pri" data-accion="visor-restaurar" data-id="${id}" title="Devolver el archivo a la biblioteca (sale de la papelera)">${ic("undo")} Restaurar</button>` +
+            (esRemVis
+              ? ""
+              : `<button class="btn sm" data-accion="visor-abrir" title="Abrir el archivo con la aplicación predeterminada del sistema">${ic("eye")} Abrir</button>` +
+                `<button class="btn sm" data-accion="visor-mostrar" title="Ver el archivo en su carpeta (Explorador de Windows / Finder)">${ic("external")} Mostrar en carpeta</button>`)
+          ) +
+          vfSep +
+          vfGrp("Peligro",
+            `<button class="btn sm danger" data-accion="visor-borrar-disco" data-id="${id}" data-n="${esc(nomVf)}" title="Borrar este archivo permanentemente del disco — irreversible (se confirma antes)">${ic("trash")} Borrar del disco</button>`
+          );
+      }
+      return vfNombre +
+        vfGrp("Frecuentes",
+          `<button class="btn sm" data-accion="visor-fav" title="${it.favorito ? "Quitar de favoritos" : "Marcar como favorito"}">${ic("heart")} ${it.favorito ? "Quitar favorito" : "Favorito"}</button>` +
+          `<button class="btn sm" data-accion="visor-album" title="Añadir a un álbum — las fotos nunca se mueven de carpeta">${ic("book")} Álbum</button>`
+        ) +
+        vfSep +
+        vfGrp("Organizar",
+          `<button class="btn sm" data-accion="visor-mover-carpeta" title="Mover este archivo a otra carpeta vinculada en disco">${ic("arrow")} Mover</button>` +
+          `<button class="btn sm" data-accion="visor-sacar-carpeta" title="Sacar este archivo un nivel arriba (a la carpeta padre)">${ic("salir")} Sacar</button>` +
           (esRemVis
-            ? ""
-            : `<button class="btn sm" data-accion="visor-abrir">${ic("external")} Abrir</button>` +
-              `<button class="btn sm" data-accion="visor-mostrar">${ic("eye")} Mostrar en carpeta</button>`) +
-          `<span class="visor-acc-sep"></span>` +
-          `<button class="btn sm danger" data-accion="visor-borrar-disco" data-id="${id}" data-n="${esc(it.nombre)}" title="Borrar este archivo permanentemente del disco (irreversible)">${ic("trash")} Borrar del disco</button>`
-        : `<button class="btn sm" data-accion="visor-fav">${ic("heart")} ${it.favorito ? "Quitar favorito" : "Favorito"}</button>` +
-          `<button class="btn sm" data-accion="visor-album">${ic("book")} Álbum</button>` +
-          `<button class="btn sm" data-accion="visor-mover-carpeta" title="Mover este archivo a otra carpeta vinculada en disco">${ic("folder")} Mover</button>` +
-          `<button class="btn sm" data-accion="visor-sacar-carpeta" title="Sacar este archivo un nivel arriba (a la carpeta padre)">${ic("chevl")} Sacar</button>` +
-          (esRemVis
-            ? `<button class="btn sm" data-accion="visor-descargar" data-id="${id}" data-n="${esc(it.nombre)}" title="Descargar archivo original desde el servidor Saturn">${ic("download")} Descargar</button>`
-            : `<button class="btn sm" data-accion="visor-mostrar">${ic("eye")} Mostrar en carpeta</button>`) +
-          `<span class="visor-acc-sep"></span>` +
-          `<button class="btn sm danger" data-accion="visor-papelera" title="Enviar a la papelera de la app (reversible 30 días; no borra del disco)">${ic("trash")} Papelera</button>`;
+            ? `<button class="btn sm" data-accion="visor-descargar" data-id="${id}" data-n="${esc(nomVf)}" title="Descargar archivo original desde el servidor Saturn">${ic("download")} Descargar</button>`
+            : `<button class="btn sm" data-accion="visor-mostrar" title="Ver el archivo en su carpeta (Explorador de Windows / Finder)">${ic("external")} Mostrar en carpeta</button>`)
+        ) +
+        vfSep +
+        vfGrp("Peligro",
+          `<button class="btn sm danger" data-accion="visor-papelera" title="Enviar a la papelera de la app — reversible 30 días; no borra del disco">${ic("trash")} Papelera</button>`
+        );
     })() +
     `</div>`;
 
@@ -527,6 +676,7 @@ async function abrirVisor(id, navIds = null, dupGrupoId = null, forzarFresco = f
     visor.innerHTML =
       `<div class="visor-panel glass">` +
       `<div class="visor-img"><div class="visor-medio" id="visorMedio">${medioVisor}</div>` +
+      `<button class="visor-fit-btn icon-btn" data-accion="visor-ajuste-toggle" aria-label="Ajustar al ancho o a la pantalla" aria-pressed="false" title="Ajustar al ancho (leer foto larga con desplazamiento)"${it.video ? " hidden" : ""}>${ic("expand")}</button>` +
       `<button class="visor-nav icon-btn anterior" data-accion="visor-ant" aria-label="Anterior" title="Anterior (←)"${disAnt}>${ic("chevl")}</button>` +
       `<button class="visor-nav icon-btn siguiente" data-accion="visor-sig" aria-label="Siguiente" title="Siguiente (→)"${disSig}>${ic("chevr")}</button>` +
       `<button class="visor-info-tgl icon-btn" data-accion="visor-info-toggle" aria-label="Detalles, personas e IA" title="Detalles, personas e IA">${ic("info")}</button>` +
@@ -538,6 +688,7 @@ async function abrirVisor(id, navIds = null, dupGrupoId = null, forzarFresco = f
       window.SaturnMobile.setVisorInfoAbierto(false);
     }
     visor.classList.add("on");
+    if (typeof sincronizarLensHyperGlass === "function") sincronizarLensHyperGlass(true);
     // Si hay una notificación de progreso desplegada, retraerla a la pestaña derecha
     // para que nunca tape los botones del visor («Abrir», «Papelera», etc.).
     if (S.tareaActiva && !_progColapsado()) _setProgColapsado(true, false);
@@ -545,9 +696,21 @@ async function abrirVisor(id, navIds = null, dupGrupoId = null, forzarFresco = f
     const btnCerrar = visor.querySelector && visor.querySelector(".visor-x");
     if (btnCerrar && typeof btnCerrar.focus === "function") btnCerrar.focus();
   }
+  /* F15/F16: cablear los botones de copiar ruta del pie (.vf-name) y del panel
+     de detalles — una sola llamada tras montar o refrescar (ambas ramas). */
+  _cablearCopiarRutaVisor(visor);
   const menuTs = visor.querySelector("#visorTiemposMenu");
   if (menuTs) {
     menuTs.addEventListener("toggle", () => { S.visorTiemposAbierto = !!menuTs.open; });
+  }
+  _aplicarAjusteVisor(visor, it, cambioArchivoVisor);
+  if (!it.video) {
+    const picEl = visor.querySelector ? visor.querySelector("img.visor-pic") : null;
+    if (picEl && typeof picEl.addEventListener === "function" && !(it.ancho > 0 && it.alto > 0)) {
+      picEl.addEventListener("load", () => {
+        if (Number(S.visorId) === Number(id)) _aplicarAjusteVisor(visor, it, false);
+      }, { once: true });
+    }
   }
   if (it.video) {
     if (!mismoVideoVivo) {
@@ -840,11 +1003,13 @@ function cerrarVisor() {
   detenerVideo();
   _visorCacheLimpiar();
   S.visorDibujandoRostro = false;
+  S.visorMostrarCaras = Boolean(S.visorCarasPreferencia);
   S.visorCarasSel.clear();
   const visor = $("#visor");
   soltarThumbs(visor);
   if (visor && visor.classList) visor.classList.remove("on");
   if (visor) visor.innerHTML = "";
+  if (typeof sincronizarLensHyperGlass === "function") sincronizarLensHyperGlass(true);
   S.visorId = null; S.visorDatos = null; S.navIds = null; S.dupGrupoId = null;
   S.visorRutaNav = null; S.visorRutaActual = null;
   const prev = _focoPrevioVisor;
@@ -898,6 +1063,8 @@ function detenerVideo() {
   sesion.activa = false;
   clearTimeout(sesion.timerPrep);
   clearTimeout(sesion.timerHls);
+  clearTimeout(sesion.timerStreamWatch);
+  clearTimeout(sesion.timerNativoWatch);
   if (sesion.streamAbort) {
     try { sesion.streamAbort.abort(); } catch (_) {}
     sesion.streamAbort = null;
@@ -1080,8 +1247,12 @@ function cablegarVideo(root, id, srcInicial = null) {
 
       const ctrl = new AbortController();
       s.streamAbort = ctrl;
+      clearTimeout(s.timerStreamWatch);
+      clearTimeout(s.timerNativoWatch);
+      let primerBloqueGlobal = false;
       const vigenteSalto = () => vigente() && s.seekToken === token && !ctrl.signal.aborted;
       const fallbackHls = () => {
+        clearTimeout(s.timerStreamWatch);
         if (!vigenteSalto()) return;
         s.streamFallos += 1;
         s.streamActivo = false;
@@ -1091,6 +1262,11 @@ function cablegarVideo(root, id, srcInicial = null) {
         if (s.streamAbort) { try { s.streamAbort.abort(); } catch (_) {} s.streamAbort = null; }
         iniciarHls(objetivoSec);
       };
+      // Watchdog anti-bloqueo: si el flujo interno no entrega el primer fotograma
+      // en 8 s (p. ej. códec corrupto o MSE bloqueado), conmutar a HLS automáticamente.
+      s.timerStreamWatch = setTimeout(() => {
+        if (!primerBloqueGlobal && vigenteSalto()) fallbackHls();
+      }, 8000);
 
       fetch(`${urlBase}?t=${objetivoMs}&gen=${token}`, {signal: ctrl.signal}).then(res => {
         if (!vigenteSalto()) return;
@@ -1172,6 +1348,8 @@ function cablegarVideo(root, id, srcInicial = null) {
             if (!vigenteSalto()) return;
             if (!primerBloque && video.buffered.length > 0) {
               primerBloque = true;
+              primerBloqueGlobal = true;
+              clearTimeout(s.timerStreamWatch);
               s.intentando = false;
               if (prep) prep.hidden = true;
               if (buf) buf.hidden = true;
@@ -1262,6 +1440,22 @@ function cablegarVideo(root, id, srcInicial = null) {
       video.preload = "auto";
       video.src = r.src;
       video.load();
+      // Watchdog anti-bloqueo en arranque nativo: si WebView2 se queda en
+      // readyState===0 sin disparar metadata ni error (p. ej. .mov/HEVC atascado
+      // o moov ilegible), pasa al motor interno sin dejar al usuario esperando.
+      clearTimeout(s.timerNativoWatch);
+      if (typeof video.readyState === "number" && s.modoNativo !== "transcodificado" && s.ciclos < 2) {
+        s.timerNativoWatch = setTimeout(() => {
+          if (!vigente() || s.hlsActivo || s.streamActivo || s.intentando) return;
+          if (video.readyState === 0) {
+            s.falloNativo = true;
+            s.posicion = video.currentTime || 0;
+            s.reanudar = !!(s.usuarioReproduciendo || s.quierePlay || !video.paused);
+            try { video.pause(); } catch (_) {}
+            iniciarStreamInterno(s.posicion, s.reanudar);
+          }
+        }, 6000);
+      }
       return;
     }
     if (r && r.transcodificar && !s.intentando && s.ciclos < 2) {
@@ -1341,6 +1535,25 @@ function cablegarVideo(root, id, srcInicial = null) {
       sondear();
     }).catch(e => { s.intentando = false; mostrarError(String((e && e.message) || e)); });
   };
+  /* Carga diferida de hls.js (403 KB locales en vendor/): solo se inyecta la
+     primera vez que un vídeo realmente necesita HLS, evitando parsearlo al arrancar. */
+  const asegurarHlsJs = () => {
+    if (window.Hls) return Promise.resolve(window.Hls);
+    if (window._saturnHlsPromise) return window._saturnHlsPromise;
+    window._saturnHlsPromise = new Promise(resolve => {
+      try {
+        const sc = document.createElement("script");
+        sc.src = "vendor/hls.min.js";
+        sc.async = true;
+        sc.onload = () => resolve(window.Hls || null);
+        sc.onerror = () => resolve(null);
+        (document.head || document.body || document.documentElement).appendChild(sc);
+      } catch (_) {
+        resolve(null);
+      }
+    });
+    return window._saturnHlsPromise;
+  };
   /* HLS local (Fase 4.3): el backend genera segmentos con ffmpeg y hls.js
      (empaquetado en vendor/, cero red) los adjunta al <video>. Arranque en
      ~1-3 s en vez de esperar la transcodificación completa. Si el reproductor
@@ -1348,6 +1561,18 @@ function cablegarVideo(root, id, srcInicial = null) {
      (preparar). Un intento por sesión (hlsIntentado): sin bucles. */
   const conectarHls = (src, offsetSec = 0) => {
     if (!vigente()) return;
+    if (!window.Hls) {
+      asegurarHlsJs().then(H => {
+        if (!vigente()) return;
+        if (H && typeof H.isSupported === "function" && H.isSupported()) {
+          conectarHls(src, offsetSec);
+        } else {
+          s.intentando = false;
+          preparar();
+        }
+      });
+      return;
+    }
     const H = window.Hls;
     if (!H || typeof H.isSupported !== "function" || !H.isSupported()) {
       s.intentando = false;  // preparar() comprobaría intentando y no haría nada
@@ -1548,6 +1773,7 @@ function cablegarVideo(root, id, srcInicial = null) {
   };
   video.addEventListener('loadedmetadata', () => {
     if (!vigente()) return;
+    clearTimeout(s.timerNativoWatch);
     if (detectarSinImagen()) return;
     actualizarTiempo();
     /* conservar intención de reproducir y posición durante la preparación:
@@ -1565,6 +1791,7 @@ function cablegarVideo(root, id, srcInicial = null) {
   });
   video.addEventListener('loadeddata', () => {
     if (!vigente()) return;
+    clearTimeout(s.timerNativoWatch);
     if (detectarSinImagen()) return;
     if (error) error.hidden = true;
     soltarFreeze();
@@ -1614,6 +1841,7 @@ function cablegarVideo(root, id, srcInicial = null) {
      reproducible (estos dos sí: transcodificar si aún no se intentó; si ya
      se intentó, error honesto). El abortado (1) es propio de liberar el src. */
   video.addEventListener('error', () => {
+    clearTimeout(s.timerNativoWatch);
     const code = video.error && video.error.code;
     if (code === 2) {
       mostrarError("No se pudo acceder al vídeo (se cortó la conexión local). "
@@ -1664,7 +1892,7 @@ function cablegarVideo(root, id, srcInicial = null) {
           s.falloNativo = true;
           s.posicion = video.currentTime || 0;
           s.reanudar = true;
-          preparar();
+          iniciarStreamInterno(s.posicion, true);
         }
       });
     } else {

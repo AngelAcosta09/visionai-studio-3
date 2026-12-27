@@ -150,8 +150,14 @@ class ApiGestorMixin:
         trashed_norm: set[str] = set()
         user_norm: set[str] = set()
         vinculadas: list[dict] = []
+        ahora = time.monotonic()
         try:
             with self._cat() as cat:
+                firma = self._cat_firma_rapida(cat)
+                cached = getattr(self, "_fm_raices_info_cache", None)
+                if cached is not None and cached[0] == firma and (ahora - cached[1]) < 15.0:
+                    c_v, c_ex, c_tr, c_us = cached[2]
+                    return [dict(x) for x in c_v], set(c_ex), set(c_tr), set(c_us)
                 self._asegurar_tablas_gestor(cat)
                 raw_v = cat.list_linked_folders()
                 raw_ex = cat.list_excluded_folders()
@@ -183,6 +189,7 @@ class ApiGestorMixin:
                     "total": int(c.get("fotos") or 0) + int(c.get("videos") or 0),
                     "disco": self._info_disco(ruta),
                 })
+            self._fm_raices_info_cache = (firma, ahora, (vinculadas, excl_norm, trashed_norm, user_norm))
         except Exception:
             _log.exception("Error leyendo carpetas vinculadas")
         return vinculadas, excl_norm, trashed_norm, user_norm

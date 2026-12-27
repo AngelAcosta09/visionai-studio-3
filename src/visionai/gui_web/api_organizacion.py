@@ -948,8 +948,15 @@ class ApiOrganizacionMixin:
         """Índice de temáticas para el orden «Temática» (barra de salto rápido)."""
         f = dict(filtros or {})
         f.pop("papelera", None)
+        filtros_key = tuple(sorted(
+            (k, v) for k, v in f.items() if k not in ("limite", "offset", "omitir_total", "orden")
+        ))
         where, args = self._construir_filtros_listar(f)
         with self._cat() as cat:
+            firma = self._cat_firma_rapida(cat)
+            cache = getattr(self, "_indice_tematicas_cache", None)
+            if cache is not None and cache[0] == (filtros_key, firma):
+                return {"ok": True, "tematicas": [dict(t) for t in cache[1]]}
             customs = {r["name"] for r in cat.list_custom_tematicas()}
             filas = cat.con.execute(
                 f"SELECT COALESCE(NULLIF(TRIM({_TEMATICA_EXPR}), ''), '') AS t, COUNT(*) n "
@@ -995,7 +1002,8 @@ class ApiOrganizacionMixin:
         out = [{"nombre": n, "n": conteos_norm.get(n, 0), "custom": n in customs} for n in nombres]
         if conteos.get("", 0) > 0:
             out.append({"nombre": "", "n": conteos[""], "custom": False})
-        return {"ok": True, "tematicas": out}
+        self._indice_tematicas_cache = ((filtros_key, firma), out)
+        return {"ok": True, "tematicas": [dict(t) for t in out]}
 
     def tematica_crear(self, nombre) -> dict:
         nombre = str(nombre or "").strip()
@@ -1146,8 +1154,17 @@ class ApiOrganizacionMixin:
     def carpetas_vinculadas(self) -> dict:
         """Lista las carpetas vinculadas al catálogo y las subcarpetas excluidas."""
         with self._cat() as cat:
+            firma = self._cat_firma_rapida(cat)
+            cached = getattr(self, "_carpetas_vinc_cache", None)
+            if cached is not None and cached[0] == firma:
+                return {
+                    "ok": True,
+                    "carpetas": [dict(c) for c in cached[1]],
+                    "excluidas": [dict(e) if isinstance(e, dict) else e for e in cached[2]],
+                }
             carpetas = cat.list_linked_folders()
             excluidas = cat.list_excluded_folders()
+            self._carpetas_vinc_cache = (firma, carpetas, excluidas)
         return {"ok": True, "carpetas": carpetas, "excluidas": excluidas}
 
     def carpetas_subcarpetas(self, raiz=None, padre=None, filtro="", limite=200) -> dict:
@@ -1184,10 +1201,17 @@ class ApiOrganizacionMixin:
         self._keeps = None
         self._keeps_hashes = None
         self._carpetas_cache = None
+        self._carpetas_vinc_cache = None
         self._fm_dirs_cache = None
+        self._fm_raices_info_cache = None
         self._fm_muestras_cache = None
         self._facetas_cache = None
         self._tematica_orden_cache = None
+        self._indice_tematicas_cache = None
+        self._estado_sql_cache = None
+        self._tematicas_set_cache = None
+        self._personas_lista_cache = None
+        self._listar_p0_cache = None
         if limpiar_dups:
             self._dups = None
             self._dups_global_backup = None

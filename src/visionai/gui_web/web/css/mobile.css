@@ -27,7 +27,7 @@
 .mob-sheet-scrim {
   position: fixed;
   inset: 0;
-  z-index: 120;
+  z-index: calc(var(--z-modal, 200) + 20);
   background: rgba(6, 5, 12, .64);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
@@ -44,15 +44,17 @@
   max-width: 520px;
   max-height: 84dvh;
   overflow-y: auto;
+  overflow-x: hidden;
   overscroll-behavior: contain;
   border-radius: 26px 26px 0 0;
   padding: 10px 16px calc(18px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   gap: 14px;
-  background: color-mix(in srgb, var(--page, #14111f) 96%, var(--glass, #1d1830));
+  background: color-mix(in srgb, var(--app-bg, #1A1626) 94%, var(--glass-strong, #28243E));
+  color: var(--tx);
   border-top: 1px solid var(--bd);
-  box-shadow: 0 -20px 60px rgba(0, 0, 0, .55);
+  box-shadow: 0 -20px 60px rgba(0, 0, 0, .48);
   transform: translateY(0);
 }
 .mob-sheet-handle {
@@ -118,20 +120,27 @@
 .mob-sheet-item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
+  min-width: 0;
   min-height: 52px;
-  padding: 12px 13px;
+  padding: 12px 12px;
   border-radius: 16px;
   border: 1px solid var(--bd-soft);
   background: color-mix(in srgb, var(--glass-soft) 92%, transparent);
   color: var(--tx);
   font: inherit;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 560;
   cursor: pointer;
   text-align: left;
   -webkit-tap-highlight-color: transparent;
   transition: transform .12s ease, background .14s ease, border-color .14s ease;
+}
+.mob-sheet-item > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .mob-sheet-item:active {
   transform: scale(.98);
@@ -202,8 +211,8 @@
   cursor: pointer;
 }
 .mob-seg-modo button.on {
-  background: var(--acc1);
-  color: #fff;
+  background: linear-gradient(135deg, var(--acc1), var(--acc2));
+  color: var(--acc-ink);
 }
 .mob-seg-modo button .ic {
   width: 13px;
@@ -287,6 +296,7 @@
   align-items: center;
   gap: 13px;
   width: 100%;
+  min-width: 0;
   min-height: 48px;
   padding: 10px 12px;
   border: none;
@@ -294,9 +304,11 @@
   background: transparent;
   color: var(--tx);
   font: inherit;
-  font-size: 14.5px;
+  font-size: 14px;
   font-weight: 520;
+  line-height: 1.3;
   text-align: left;
+  overflow-wrap: anywhere;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
@@ -386,6 +398,8 @@ body.modo-movil .tam-ctl {
 body.modo-movil .app {
   display: block !important;
   height: 100dvh;
+  max-width: 100vw;
+  overflow-x: hidden;
   padding: 0 !important;
   gap: 0 !important;
 }
@@ -393,10 +407,18 @@ body.modo-movil .col-mid {
   display: flex !important;
   flex-direction: column;
   height: 100dvh;
+  max-width: 100vw;
+  overflow-x: hidden;
   border-radius: 0 !important;
   padding: 0 !important;
   gap: 0 !important;
   min-height: 0;
+}
+body.modo-movil .card,
+body.modo-movil .panel {
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* ---- 1. BARRA SUPERIOR MÓVIL NATIVA (#mobAppBar) ---- */
@@ -407,13 +429,13 @@ body.modo-movil .mob-appbar {
   flex: none;
   position: sticky;
   top: 0;
-  z-index: 40;
+  z-index: var(--z-topbar, 40);
   min-height: calc(var(--mob-bar-h) + env(safe-area-inset-top, 0px));
   padding: calc(6px + env(safe-area-inset-top, 0px)) 12px 6px;
-  background: color-mix(in srgb, var(--page, #14111f) 84%, transparent);
+  background: color-mix(in srgb, var(--app-bg, #1A1626) 86%, var(--glass, transparent));
   backdrop-filter: blur(22px) saturate(165%);
   -webkit-backdrop-filter: blur(22px) saturate(165%);
-  border-bottom: 1px solid color-mix(in srgb, var(--bd) 55%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--bd) 65%, transparent);
 }
 body.modo-movil .mob-ab-main,
 body.modo-movil .mob-ab-search,
@@ -535,9 +557,9 @@ body.modo-movil .mob-ab-pill {
   flex: none;
 }
 body.modo-movil .mob-ab-pill.pri {
-  background: var(--acc1);
-  border-color: var(--acc1);
-  color: #fff;
+  background: linear-gradient(135deg, var(--acc1), var(--acc2));
+  border-color: transparent;
+  color: var(--acc-ink);
 }
 body.modo-movil .mob-ab-pill.danger {
   background: color-mix(in srgb, var(--danger) 18%, var(--glass-soft));
@@ -611,8 +633,8 @@ body.modo-movil .mob-search-cancel {
 
 /* Estado selección contextual en la barra superior */
 body.modo-movil .mob-appbar.mob-sel-on {
-  background: color-mix(in srgb, var(--acc1) 14%, var(--page, #14111f));
-  border-bottom-color: color-mix(in srgb, var(--acc1) 36%, var(--bd));
+  background: color-mix(in srgb, var(--acc1) 16%, var(--app-bg, #1A1626));
+  border-bottom-color: color-mix(in srgb, var(--acc1) 42%, var(--bd));
 }
 body.modo-movil .mob-sel-title {
   flex: 1;
@@ -649,18 +671,18 @@ body.modo-movil .mob-tabbar {
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 50;
+  z-index: var(--z-floating, 60);
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   align-items: center;
   min-height: calc(var(--mob-tab-h) + env(safe-area-inset-bottom, 0px));
   padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px));
-  background: color-mix(in srgb, var(--page, #14111f) 88%, transparent);
+  background: color-mix(in srgb, var(--app-bg, #1A1626) 90%, var(--glass, transparent));
   backdrop-filter: blur(24px) saturate(170%);
   -webkit-backdrop-filter: blur(24px) saturate(170%);
   border-top: 1px solid color-mix(in srgb, var(--bd) 65%, transparent);
   border-radius: 0;
-  box-shadow: 0 -8px 28px rgba(0, 0, 0, .24);
+  box-shadow: 0 -8px 28px rgba(0, 0, 0, .20);
   transition: transform .22s cubic-bezier(.22, 1, .36, 1);
 }
 body.modo-movil.mob-en-sel .mob-tabbar {
@@ -679,7 +701,7 @@ body.modo-movil .mob-tab {
   background: transparent;
   color: var(--mu);
   font: inherit;
-  font-size: 10.5px;
+  font-size:11px;
   font-weight: 560;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
@@ -713,7 +735,7 @@ body.modo-movil .mob-dot {
   height: 7px;
   border-radius: 50%;
   background: var(--badge, #f43f5e);
-  box-shadow: 0 0 0 2px var(--page, #14111f);
+  box-shadow: 0 0 0 2px var(--app-bg, #1A1626);
 }
 
 /* ---- 4. BARRA DE SELECCIÓN INFERIOR NATIVA (reemplaza la tab bar) ---- */
@@ -722,7 +744,7 @@ body.modo-movil .selbar {
   left: 0 !important;
   right: 0 !important;
   bottom: 0 !important;
-  z-index: 56 !important;
+  z-index: calc(var(--z-floating, 60) + 5) !important;
   transform: none !important;
   max-width: none !important;
   width: 100% !important;
@@ -733,14 +755,15 @@ body.modo-movil .selbar {
   padding: 8px 8px calc(10px + env(safe-area-inset-bottom, 0px)) !important;
   gap: 4px !important;
   display: flex !important;
+  flex-wrap: nowrap !important;
   align-items: center !important;
-  justify-content: space-around !important;
+  justify-content: flex-start !important;
   overflow-x: auto !important;
   scrollbar-width: none;
-  background: color-mix(in srgb, var(--page, #14111f) 94%, var(--glass, #1d1830)) !important;
+  background: color-mix(in srgb, var(--app-bg, #1A1626) 94%, var(--glass-strong, #28243E)) !important;
   backdrop-filter: blur(24px) saturate(170%) !important;
   -webkit-backdrop-filter: blur(24px) saturate(170%) !important;
-  box-shadow: 0 -10px 34px rgba(0, 0, 0, .42) !important;
+  box-shadow: 0 -10px 34px rgba(0, 0, 0, .38) !important;
 }
 body.modo-movil .selbar[hidden] {
   display: none !important;
@@ -765,13 +788,14 @@ body.modo-movil .selbar [data-accion="fm-sel-limpiar"] {
 body.modo-movil .selbar .mini,
 body.modo-movil .selbar .dd > .mini {
   flex: 1 0 auto;
-  min-width: 64px;
+  min-width: 62px;
+  max-width: 96px;
   display: inline-flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 4px;
-  padding: 6px 8px !important;
+  padding: 6px 6px !important;
   border: none !important;
   border-radius: 12px !important;
   background: transparent !important;
@@ -794,7 +818,11 @@ body.modo-movil .selbar .mini.pri {
   color: var(--acc1) !important;
 }
 body.modo-movil .selbar .sb-t {
-  display: inline !important;
+  display: block !important;
+  max-width: 84px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Botón volver arriba, toast y progreso: alineados encima de la barra inferior */
@@ -805,6 +833,9 @@ body.modo-movil .btn-top {
   height: 42px;
 }
 body.modo-movil #toast {
+  left: 12px !important;
+  right: 12px !important;
+  width: auto !important;
   bottom: calc(var(--mob-tab-h) + 14px + env(safe-area-inset-bottom, 0px)) !important;
   max-width: calc(100vw - 24px);
   font-size: 13px;
@@ -908,7 +939,7 @@ body.modo-movil .ph .videob {
   right: 5px;
   bottom: 5px;
   padding: 2px 6px;
-  font-size: 9.5px;
+  font-size: 11px;
 }
 body.modo-movil .ph .fav-dot,
 body.modo-movil .ph .favb {
@@ -996,16 +1027,26 @@ body.modo-movil .album-card .cover {
   background: var(--glass-soft);
 }
 body.modo-movil .album-card .card-t-info {
+  width: 100%;
+  min-width: 0;
   padding: 8px 2px 2px !important;
 }
 body.modo-movil .album-card .card-t-info b {
-  font-size: 14.5px;
+  display: block;
+  font-size: 14px;
   font-weight: 640;
-  line-height: 1.2;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 body.modo-movil .album-card .card-t-info span {
+  display: block;
   font-size: 12px;
   color: var(--mu);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 body.modo-movil .album-card .card-t-acc {
   display: none !important;
@@ -1148,28 +1189,25 @@ body.modo-movil .fm-drive-sep {
 body.modo-movil .fm-drive-switch > * {
   flex: 0 0 auto;
 }
-/* Barra de búsqueda/filtro de Carpetas: búsqueda va en #mobAppBar; dejar solo pills Todo/Fotos/Vídeos */
-body.modo-movil .fm-toolbar,
-body.modo-movil .fm-bar {
-  display: flex !important;
-  flex-wrap: nowrap !important;
-  overflow-x: auto !important;
-  scrollbar-width: none;
-  gap: 6px !important;
-  padding: 0 0 6px !important;
-  background: transparent !important;
-  border: none !important;
+/* Cabecera de Carpetas: el título y volver viven en #mobAppBar; dejar migas desplazables y pills */
+body.modo-movil .fm-head {
+  gap: 8px;
 }
-body.modo-movil .fm-toolbar::-webkit-scrollbar,
-body.modo-movil .fm-bar::-webkit-scrollbar {
+body.modo-movil .fm-top-acc {
+  display: none !important;
+}
+body.modo-movil .fm-migas {
+  max-width: 100%;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+body.modo-movil .fm-migas::-webkit-scrollbar {
   display: none;
 }
-body.modo-movil .fm-search,
 body.modo-movil #v-carpetas .carp-search,
-body.modo-movil .fm-toolbar .search,
 body.modo-movil #v-carpetas [data-accion="fm-modo-sel"],
-body.modo-movil .fm-toolbar [data-accion="fm-modo-sel"],
-body.modo-movil .fm-bar [data-accion="fm-modo-sel"] {
+body.modo-movil #v-carpetas [data-accion="fm-refrescar"] {
   display: none !important;
 }
 body.modo-movil .fm-sec-lbl {
@@ -1184,6 +1222,7 @@ body.modo-movil .folder-grid {
 }
 body.modo-movil .folder-card {
   position: relative;
+  min-width: 0;
   border-radius: 16px !important;
   overflow: hidden;
   border: 1px solid var(--bd-soft) !important;
@@ -1193,15 +1232,24 @@ body.modo-movil .folder-card .folder-mosaic {
   height: auto !important;
 }
 body.modo-movil .folder-card-info {
+  min-width: 0;
   padding: 9px 10px 10px !important;
 }
 body.modo-movil .folder-card-info b {
-  font-size: 14px;
-  line-height: 1.2;
+  display: block;
+  font-size: 13.5px;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 body.modo-movil .folder-card-info .folder-sub {
+  display: block;
   font-size: 11.5px;
   color: var(--mu);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 body.modo-movil .folder-card-info .folder-path {
   display: none !important; /* Sin rutas C:\Users\... en móvil */
@@ -1298,26 +1346,68 @@ body.modo-movil .dup-card {
   border-radius: 18px !important;
   padding: 12px !important;
   margin-bottom: 12px !important;
+  overflow: hidden;
 }
 body.modo-movil .dup-grid {
   display: grid !important;
   grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   gap: 8px !important;
 }
-body.modo-movil .dup-item img {
+body.modo-movil .dup-m {
+  min-width: 0 !important;
+  width: 100% !important;
+  margin: 0 !important;
+  overflow: hidden;
+}
+body.modo-movil .dup-m .cover {
   aspect-ratio: 1 / 1;
-  object-fit: cover;
+  height: auto !important;
   border-radius: 10px;
+  overflow: hidden;
 }
-body.modo-movil .dup-item .dup-btns {
+body.modo-movil .dup-m .cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+body.modo-movil .dup-m figcaption {
+  min-width: 0;
+  padding: 6px 2px 4px;
+}
+body.modo-movil .dup-m figcaption b,
+body.modo-movil .dup-m figcaption span,
+body.modo-movil .dup-m .dup-loc {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body.modo-movil .dup-m .dup-btns {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  flex-direction: column;
+  gap: 5px;
 }
-body.modo-movil .dup-item .dup-btns .mini {
-  flex: 1 1 auto;
-  min-height: 34px;
+body.modo-movil .dup-m .dup-btns .mini {
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 8px;
   justify-content: center;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+body.modo-movil .dup-card > .row-der {
+  margin-top: 10px;
+  width: 100%;
+}
+body.modo-movil .dup-card > .row-der .btn {
+  width: 100%;
+  justify-content: center;
+  white-space: normal;
+  text-align: center;
 }
 
 /* ---- 11. MEJORAR CON IA (FLUJO VERTICAL TÁCTIL + COLA GPU EN LÍNEA) ---- */
@@ -1328,6 +1418,16 @@ body.modo-movil .mej-pick-bar {
   padding: 12px !important;
   border-radius: 18px !important;
 }
+body.modo-movil .mej-pick-bar .mpb-sel {
+  min-width: 0;
+}
+body.modo-movil .mej-pick-bar .mpb-name {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 body.modo-movil .mej-pick-bar .mpb-btns {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1337,11 +1437,13 @@ body.modo-movil .mej-pick-bar .mpb-btns {
 body.modo-movil .mej-pick-bar .mpb-btns .btn {
   justify-content: center;
   min-height: 40px;
+  min-width: 0;
+  padding: 6px 10px;
+  font-size: 12px;
 }
-body.modo-movil .mej-layout {
-  display: flex !important;
-  flex-direction: column !important;
-  gap: 12px !important;
+body.modo-movil .mej-profiles,
+body.modo-movil .mej-opts-grid {
+  grid-template-columns: 1fr !important;
 }
 body.modo-movil .mej-dual-wrap,
 body.modo-movil .mej-dual-grid {
@@ -1349,7 +1451,12 @@ body.modo-movil .mej-dual-grid {
   flex-direction: column !important;
   gap: 8px !important;
 }
-body.modo-movil .mej-dual-ctrl {
+body.modo-movil .mej-dual-card {
+  max-width: 100% !important;
+  width: 100%;
+}
+body.modo-movil .mej-dual-bar,
+body.modo-movil .mej-stage-tools {
   flex-wrap: wrap;
   gap: 6px;
 }
@@ -1366,12 +1473,20 @@ body.modo-movil .mej-mode-seg {
 body.modo-movil .mej-mode-seg .chip {
   justify-content: center;
 }
-body.modo-movil .mej-cta,
-body.modo-movil .mej-panel .btn.pri {
+body.modo-movil .mej-cta-bar {
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 10px !important;
+}
+body.modo-movil .mej-cta-bar .btn.pri {
   width: 100%;
   min-height: 46px;
   justify-content: center;
-  font-size: 14.5px;
+  font-size: 14px;
+}
+body.modo-movil .mej-job-top {
+  flex-wrap: wrap;
+  gap: 6px;
 }
 body.modo-movil .mob-mej-cola-host {
   display: flex !important;
@@ -1458,9 +1573,27 @@ body.modo-movil .grid-temas > .tema-card > span.mu {
 body.modo-movil .srv-grid {
   grid-template-columns: 1fr !important;
 }
+body.modo-movil .srv-head,
+body.modo-movil .srv-url-row,
+body.modo-movil .srv-actions-bar {
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+body.modo-movil .srv-url-row code,
+body.modo-movil .srv-url-row .mono,
+body.modo-movil .srv-pin-box {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
 body.modo-movil .kv {
   grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   gap: 10px !important;
+}
+body.modo-movil .kv > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 body.modo-movil .kv > div:has(.mono) {
   grid-column: 1 / -1;
@@ -1471,6 +1604,12 @@ body.modo-movil #v-ajustes .card {
 }
 body.modo-movil #v-ajustes .btn {
   min-height: 40px;
+  white-space: normal;
+  text-align: center;
+}
+body.modo-movil #v-ajustes .row-der {
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 /* ---- 14. VISOR MÓVIL DE CINE A PANTALLA COMPLETA (#visor) ---- */
@@ -1522,6 +1661,32 @@ body.modo-movil #visor .visor-pic-wrap img.visor-pic {
   transform-origin: center center;
   will-change: transform;
   -webkit-user-drag: none;
+}
+body.modo-movil #visor .visor-medio.modo-scroll {
+  overflow-y: auto;
+  overflow-x: hidden;
+  align-items: flex-start;
+  padding: 56px 0 72px;
+  touch-action: pan-y pinch-zoom;
+  -webkit-overflow-scrolling: touch;
+}
+body.modo-movil #visor .visor-medio.modo-scroll .visor-pic-wrap {
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  max-height: none;
+  display: block;
+  overflow: visible;
+  touch-action: pan-y pinch-zoom;
+}
+body.modo-movil #visor .visor-medio.modo-scroll .visor-pic-wrap img.visor-pic {
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  max-height: none;
+}
+body.modo-movil #visor .visor-fit-btn {
+  display: none !important;
 }
 /* Reproductor de vídeo móvil a pantalla completa (corrige max-height: 42vh de escritorio) */
 body.modo-movil #visor .vp {
@@ -1615,6 +1780,7 @@ body.modo-movil .mob-vt-btn .ic {
 body.modo-movil .mob-vt-btn.on {
   background: var(--acc1);
   border-color: var(--acc1);
+  color: var(--acc-ink);
 }
 body.modo-movil .mob-vt-meta {
   flex: 1;
@@ -1669,7 +1835,7 @@ body.modo-movil .mob-vb-btn {
   background: transparent;
   color: rgba(255, 255, 255, .92);
   font: inherit;
-  font-size: 10.5px;
+  font-size:11px;
   font-weight: 560;
   cursor: pointer;
 }
@@ -1714,13 +1880,14 @@ body.modo-movil #visor .visor-info {
   border-left: none !important;
   border-top: 1px solid var(--bd);
   border-radius: 26px 26px 0 0;
-  background: color-mix(in srgb, var(--page, #14111f) 96%, #000) !important;
+  background: color-mix(in srgb, var(--app-bg, #1A1626) 94%, var(--glass-strong, #28243E)) !important;
+  color: var(--tx);
   backdrop-filter: blur(24px);
   -webkit-backdrop-filter: blur(24px);
   padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
   transform: translateY(105%);
   transition: transform .26s cubic-bezier(.22, 1, .36, 1);
-  box-shadow: 0 -18px 48px rgba(0, 0, 0, .62);
+  box-shadow: 0 -18px 48px rgba(0, 0, 0, .54);
 }
 body.modo-movil #visor.mob-info-on .visor-info {
   transform: translateY(0);
@@ -1742,6 +1909,18 @@ body.modo-movil .mob-info-handle i {
 }
 body.modo-movil #visor .visor-info-scroll {
   padding: 4px 16px 16px !important;
+  overflow-x: hidden;
+}
+body.modo-movil #visor .visor-info h2 {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+body.modo-movil #visor .visor-face-row {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+body.modo-movil #visor .vfr-name span {
+  max-width: 100%;
 }
 body.modo-movil #visor .visor-info .ruta {
   display: none; /* Ocultar ruta técnica C:\Users\... en el resumen móvil */
@@ -1749,8 +1928,11 @@ body.modo-movil #visor .visor-info .ruta {
 body.modo-movil #visor .visor-acc {
   padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px)) !important;
   gap: 8px !important;
+  flex-wrap: wrap;
 }
 body.modo-movil #visor .visor-acc .btn {
+  flex: 1 1 auto;
+  justify-content: center;
   min-height: 38px;
 }
 
@@ -1763,11 +1945,18 @@ body.modo-movil .dialog {
   width: 100% !important;
   max-width: 100% !important;
   max-height: 86dvh !important;
+  overflow-y: auto;
   border-radius: 26px 26px 0 0 !important;
   padding: 18px 18px calc(22px + env(safe-area-inset-bottom, 0px)) !important;
 }
-body.modo-movil .dialog .dlg-btns .btn {
+body.modo-movil .dialog .row {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+body.modo-movil .dialog .row .btn {
+  flex: 1 1 auto;
   min-height: 44px;
+  justify-content: center;
 }
 body.modo-movil .saturn-login-card {
   border-radius: 24px;
@@ -1782,7 +1971,85 @@ body.modo-movil .saturn-login-btns {
   flex-direction: column-reverse;
 }
 
-/* HyperGlass móvil (fiel a rustyfiles: cristal acromático + lentes elevadas) */
+/* ============================================================================
+   PARIDAD DE TEMAS EN MÓVIL (Vaporwave · Neumorphism · Horror Neo · HyperGlass)
+   ==========================================================================*/
+
+/* Vaporwave móvil: esquinas geométricas, brillo neón y tipografía retro */
+body.modo-movil[data-th=vaporwave] .mob-appbar,
+body.modo-movil[data-th=vaporwave] .mob-tabbar,
+body.modo-movil[data-th=vaporwave] .mob-sheet,
+body.modo-movil[data-th=vaporwave] .selbar {
+  border-color: var(--bd) !important;
+  box-shadow: 0 0 20px rgba(255, 113, 206, .16);
+}
+body.modo-movil[data-th=vaporwave] .mob-sheet {
+  border-radius: 12px 12px 0 0;
+}
+body.modo-movil[data-th=vaporwave] .mob-ab-title {
+  font-family: 'Space Grotesk', 'Segoe UI', sans-serif;
+  letter-spacing: .01em;
+}
+body.modo-movil[data-th=vaporwave] .mob-ab-btn,
+body.modo-movil[data-th=vaporwave] .mob-ab-pill,
+body.modo-movil[data-th=vaporwave] .mob-sheet-item,
+body.modo-movil[data-th=vaporwave] .mob-act-row,
+body.modo-movil[data-th=vaporwave] .mob-act-cancel {
+  border-radius: 6px;
+  border-color: var(--bd);
+}
+body.modo-movil[data-th=vaporwave] .mob-tab-ic {
+  border-radius: 6px;
+}
+
+/* Neumorphism móvil: relieve táctil monocromo sin bordes duros */
+body.modo-movil[data-th=neu] .mob-appbar,
+body.modo-movil[data-th=neu] .mob-tabbar,
+body.modo-movil[data-th=neu] .mob-sheet,
+body.modo-movil[data-th=neu] .selbar {
+  background: var(--app-bg) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-color: var(--bd-soft) !important;
+  box-shadow: var(--sh-card);
+}
+body.modo-movil[data-th=neu] .mob-ab-btn,
+body.modo-movil[data-th=neu] .mob-ab-pill,
+body.modo-movil[data-th=neu] .mob-sheet-item,
+body.modo-movil[data-th=neu] .mob-act-cancel {
+  background: var(--app-bg);
+  border: none;
+  box-shadow: var(--sh-card);
+}
+body.modo-movil[data-th=neu] .mob-ab-pill.pri {
+  background: linear-gradient(135deg, var(--acc1), var(--acc2));
+  color: var(--acc-ink);
+  box-shadow: var(--sh-acc);
+}
+
+/* Horror Neo móvil: acentos carmesí, título gótico y tarjetas oscuras/pergamino */
+body.modo-movil[data-th=hneu] .mob-appbar,
+body.modo-movil[data-th=hneu] .mob-tabbar,
+body.modo-movil[data-th=hneu] .mob-sheet,
+body.modo-movil[data-th=hneu] .selbar {
+  background: color-mix(in srgb, var(--app-bg) 96%, var(--glass-strong)) !important;
+  border-color: color-mix(in srgb, var(--acc1) 35%, var(--bd)) !important;
+}
+body.modo-movil[data-th=hneu] .mob-ab-title {
+  font-family: 'Pirata One', Georgia, serif;
+  font-size: 22px;
+  font-weight: 400;
+  letter-spacing: .03em;
+}
+body.modo-movil[data-th=hneu] .mob-ab-btn,
+body.modo-movil[data-th=hneu] .mob-ab-pill,
+body.modo-movil[data-th=hneu] .mob-sheet-item,
+body.modo-movil[data-th=hneu] .mob-act-cancel {
+  border-color: color-mix(in srgb, var(--acc1) 30%, var(--bd-soft));
+  box-shadow: var(--sh-card);
+}
+
+/* HyperGlass móvil (cristal acromático + lentes elevadas en controles activos) */
 body.modo-movil[data-th=hyperglass] .mob-appbar,
 body.modo-movil[data-th=hyperglass] .mob-tabbar {
   background: rgba(20, 20, 24, 0.78);
@@ -1808,6 +2075,28 @@ body.modo-movil[data-th=hyperglass].light .mob-sheet {
   background: rgba(246, 246, 248, 0.92);
   border-top: 1px solid rgba(0, 0, 0, 0.09);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 -16px 46px rgba(0, 0, 0, 0.12);
+}
+body.modo-movil[data-th=hyperglass] .mob-ab-btn,
+body.modo-movil[data-th=hyperglass] .mob-ab-pill,
+body.modo-movil[data-th=hyperglass] .mob-sheet-item,
+body.modo-movil[data-th=hyperglass] .mob-act-cancel {
+  background: var(--hg-tile-bg);
+  border: 1px solid var(--bd);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+body.modo-movil[data-th=hyperglass].light .mob-ab-btn,
+body.modo-movil[data-th=hyperglass].light .mob-ab-pill,
+body.modo-movil[data-th=hyperglass].light .mob-sheet-item,
+body.modo-movil[data-th=hyperglass].light .mob-act-cancel {
+  background: rgba(255, 255, 255, 0.62);
+  border: 1px solid rgba(0, 0, 0, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.90), 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+body.modo-movil[data-th=hyperglass] .mob-tab.on .mob-tab-ic,
+body.modo-movil[data-th=hyperglass] .mob-sheet-item.on {
+  background: var(--hg-lens-bg);
+  border: 1px solid var(--hg-lens-bd);
+  box-shadow: var(--hg-lens-sh);
 }
 body.modo-movil[data-th=hyperglass] .app::after {
   display: none;

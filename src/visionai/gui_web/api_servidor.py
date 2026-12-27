@@ -9,6 +9,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -203,19 +204,26 @@ class ApiServidorMixin:
         self._escribir_ajustes(servidor=limpia)
         return limpia
 
-    @staticmethod
-    def _firewall_regla_existe(puerto: int) -> bool | None:
+    def _firewall_regla_existe(self, puerto: int) -> bool | None:
         if sys.platform != "win32":
             return None
+        p = int(puerto)
+        ahora = time.monotonic()
+        cache = getattr(self, "_fw_cache", None)
+        if cache is not None and cache[0] == p and (ahora - cache[1]) < 60.0:
+            return cache[2]
+        res: bool | None
         try:
             r = subprocess.run(
-                ["netsh", "advfirewall", "firewall", "show", "rule", f"name=Saturn Server TCP {int(puerto)}"],
+                ["netsh", "advfirewall", "firewall", "show", "rule", f"name=Saturn Server TCP {p}"],
                 capture_output=True, text=True, timeout=3,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
-            return r.returncode == 0
+            res = r.returncode == 0
         except Exception:
-            return None
+            res = None
+        self._fw_cache = (p, ahora, res)
+        return res
 
     def servidor_estado(self, incluir_clave: bool = True) -> dict:
         """Devuelve estado del Servidor Saturn (activo, URLs LAN/VPN, QR, sesiones).
@@ -478,6 +486,7 @@ class ApiServidorMixin:
             )
             if int(ret) <= 32:
                 return {"ok": False, "mensaje": "No se pudo abrir el diálogo de permisos de administrador."}
+            self._fw_cache = None
             return {
                 "ok": True,
                 "mensaje": f"Regla de Firewall solicitada para el puerto TCP {p}. Acepta el aviso de Windows si aparece.",

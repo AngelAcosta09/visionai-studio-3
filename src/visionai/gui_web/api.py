@@ -84,9 +84,12 @@ class _SinPesos:
 
 
 def _video_dims(path):
-    """Carga el decodificador sólo para metadatos de vídeos antiguos."""
-    from ..core.organize import _video_dims as dims
-    return dims(path)
+    """Lee `(ancho, alto, duracion_s)` de un vídeo sin importar `core.organize`/PyTorch."""
+    info = video_cache.CacheVideos._sondar_pyav(path)
+    if info and info.get("w") and info.get("h"):
+        dur_s = (float(info["duracion_ms"]) / 1000.0) if info.get("duracion_ms") else None
+        return int(info["w"]), int(info["h"]), dur_s
+    return None, None, None
 
 
 def _imagen_dims(path: Path) -> tuple[int | None, int | None]:
@@ -131,15 +134,23 @@ class _CatLease:
         self._gen = gen
 
     def __enter__(self) -> Catalog:
+        try:
+            self._tc_ini = int(self._cat.con.total_changes)
+        except sqlite3.Error:
+            self._tc_ini = 0
         return self._cat
 
     def __exit__(self, exc_type, exc, tb) -> bool:
         abierta = True
+        hubo_escritura = False
         try:
             if self._cat.con.in_transaction:
                 self._cat.con.rollback()
+            hubo_escritura = int(self._cat.con.total_changes) != getattr(self, "_tc_ini", 0)
         except sqlite3.Error:
             abierta = False
+        if hubo_escritura:
+            self._api._gen_cat = getattr(self._api, "_gen_cat", 0) + 1
         devolver = False
         with self._api._cat_pool_lock:
             self._api._cat_pool_active.discard(self._cat)
@@ -190,6 +201,11 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
         self._tematica_orden_cache = None  # R01: (clave_estado, [file_id, ...]) para paginar «Temática»
         self._facetas_cache = None   # caché (clave_estado, facetas) para bibliotecas 100k+
         self._carpetas_cache = None  # caché (clave_estado, carpetas) para vista Carpetas
+        self._estado_sql_cache = None  # caché rápida (firma_cat, dict_conteos) para estado()
+        self._modelos_cache = None     # caché (ts, dict_modelos) para evitar stat() repetidos
+        self._tematicas_set_cache = None  # caché (firma_cat, datos_tematicas) para búsqueda O(1)
+        self._personas_lista_cache = None  # caché (firma_cat, list) para personas_lista()
+        self._listar_p0_cache = None   # caché (firma_cat, clave_p0, dict) para 1ª página galería
         self._gen_emb = 0            # se incrementa al indexar/cambiar el catálogo
         self._gen_cat = 0            # generación local de escrituras del catálogo
         self._clip_text_clf = None   # Classifier SigLIP 2 perezoso para búsqueda semántica IA
@@ -478,6 +494,10 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
         self._tematica_orden_cache = None
         self._facetas_cache = None
         self._carpetas_cache = None
+        self._estado_sql_cache = None
+        self._tematicas_set_cache = None
+        self._personas_lista_cache = None
+        self._listar_p0_cache = None
         with self._servidor_lock:
             if self._saturn_server is not None:
                 self._saturn_server.stop()
@@ -502,6 +522,11 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
         """Crea e inicializa explícitamente un catálogo SQLite nuevo y pasa a usarlo."""
         return self.usar_catalogo(ruta, crear=True)
 
+    def _cat_firma_rapida(self, cat: Catalog) -> tuple:
+        """Firma O(1) (~0,03 ms) coherente entre escrituras locales y conexiones externas."""
+        dv = int(cat.con.execute("PRAGMA data_version").fetchone()[0])
+        return (str(self.ruta_catalogo), dv, self._gen_cat)
+
     # --- estado ----------------------------------------------------------------
     def estado(self) -> dict:
         aj = self._ajustes_web()
@@ -513,32 +538,43 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
         bytes_estado = None
         try:
             with self._cat() as cat:
-                q = cat.con.execute
-                # Una sola pasada sobre `files` en vez de 4 COUNT(*) + 1 SUM(size) separados.
-                rf = q(
-                    "SELECT "
-                    "COALESCE(SUM(CASE WHEN in_trash=0 AND is_video=0 THEN 1 ELSE 0 END), 0) AS fotos, "
-                    "COALESCE(SUM(CASE WHEN in_trash=0 AND is_video=1 THEN 1 ELSE 0 END), 0) AS videos, "
-                    "COALESCE(SUM(CASE WHEN in_trash=1 THEN 1 ELSE 0 END), 0) AS papelera, "
-                    "COALESCE(SUM(CASE WHEN in_trash=0 AND favorite=1 THEN 1 ELSE 0 END), 0) AS favoritos, "
-                    "SUM(CASE WHEN in_trash=0 THEN size END) AS bytes_sum, "
-                    "COALESCE(SUM(CASE WHEN in_trash=0 AND size IS NULL THEN 1 ELSE 0 END), 0) AS sin_size "
-                    "FROM files"
-                ).fetchone()
-                datos["fotos"] = int(rf["fotos"])
-                datos["videos"] = int(rf["videos"])
-                datos["papelera"] = int(rf["papelera"])
-                datos["favoritos"] = int(rf["favoritos"])
-                datos["albumes"] = int(q("SELECT COUNT(*) n FROM albums").fetchone()["n"])
-                datos["etiquetas"] = int(q("SELECT COUNT(*) n FROM tags").fetchone()["n"])
-                datos["personas"] = int(q(
-                    "SELECT COUNT(*) n FROM persons p "
-                    "WHERE p.name IS NOT NULL OR EXISTS("
-                    "SELECT 1 FROM face_links fl WHERE fl.person_id=p.id AND fl.state!='rejected')"
-                ).fetchone()["n"])
-                if rf["bytes_sum"] is not None and int(rf["sin_size"]) == 0:
-                    bytes_estado = int(rf["bytes_sum"])
-                    self._bytes_cache = (time.time(), bytes_estado)
+                firma = self._cat_firma_rapida(cat)
+                ec = self._estado_sql_cache
+                if ec is not None and ec[0] == firma:
+                    c_dict = ec[1]
+                    datos.update(c_dict["counts"])
+                    bytes_estado = c_dict["bytes_estado"]
+                else:
+                    q = cat.con.execute
+                    # Una sola pasada sobre `files` en vez de 4 COUNT(*) + 1 SUM(size) separados.
+                    rf = q(
+                        "SELECT "
+                        "COALESCE(SUM(CASE WHEN in_trash=0 AND is_video=0 THEN 1 ELSE 0 END), 0) AS fotos, "
+                        "COALESCE(SUM(CASE WHEN in_trash=0 AND is_video=1 THEN 1 ELSE 0 END), 0) AS videos, "
+                        "COALESCE(SUM(CASE WHEN in_trash=1 THEN 1 ELSE 0 END), 0) AS papelera, "
+                        "COALESCE(SUM(CASE WHEN in_trash=0 AND favorite=1 THEN 1 ELSE 0 END), 0) AS favoritos, "
+                        "SUM(CASE WHEN in_trash=0 THEN size END) AS bytes_sum, "
+                        "COALESCE(SUM(CASE WHEN in_trash=0 AND size IS NULL THEN 1 ELSE 0 END), 0) AS sin_size "
+                        "FROM files"
+                    ).fetchone()
+                    counts = {
+                        "fotos": int(rf["fotos"]),
+                        "videos": int(rf["videos"]),
+                        "papelera": int(rf["papelera"]),
+                        "favoritos": int(rf["favoritos"]),
+                        "albumes": int(q("SELECT COUNT(*) n FROM albums").fetchone()["n"]),
+                        "etiquetas": int(q("SELECT COUNT(*) n FROM tags").fetchone()["n"]),
+                        "personas": int(q(
+                            "SELECT COUNT(*) n FROM persons p "
+                            "WHERE p.name IS NOT NULL OR EXISTS("
+                            "SELECT 1 FROM face_links fl WHERE fl.person_id=p.id AND fl.state!='rejected')"
+                        ).fetchone()["n"]),
+                    }
+                    datos.update(counts)
+                    if rf["bytes_sum"] is not None and int(rf["sin_size"]) == 0:
+                        bytes_estado = int(rf["bytes_sum"])
+                        self._bytes_cache = (time.time(), bytes_estado)
+                    self._estado_sql_cache = (firma, {"counts": counts, "bytes_estado": bytes_estado})
         except sqlite3.Error as exc:
             datos.update(fotos=0, videos=0, papelera=0, favoritos=0,
                          albumes=0, etiquetas=0, personas=0,
@@ -605,16 +641,24 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
             pass
 
     def _estado_modelos(self) -> dict:
+        ahora = time.time()
+        mc = self._modelos_cache
+        if mc is not None and (ahora - mc[0]) < 30.0:
+            return dict(mc[1])
+
         def _hay(nombre):
             try:
                 return bool(config.find_model(nombre))
             except Exception:
                 return False
-        return {
+
+        res = {
             "siglip2": _hay(config.SIGLIP2_ARCH),
             "buffalo": _hay(config.BUFFALO_L),
             "dinov2": _hay(config.DINOV2_ARCH),
         }
+        self._modelos_cache = (ahora, res)
+        return dict(res)
 
     def _manifest(self):
         ruta = self._ruta_manifiesto()
@@ -801,6 +845,128 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
         except Exception as exc:
             return {"ok": False, "mensaje": f"{type(exc).__name__}: {exc}"}
 
+    def listar_unidades(self) -> dict:
+        """Lista las unidades de disco locales montadas (fijas, extraíbles y de red).
+
+        Marca cuáles ya están vinculadas al catálogo para que el usuario pueda
+        seleccionar y añadir varios discos o carpetas en un solo paso.
+        """
+        vinculadas_norm: set[str] = set()
+        try:
+            with self._cat() as cat:
+                for c in cat.list_linked_folders():
+                    r = str(c.get("ruta") or "").strip()
+                    if r:
+                        vinculadas_norm.add(os.path.normcase(os.path.normpath(r)))
+        except Exception:
+            pass
+
+        unidades: list[dict] = []
+        if os.name == "nt":
+            try:
+                import ctypes
+                import shutil
+                import string
+
+                k32 = ctypes.windll.kernel32
+                mask = int(k32.GetLogicalDrives() or 0)
+                tipos_map = {2: "extraible", 3: "fijo", 4: "red"}
+                for idx, letra in enumerate(string.ascii_uppercase):
+                    if not (mask & (1 << idx)):
+                        continue
+                    raiz = f"{letra}:\\"
+                    tipo_id = int(k32.GetDriveTypeW(raiz))
+                    if tipo_id not in tipos_map:
+                        continue
+                    etiqueta = ""
+                    try:
+                        buf = ctypes.create_unicode_buffer(261)
+                        if k32.GetVolumeInformationW(raiz, buf, 261, None, None, None, None, 0):
+                            etiqueta = buf.value.strip()
+                    except Exception:
+                        etiqueta = ""
+                    total_b = 0
+                    libre_b = 0
+                    try:
+                        uso = shutil.disk_usage(raiz)
+                        total_b = int(uso.total)
+                        libre_b = int(uso.free)
+                    except OSError:
+                        # Unidad extraíble sin medio insertado o inaccesible: omitir sin bloquear
+                        continue
+                    norm = os.path.normcase(os.path.normpath(raiz))
+                    unidades.append({
+                        "ruta": raiz,
+                        "letra": f"{letra}:",
+                        "etiqueta": etiqueta,
+                        "tipo": tipos_map[tipo_id],
+                        "total_bytes": total_b,
+                        "libre_bytes": libre_b,
+                        "vinculada": norm in vinculadas_norm,
+                    })
+            except Exception:
+                pass
+        else:
+            import shutil
+
+            candidatos: list[Path] = []
+            for base in (Path("/Volumes"), Path("/mnt"), Path("/media")):
+                if base.is_dir():
+                    try:
+                        for sub in sorted(base.iterdir()):
+                            if sub.is_dir():
+                                candidatos.append(sub)
+                    except OSError:
+                        pass
+            if not candidatos:
+                candidatos = [Path("/")]
+            for p in candidatos:
+                try:
+                    uso = shutil.disk_usage(p)
+                except OSError:
+                    continue
+                ruta_str = str(p)
+                norm = os.path.normcase(os.path.normpath(ruta_str))
+                unidades.append({
+                    "ruta": ruta_str,
+                    "letra": p.name or ruta_str,
+                    "etiqueta": p.name or "",
+                    "tipo": "fijo",
+                    "total_bytes": int(uso.total),
+                    "libre_bytes": int(uso.free),
+                    "vinculada": norm in vinculadas_norm,
+                })
+        return {"ok": True, "unidades": unidades}
+
+    @staticmethod
+    def _normalizar_carpetas(carpeta) -> list[Path]:
+        """Acepta una ruta (str/Path), varias separadas por `;` o salto de línea, o una lista."""
+        brutos: list[str] = []
+        if isinstance(carpeta, (list, tuple, set)):
+            for item in carpeta:
+                if item is None:
+                    continue
+                for trozo in str(item).replace("\r", "\n").split("\n"):
+                    for parte in trozo.split(";"):
+                        s = parte.strip().strip('"').strip()
+                        if s:
+                            brutos.append(s)
+        elif carpeta is not None:
+            for trozo in str(carpeta).replace("\r", "\n").split("\n"):
+                for parte in trozo.split(";"):
+                    s = parte.strip().strip('"').strip()
+                    if s:
+                        brutos.append(s)
+        vistos: set[str] = set()
+        rutas: list[Path] = []
+        for s in brutos:
+            p = Path(s)
+            clave = os.path.normcase(os.path.normpath(str(p)))
+            if clave not in vistos:
+                vistos.add(clave)
+                rutas.append(p)
+        return rutas
+
     def elegir_catalogo(self) -> dict:
         fn = self._dialogo_archivo
         if fn is None and self._window is not None:
@@ -848,9 +1014,14 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
         return list(customs), list(customs)
 
     def indexar(self, carpeta, etiquetas="", exportar=False, tax=None) -> dict:
-        carp = Path(str(carpeta or "").strip().strip('"'))
-        if not carp.is_dir():
-            return {"ok": False, "mensaje": f"La carpeta no existe: {carp}"}
+        rutas = self._normalizar_carpetas(carpeta)
+        if not rutas:
+            return {"ok": False, "mensaje": "Elige primero una carpeta o disco."}
+        faltantes = [p for p in rutas if not p.is_dir()]
+        if faltantes:
+            if len(faltantes) == 1:
+                return {"ok": False, "mensaje": f"La carpeta no existe: {faltantes[0]}"}
+            return {"ok": False, "mensaje": "No existen las carpetas: " + ", ".join(str(p) for p in faltantes)}
         customs = [s.strip() for s in str(etiquetas or "").split(",") if s.strip()]
         labels, prompts = self._resolver_etiquetas(customs, tax)
         exportar = bool(exportar)
@@ -868,32 +1039,43 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
             if face_engine is None and not self._estado_modelos()["buffalo"]:
                 face_engine = _SinPesos()
             pipe = None
+            tot = org = rev = grps = errs = 0
+            dur = 0.0
+            cancelado = False
+            n_rutas = len(rutas)
             try:
                 with self._cat() as cat:
                     pipe = Pipeline(cat, classifier=classifier, face_engine=face_engine,
                                     labels=labels, prompts=prompts)
-                    def prog(hecho, total):
-                        reportar(hecho, total, f"{hecho} de {total} archivos")
-                        return not cancelar()
-                    man = pipe.run(carp, on_progress=prog, export=exportar,
-                                   output_dir=str(outdir) if exportar else None,
-                                   manifest_path=str(manifiesto),
-                                   workers=workers, cancelar=cancelar)
-                    cancelado = bool(man.get("cancelado"))
-                self._manifest_cache = None
-                self._bytes_cache = None
-                self._bytes_extra = {}  # el reindex puede haber cambiado tamaños
-                self._sim_cache = None
-                self._tematica_orden_cache = None
-                with self._lock:
-                    self._gen_emb += 1
-                self._escribir_ajustes(ultima_carpeta=str(carp), etiquetas=str(etiquetas or ""))
+                    for idx, carp in enumerate(rutas, start=1):
+                        if cancelar():
+                            cancelado = True
+                            break
+                        pref = f"[{idx}/{n_rutas}] {carp.name or str(carp)} · " if n_rutas > 1 else ""
+                        def prog(hecho, total, _pref=pref):
+                            reportar(hecho, total, f"{_pref}{hecho} de {total} archivos")
+                            return not cancelar()
+                        man = pipe.run(carp, on_progress=prog, export=exportar,
+                                       output_dir=str(outdir) if exportar else None,
+                                       manifest_path=str(manifiesto),
+                                       workers=workers, cancelar=cancelar)
+                        tot += int(man.get("total") or 0)
+                        org += int(man.get("organized") or 0)
+                        rev += int(man.get("revision") or 0)
+                        grps += int(man.get("duplicate_groups") or 0)
+                        errs += int(man.get("errors") or 0)
+                        dur += float(man.get("duration_s") or 0.0)
+                        if man.get("cancelado"):
+                            cancelado = True
+                            break
+                self._invalidar_caches_catalogo(limpiar_dups=True)
+                self._escribir_ajustes(ultima_carpeta=str(rutas[-1]), etiquetas=str(etiquetas or ""))
                 if cancelado:
-                    return {"cancelado": True, "total": man.get("total"),
-                            "procesados": man.get("total"), "mensaje": "Indexado cancelado."}
-                return {"cancelado": False, "total": man.get("total"), "organizadas": man.get("organized"),
-                        "revision": man.get("revision"), "grupos": man.get("duplicate_groups"),
-                        "errores": man.get("errors"), "duracion_s": man.get("duration_s"),
+                    return {"cancelado": True, "total": tot, "carpetas": n_rutas,
+                            "procesados": tot, "mensaje": "Indexado cancelado."}
+                return {"cancelado": False, "total": tot, "organizadas": org,
+                        "revision": rev, "grupos": grps, "carpetas": n_rutas,
+                        "errores": errs, "duracion_s": round(dur, 3),
                         "copias": str(outdir) if exportar else None}
 
             finally:
@@ -906,37 +1088,55 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
         return self._lanzar("indexar", fn, "Preparando indexado…")
 
     def anadir_carpeta(self, carpeta) -> dict:
-        """Alta rápida SIN análisis (tanda 2): registro no destructivo.
+        """Alta rápida SIN análisis (tanda 2): registro no destructivo de 1 o más carpetas/discos.
 
-        Registra los originales de la carpeta en el catálogo —ruta, mtime,
-        tamaño y flag de vídeo— sin moverlos, copiarlos ni borrarlos
-        (const. #3) y sin ejecutar ningún motor: ni hashes de contenido, ni
-        CLIP, ni rostros, ni duplicados, ni calidad. Idempotente por ruta:
-        reañadir la misma carpeta no duplica filas, una fila en la papelera
-        no resucita y las etiquetas/álbumes/temas/análisis previos quedan
-        intactos. Las fotos y los vídeos quedan visibles en la galería con
-        miniaturas bajo demanda; el análisis posterior lo inicia el usuario
-        de forma explícita (`indexar` o `analizar_biblioteca`) y estas filas
-        no se saltan ni duplican (path UNIQUE + sin estado vigente).
+        Acepta una ruta única (str/Path), varias rutas separadas por `;` o salto
+        de línea, o una lista de rutas. Registra todos los originales en el catálogo
+        sin moverlos, copiarlos ni borrarlos y sin ejecutar motores de IA.
         """
-        ruta = str(carpeta or "").strip().strip('"').strip()
-        if not ruta:
-            return {"ok": False, "mensaje": "Elige primero una carpeta."}
-        carp = Path(ruta)
-        if not carp.is_dir():
-            return {"ok": False, "mensaje": f"La carpeta no existe: {carp}"}
+        rutas = self._normalizar_carpetas(carpeta)
+        if not rutas:
+            return {"ok": False, "mensaje": "Elige primero una carpeta o disco."}
+        faltantes = [p for p in rutas if not p.is_dir()]
+        if faltantes:
+            if len(faltantes) == 1:
+                return {"ok": False, "mensaje": f"La carpeta no existe: {faltantes[0]}"}
+            return {"ok": False, "mensaje": "No existen las carpetas: " + ", ".join(str(p) for p in faltantes)}
 
         def fn(reportar, cancelar):
             from ..core.registrar import registrar_carpeta
+            acum = {
+                "total": 0, "registrados": 0, "existentes": 0, "errores": 0,
+                "detalle_errores": [], "cancelado": False, "duracion_s": 0.0,
+                "carpetas": len(rutas), "rutas": [str(c) for c in rutas],
+            }
+            n_rutas = len(rutas)
             with self._cat() as cat:
-                stats = registrar_carpeta(cat, carp, reportar=reportar, cancelar=cancelar)
-            # el registro añadió filas con tamaño: invalidar cachés de estado
-            self._bytes_cache = None
-            self._bytes_extra = {}
-            self._escribir_ajustes(ultima_carpeta=str(carp))
-            if stats["cancelado"]:
-                return {"cancelado": True, "mensaje": "Registro cancelado.", **stats}
-            return stats
+                for idx, carp in enumerate(rutas, start=1):
+                    if cancelar():
+                        acum["cancelado"] = True
+                        break
+                    pref = f"[{idx}/{n_rutas}] {carp.name or str(carp)} · " if n_rutas > 1 else ""
+                    def rep_carp(hecho, total, msg, _pref=pref):
+                        reportar(hecho, total, f"{_pref}{msg}" if _pref else msg)
+                    stats = registrar_carpeta(cat, carp, reportar=rep_carp, cancelar=cancelar)
+                    acum["total"] += int(stats.get("total") or 0)
+                    acum["registrados"] += int(stats.get("registrados") or 0)
+                    acum["existentes"] += int(stats.get("existentes") or 0)
+                    acum["errores"] += int(stats.get("errores") or 0)
+                    acum["duracion_s"] = round(acum["duracion_s"] + float(stats.get("duracion_s") or 0.0), 3)
+                    for de in (stats.get("detalle_errores") or []):
+                        if len(acum["detalle_errores"]) < 20:
+                            acum["detalle_errores"].append(de)
+                    if stats.get("cancelado"):
+                        acum["cancelado"] = True
+                        break
+            # Invalidar todas las cachés derivadas (carpetas vinculadas, gestor Rust, estado, galería)
+            self._invalidar_caches_catalogo(limpiar_dups=False)
+            self._escribir_ajustes(ultima_carpeta=str(rutas[-1]))
+            if acum["cancelado"]:
+                return {"cancelado": True, "mensaje": "Registro cancelado.", **acum}
+            return acum
 
         return self._lanzar("anadir_carpeta", fn, "Preparando registro…")
 
@@ -1183,27 +1383,45 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
             return {"ok": False, "mensaje": f"No se pudo aplicar el icono: {type(exc).__name__}: {exc}"}
 
     # --- listado / facetas --------------------------------------------------------
+    def _tematicas_index(self, cat: Catalog) -> dict:
+        """Índice en memoria de nombres distintos de temáticas (cacheado por firma O(1)).
+        Evita escanear 90k+ filas de `analyses` con `LOWER(TRIM(...))` o `LIKE` en cada búsqueda."""
+        firma = self._cat_firma_rapida(cat)
+        tc = self._tematicas_set_cache
+        if tc is not None and tc[0] == firma:
+            return tc[1]
+        custom_low: set[str] = set()
+        for r in cat.con.execute("SELECT name FROM custom_tematicas WHERE name IS NOT NULL"):
+            s = str(r[0]).strip().lower()
+            if s:
+                custom_low.add(s)
+        ov_vals: list[str] = []
+        ov_low: set[str] = set()
+        for r in cat.con.execute("SELECT DISTINCT tematica FROM file_tematica_override WHERE tematica IS NOT NULL AND TRIM(tematica) != ''"):
+            raw = str(r[0])
+            ov_vals.append(raw)
+            ov_low.add(raw.strip().lower())
+        an_vals: list[str] = []
+        an_low: set[str] = set()
+        for r in cat.con.execute("SELECT DISTINCT category FROM analyses WHERE category IS NOT NULL AND TRIM(category) != ''"):
+            raw = str(r[0])
+            an_vals.append(raw)
+            an_low.add(raw.strip().lower())
+        data = {
+            "all_low": custom_low | ov_low | an_low,
+            "ov_vals": ov_vals,
+            "an_vals": an_vals,
+        }
+        self._tematicas_set_cache = (firma, data)
+        return data
+
     def _es_tematica_exacta(self, cat, q: str) -> bool:
         """True si `q` coincide exactamente (case-insensitive) con el nombre de una
         temática personalizada o efectiva existente en el catálogo."""
         q_low = str(q or "").strip().lower()
         if not q_low or "\\" in q_low or "/" in q_low:
             return False
-        if cat.con.execute(
-            "SELECT 1 FROM custom_tematicas WHERE LOWER(TRIM(name)) = ? LIMIT 1", (q_low,)
-        ).fetchone() is not None:
-            return True
-        if cat.con.execute(
-            "SELECT 1 FROM file_tematica_override WHERE LOWER(TRIM(tematica)) = ? LIMIT 1", (q_low,)
-        ).fetchone() is not None:
-            return True
-        if cat.con.execute(
-            "SELECT 1 FROM analyses a WHERE LOWER(TRIM(a.category)) = ? "
-            "AND NOT EXISTS(SELECT 1 FROM file_tematica_override o WHERE o.file_id = a.file_id) LIMIT 1",
-            (q_low,),
-        ).fetchone() is not None:
-            return True
-        return False
+        return q_low in self._tematicas_index(cat)["all_low"]
 
     def _construir_filtros_listar(self, f: dict, *, cat=None) -> tuple[list[str], list]:
         where: list = ["f.in_trash = ?"]
@@ -1213,60 +1431,93 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
             like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
             es_tema_exacto = False
             usar_fts = False
+            temas_idx = None
             if cat is not None:
+                temas_idx = self._tematicas_index(cat)
                 es_tema_exacto = self._es_tematica_exacta(cat, q)
-                if not es_tema_exacto and len(q) >= 3:
+                if len(q) >= 3:
                     usar_fts = cat.ensure_fts()
             else:
                 with self._cat() as _c:
+                    temas_idx = self._tematicas_index(_c)
                     es_tema_exacto = self._es_tematica_exacta(_c, q)
-                    if not es_tema_exacto and len(q) >= 3:
+                    if len(q) >= 3:
                         usar_fts = _c.ensure_fts()
             # Respetar siempre la temática EFECTIVA: si existe `file_tematica_override`,
             # el viejo `analyses.category` NO debe hacer coincidir al archivo con otra temática;
             # tampoco se busca en `analyses.top3` (candidatos descartados que metían otras temáticas).
             if es_tema_exacto:
                 q_low = q.lower()
-                # Cuando el usuario busca una temática existente (p. ej. "porno" o "selfie"),
-                # evitar que el nombre de una carpeta padre (`F:\Porno\...`) contamine los resultados
-                # con archivos que pertenecen explícitamente a OTRA temática (Hentai, memes, etc.).
-                where.append(
-                    "("
-                    "EXISTS(SELECT 1 FROM file_tematica_override o2 WHERE o2.file_id=f.id "
-                    "  AND LOWER(TRIM(o2.tematica)) = ?) "
-                    "OR (NOT EXISTS(SELECT 1 FROM file_tematica_override o2n WHERE o2n.file_id=f.id) "
-                    "    AND EXISTS(SELECT 1 FROM analyses a2 WHERE a2.file_id=f.id "
-                    "      AND LOWER(TRIM(a2.category)) = ?)) "
-                    "OR EXISTS(SELECT 1 FROM file_tags ft2 JOIN tags t2 ON t2.id=ft2.tag_id "
-                    "  WHERE ft2.file_id=f.id AND t2.name LIKE ? ESCAPE '\\') "
-                    "OR EXISTS(SELECT 1 FROM face_links fl3 JOIN persons p3 ON p3.id=fl3.person_id "
-                    "  WHERE fl3.file_id=f.id AND fl3.state!='rejected' AND p3.name LIKE ? ESCAPE '\\') "
-                    "OR (CASE WHEN f.dir_path IS NOT NULL AND f.dir_path != '' "
-                    "    THEN SUBSTR(f.path, LENGTH(f.dir_path) + 2) ELSE f.path END LIKE ? ESCAPE '\\')"
-                    ")"
-                )
-                args += [q_low, q_low, like, like, like]
+                # Cuando el usuario busca una temática existente (p. ej. "playa" o "selfie"),
+                # evitar que el nombre de una carpeta padre (`F:\Carpeta\...`) contamine los resultados
+                # con archivos de OTRA temática, usando índices B-Tree + FTS5 en vez de 5 subconsultas O(N).
+                ramas_ex: list[str] = [
+                    "SELECT ft2.file_id FROM file_tags ft2 JOIN tags t2 ON t2.id=ft2.tag_id "
+                    "  WHERE t2.name LIKE ? ESCAPE '\\'",
+                    "SELECT fl3.file_id FROM face_links fl3 JOIN persons p3 ON p3.id=fl3.person_id "
+                    "  WHERE fl3.state!='rejected' AND p3.name LIKE ? ESCAPE '\\'",
+                ]
+                args_ex: list = [like, like]
+                ov_ex = [v for v in (temas_idx["ov_vals"] if temas_idx else ()) if v.strip().lower() == q_low]
+                if ov_ex:
+                    ph_ov = ",".join("?" * len(ov_ex))
+                    ramas_ex.append(f"SELECT o2.file_id FROM file_tematica_override o2 WHERE o2.tematica IN ({ph_ov})")
+                    args_ex.extend(ov_ex)
+                an_ex = [v for v in (temas_idx["an_vals"] if temas_idx else ()) if v.strip().lower() == q_low]
+                if an_ex:
+                    ph_an = ",".join("?" * len(an_ex))
+                    ramas_ex.append(
+                        f"SELECT a2.file_id FROM analyses a2 WHERE a2.category IN ({ph_an}) "
+                        "AND NOT EXISTS(SELECT 1 FROM file_tematica_override o2n WHERE o2n.file_id=a2.file_id)"
+                    )
+                    args_ex.extend(an_ex)
+                if usar_fts:
+                    fts_q = '"' + q.replace('"', '""') + '"'
+                    ramas_ex.append(
+                        "SELECT f2.id FROM files_fts JOIN files f2 ON f2.id = files_fts.rowid "
+                        "WHERE files_fts.path MATCH ? "
+                        "AND (CASE WHEN f2.dir_path IS NOT NULL AND f2.dir_path != '' "
+                        "  THEN SUBSTR(f2.path, LENGTH(f2.dir_path) + 2) ELSE f2.path END LIKE ? ESCAPE '\\')"
+                    )
+                    args_ex.extend([fts_q, like])
+                    where.append(f"f.id IN ({' UNION '.join(ramas_ex)})")
+                    args.extend(args_ex)
+                else:
+                    where.append(
+                        f"(f.id IN ({' UNION '.join(ramas_ex)}) "
+                        "OR (CASE WHEN f.dir_path IS NOT NULL AND f.dir_path != '' "
+                        "    THEN SUBSTR(f.path, LENGTH(f.dir_path) + 2) ELSE f.path END LIKE ? ESCAPE '\\'))"
+                    )
+                    args.extend(args_ex + [like])
             elif usar_fts:
                 fts_q = '"' + q.replace('"', '""') + '"'
-                where.append(
-                    "f.id IN ("
-                    "  SELECT rowid FROM files_fts WHERE path MATCH ? "
-                    "  UNION "
-                    "  SELECT ft2.file_id FROM file_tags ft2 JOIN tags t2 ON t2.id=ft2.tag_id "
-                    "    WHERE t2.name LIKE ? ESCAPE '\\' "
-                    "  UNION "
-                    "  SELECT fl3.file_id FROM face_links fl3 JOIN persons p3 ON p3.id=fl3.person_id "
-                    "    WHERE fl3.state!='rejected' AND p3.name LIKE ? ESCAPE '\\' "
-                    "  UNION "
-                    "  SELECT o2.file_id FROM file_tematica_override o2 "
-                    "    WHERE o2.tematica LIKE ? ESCAPE '\\' "
-                    "  UNION "
-                    "  SELECT a2.file_id FROM analyses a2 "
-                    "    WHERE a2.category LIKE ? ESCAPE '\\' "
-                    "      AND NOT EXISTS(SELECT 1 FROM file_tematica_override o2n WHERE o2n.file_id=a2.file_id)"
-                    ")"
-                )
-                args += [fts_q, like, like, like, like]
+                q_low = q.lower()
+                # Usar las temáticas distintas en memoria para evitar escanear 90k+ filas
+                # de `analyses` con `LIKE`: solo añadimos las ramas que realmente coinciden,
+                # usando el índice B-Tree `idx_analyses_category` con `IN (...)`.
+                ramas = [
+                    "SELECT rowid FROM files_fts WHERE path MATCH ?",
+                    "SELECT ft2.file_id FROM file_tags ft2 JOIN tags t2 ON t2.id=ft2.tag_id "
+                    "  WHERE t2.name LIKE ? ESCAPE '\\'",
+                    "SELECT fl3.file_id FROM face_links fl3 JOIN persons p3 ON p3.id=fl3.person_id "
+                    "  WHERE fl3.state!='rejected' AND p3.name LIKE ? ESCAPE '\\'",
+                ]
+                rama_args: list = [fts_q, like, like]
+                ov_match = [v for v in (temas_idx["ov_vals"] if temas_idx else ()) if q_low in v.lower()]
+                if ov_match:
+                    ph_ov = ",".join("?" * len(ov_match))
+                    ramas.append(f"SELECT o2.file_id FROM file_tematica_override o2 WHERE o2.tematica IN ({ph_ov})")
+                    rama_args.extend(ov_match)
+                an_match = [v for v in (temas_idx["an_vals"] if temas_idx else ()) if q_low in v.lower()]
+                if an_match:
+                    ph_an = ",".join("?" * len(an_match))
+                    ramas.append(
+                        f"SELECT a2.file_id FROM analyses a2 WHERE a2.category IN ({ph_an}) "
+                        "AND NOT EXISTS(SELECT 1 FROM file_tematica_override o2n WHERE o2n.file_id=a2.file_id)"
+                    )
+                    rama_args.extend(an_match)
+                where.append(f"f.id IN ({' UNION '.join(ramas)})")
+                args.extend(rama_args)
             else:
                 where.append(
                     "(f.path LIKE ? ESCAPE '\\' "
@@ -1554,10 +1805,26 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
                 args_page.extend([iv, iv, cid])
                 usar_cursor = True
 
+        # Caché rápida para la 1ª página por defecto de la galería (precalentada al arrancar)
+        es_p0_cacheable = (
+            offset == 0
+            and len(where) == 1
+            and where[0] == "f.in_trash = ?"
+            and not f.get("papelera")
+            and not f.get("carpeta")
+            and not f.get("q")
+            and orden_clave in ("recientes", "anadidos", "peso")
+        )
         # Deferred join: paginar primero solo `f.id` sobre índices de `files` y
         # luego unir `analyses` y `file_tematica_override` únicamente para los
         # 120-240 ids de la página (evita unir decenas de miles de filas descartadas).
         with self._cat() as cat:
+            firma_p0 = None
+            if es_p0_cacheable:
+                firma_p0 = (self._cat_firma_rapida(cat), orden_clave, limite)
+                p0c = self._listar_p0_cache
+                if p0c is not None and p0c[0] == firma_p0:
+                    return p0c[1]
             if f.get("carpeta"):
                 cat.ensure_dir_paths()
             if f.get("omitir_total") and offset > 0:
@@ -1576,7 +1843,10 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
                 ).fetchall()
             page_ids = [int(r["id"]) for r in id_rows]
             if not page_ids:
-                return {"items": [], "total": 0 if total is None else total}
+                res_vacio = {"items": [], "total": 0 if total is None else total}
+                if firma_p0 is not None:
+                    self._listar_p0_cache = (firma_p0, res_vacio)
+                return res_vacio
             ph = ",".join("?" * len(page_ids))
             rows_raw = cat.con.execute(
                 f"SELECT f.*, a.category, {_TEMATICA_EXPR} AS tematica, "
@@ -1593,7 +1863,10 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
                 self._media.precalentar_filas(rows)
             items = [self._item(cat, r) for r in rows]
             self._anotar_lote(cat, items)
-        return {"items": items, "total": total}
+            res = {"items": items, "total": total}
+            if firma_p0 is not None:
+                self._listar_p0_cache = (firma_p0, res)
+            return res
 
     def _item(self, cat: Catalog, r) -> dict:
         claves = r.keys()
@@ -1655,6 +1928,10 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
 
     def facetas(self) -> dict:
         with self._cat() as cat:
+            firma = self._cat_firma_rapida(cat)
+            cache = self._facetas_cache
+            if cache is not None and len(cache) == 3 and cache[2] == firma:
+                return cache[1]
             st = cat.con.execute(
                 "SELECT "
                 "(SELECT COUNT(*) FROM files) n_f, "
@@ -1671,8 +1948,8 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
                 int(st["n_an"]), int(st["n_ov"]), float(st["mx_ov"]),
                 int(st["n_tg"]), int(st["n_pe"]),
             )
-            cache = self._facetas_cache
             if cache is not None and cache[0] == clave:
+                self._facetas_cache = (clave, cache[1], firma)
                 return cache[1]
             out = {"categorias": [], "etiquetas": [], "personas": []}
             # Consulta rápida sobre `analyses` + `file_tematica_override` en vez de
@@ -1746,7 +2023,7 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
                         "nombrada": r["name"] is not None,
                         "n": int(r["n"]),
                     })
-            self._facetas_cache = (clave, out)
+            self._facetas_cache = (clave, out, firma)
             return out
 
     # --- detalle / miniaturas ------------------------------------------------------
@@ -1766,10 +2043,14 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
                 return {"ok": False, "mensaje": "Ese archivo ya no está en el catálogo."}
             if r["is_video"] and r["width"] is None:
                 # vídeos indexados antes de guardar dimensiones: backfill perezoso
-                # (antes salía «Dimensiones: —» en el panel del visor).
-                # _video_dims devuelve (ancho, alto, duración): la duración se
-                # completa SOLO si aún no hay (COALESCE), nunca pisa un valor real.
-                w2, h2, dur2 = _video_dims(Path(r["path"]))
+                # reutilizando la sonda single-flight de `_vcache` (evita importar
+                # PyTorch/core.organize y comparte lectura con `video_src`).
+                info_v = self._vcache.sondar(Path(r["path"]))
+                if info_v and info_v.get("w") and info_v.get("h"):
+                    w2, h2 = int(info_v["w"]), int(info_v["h"])
+                    dur2 = (float(info_v["duracion_ms"]) / 1000.0) if info_v.get("duracion_ms") else None
+                else:
+                    w2, h2, dur2 = _video_dims(Path(r["path"]))
                 if w2:
                     cat.con.execute(
                         "UPDATE files SET width=?, height=?, duration=COALESCE(duration, ?) "
@@ -1876,8 +2157,19 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
                 grande = thumbs.data_uri_cache(r["path"], fid, r["mtime"], 1280,
                                                self._dir_thumbs(), es_video=True)
             else:
-                grande = thumbs.data_uri(r["path"], fid, r["mtime"], 1280,
-                                         self._dir_thumbs(), es_video=False)
+                es_extrema = thumbs.es_proporcion_extrema(r["width"], r["height"], 2.2)
+                grande = None
+                if es_extrema and os.path.isfile(str(r["path"] or "")):
+                    try:
+                        base_img = self._servidor_media().url_imagenes
+                        if base_img:
+                            grande = f"{base_img}{fid}?m={int(r['mtime'] or 0)}"
+                    except Exception:
+                        grande = None
+                if grande is None:
+                    grande = thumbs.data_uri(r["path"], fid, r["mtime"], 1280,
+                                             self._dir_thumbs(), es_video=False,
+                                             preservar_ancho=es_extrema)
             similar = self._similares(cat, fid)
             quality = json.loads(r["quality"]) if r["quality"] else {}
         # Fase 4.1: el visor decide la fuente con video_src() (extensión +

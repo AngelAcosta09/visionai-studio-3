@@ -660,7 +660,7 @@
       }
       _guardarPerfilActivoLS(perfil);
       _quitarLoginOverlay();
-      window.location.href = window.location.pathname;
+      window.location.href = window.location.href.split("?")[0];
       return { ok: true, perfil };
     },
 
@@ -688,7 +688,7 @@
                 await apiLoc.remoto_guardar_perfil(pOk.url, pOk.token, pOk.nombre, true);
               }
               _guardarPerfilActivoLS(pOk);
-              window.location.href = window.location.pathname;
+              window.location.href = window.location.href.split("?")[0];
               return { ok: true };
             }
           }
@@ -714,7 +714,7 @@
       }
       _modo = "local";
       _perfil = null;
-      window.location.href = window.location.pathname;
+      window.location.href = window.location.href.split("?")[0];
     },
 
     descargarArchivo(fileId, nombre = "") {

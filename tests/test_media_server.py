@@ -23,7 +23,7 @@ def _catalogo(tmp_path: Path) -> Path:
     con = sqlite3.connect(ruta)
     con.execute("CREATE TABLE files (id INTEGER PRIMARY KEY, path TEXT NOT NULL,"
                 " is_video INTEGER NOT NULL DEFAULT 0, in_trash INTEGER NOT NULL DEFAULT 0,"
-                " mtime REAL NOT NULL DEFAULT 0)")
+                " mtime REAL NOT NULL DEFAULT 0, width INTEGER, height INTEGER)")
     con.commit()
     con.close()
     return ruta

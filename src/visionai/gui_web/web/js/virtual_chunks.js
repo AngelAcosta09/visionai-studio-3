@@ -110,13 +110,14 @@
 
   function crearHtmlColumna(gridId, items, renderItem, colW) {
     if (!items || !items.length) return "";
+    const rk = _envolverSkel(renderItem); // F11: skeleton por celda hasta cargar
     const bloques = [];
     for (let i = 0; i < items.length; i += CHUNK_SIZE) {
       const trozo = items.slice(i, i + CHUNK_SIZE);
-      const cid = registrarChunk(gridId, trozo, renderItem, colW, "mcol");
+      const cid = registrarChunk(gridId, trozo, rk, colW, "mcol");
       bloques.push(
         `<div class="mcol-chunk" data-cid="${cid}" data-mounted="1">` +
-        trozo.map(renderItem).join("") +
+        trozo.map(rk).join("") +
         `</div>`
       );
     }
@@ -125,15 +126,17 @@
 
   function anexarChunkEnColumna(colEl, gridId, items, renderItem, colW, rootThumb) {
     if (!colEl || !items || !items.length) return;
+    const rk = _envolverSkel(renderItem); // F11
     for (let i = 0; i < items.length; i += CHUNK_SIZE) {
       const trozo = items.slice(i, i + CHUNK_SIZE);
-      const cid = registrarChunk(gridId, trozo, renderItem, colW, "mcol");
+      const cid = registrarChunk(gridId, trozo, rk, colW, "mcol");
       const div = document.createElement("div");
       div.className = "mcol-chunk";
       div.dataset.cid = cid;
       div.dataset.mounted = "1";
-      div.innerHTML = trozo.map(renderItem).join("");
+      div.innerHTML = trozo.map(rk).join("");
       colEl.appendChild(div);
+      resolverCargando(div);
       if (typeof global.S === "object" && global.S && !global.S.thumbsBase && rootThumb && typeof global.observarThumbs === "function") {
         global.observarThumbs(div, rootThumb);
       }
@@ -143,16 +146,17 @@
   function crearHtmlGridUniforme(gridId, items, renderItem, _chunkHint = 36, gridClase = "grid-cards", anchoRef = 0) {
     limpiarGrid(gridId);
     if (!items || !items.length) return "";
+    const rk = _envolverSkel(renderItem); // F11
     const cols = _colsParaVgrid(anchoRef, gridId);
     const tam = Math.max(cols * VGRID_FILAS_POR_CHUNK, cols * 2);
-    _vgridConfig.set(String(gridId), {cols, gridClase, renderItem});
+    _vgridConfig.set(String(gridId), {cols, gridClase, renderItem: rk});
     const bloques = [];
     for (let i = 0; i < items.length; i += tam) {
       const trozo = items.slice(i, i + tam);
-      const cid = registrarChunk(gridId, trozo, renderItem, anchoRef || 960, "vgrid", {vcols: cols, gridClase});
+      const cid = registrarChunk(gridId, trozo, rk, anchoRef || 960, "vgrid", {vcols: cols, gridClase});
       bloques.push(
         `<div class="vgrid-chunk ${gridClase}" data-cid="${cid}" data-mounted="1">` +
-        trozo.map(renderItem).join("") +
+        trozo.map(rk).join("") +
         `</div>`
       );
     }
@@ -160,6 +164,7 @@
   }
 
   function _reconstruirVgridWrap(wrapEl, gridId, todosItems, renderItem, gridClase, rootThumb) {
+    renderItem = _envolverSkel(renderItem); // F11 (idempotente)
     const cols = _colsParaVgrid(wrapEl.clientWidth || 0, gridId);
     const tam = Math.max(cols * VGRID_FILAS_POR_CHUNK, cols * 2);
     limpiarGrid(gridId);
@@ -203,6 +208,7 @@
 
   function anexarGridUniforme(wrapEl, gridId, items, renderItem, _chunkHint = 36, gridClase = "folder-grid", rootThumb = null) {
     if (!wrapEl || !items || !items.length) return;
+    renderItem = _envolverSkel(renderItem); // F11 (idempotente)
     const cols = _colsParaVgrid(wrapEl.clientWidth || 0, gridId);
     const tam = Math.max(cols * VGRID_FILAS_POR_CHUNK, cols * 2);
     let cola = items.slice();
@@ -325,6 +331,7 @@
     }
     observarVgrids(sec);
     _restaurarImgsHibernadas(sec);
+    resolverCargando(sec); // F11: celdas restauradas cuya miniatura ya está en caché
     const mid = document.getElementById("mid");
     if (!mid) return;
     const chunks = sec.querySelectorAll(".mcol-chunk[data-cid], .vgrid-chunk[data-cid]");
@@ -675,6 +682,65 @@
     return {totalChunks, montados, itemsTotales, itemsMontados};
   }
 
+  /* ---- F11/C4 · Skeleton por celda -----------------------------------------
+     La figura de cada celda nace con data-cargando="1" + .ph-na (icono): el
+     shimmer y el icono los estila css con [data-cargando]. Al cargar la
+     miniatura, el listener de «load» (capture, más abajo) quita el atributo;
+     resolverCargando cubre las que ya estaban en caché (complete síncrono,
+     p. ej. tras hibernar/restaurar o al volver a una vista). Se aplica
+     envolviendo renderItem en cada entrada pública — las remontas por
+     chunks/páginas heredan el envoltorio. Idempotente: una celda ya
+     esquelizada no se vuelve a esquelizar. */
+  function _skelFig(raw, it) {
+    if (typeof raw !== "string" || raw.indexOf("<figure") !== 0 || raw.indexOf("data-cargando") >= 0) return raw;
+    const icId = (it && it.video) ? "i-film" : "i-image";
+    return raw
+      .replace("<figure ", '<figure data-cargando="1" ')
+      .replace(/(<figure[^>]*>)/,
+        `$1<span class="ph-na" aria-hidden="true"><svg class="ic"><use href="#${icId}"/></svg></span>`);
+  }
+  function _envolverSkel(renderItem) {
+    if (typeof renderItem !== "function") return renderItem;
+    return function (it) { return _skelFig(renderItem(it), it); };
+  }
+  function resolverCargando(raiz) {
+    if (!raiz || !raiz.querySelectorAll) return;
+    const celdas = raiz.querySelectorAll("[data-cargando]");
+    for (let i = 0; i < celdas.length; i++) {
+      const im = celdas[i].querySelector("img");
+      if (im && im.complete && im.naturalWidth > 0) {
+        /* N1: el icono .ph-na del esqueleto vive EN FLUJO (130 px) y empujaba
+           la foto a una franja inferior recortada por overflow:hidden — se
+           retira junto con el shimmer. Si la miniatura nunca carga, el icono
+           queda como placeholder (semántica correcta). */
+        celdas[i].removeAttribute("data-cargando");
+        const na = celdas[i].querySelector(".ph-na");
+        if (na) na.remove();
+      }
+    }
+  }
+  /* F11: «load» y «error» en fase de captura — cualquier miniatura de cualquier vista
+     (galería, álbum, papelera, duplicados, personas…) apaga el shimmer de su celda
+     en cuanto pinta o falla (evita animación shimmer infinita en GPU si falla una thumb). */
+  if (global.document && typeof global.document.addEventListener === "function") {
+    global.document.addEventListener("load", ev => {
+      const im = ev.target;
+      if (!im || im.tagName !== "IMG" || typeof im.closest !== "function") return;
+      const celda = im.closest("[data-cargando]");
+      if (celda) {
+        celda.removeAttribute("data-cargando");
+        const na = celda.querySelector(".ph-na");
+        if (na) na.remove();
+      }
+    }, true);
+    global.document.addEventListener("error", ev => {
+      const im = ev.target;
+      if (!im || im.tagName !== "IMG" || typeof im.closest !== "function") return;
+      const celda = im.closest("[data-cargando]");
+      if (celda) celda.removeAttribute("data-cargando");
+    }, true);
+  }
+
   global.VisionAIVirtual = {
     CHUNK_SIZE,
     VGRID_FILAS_POR_CHUNK,
@@ -697,6 +763,7 @@
     ubicarItem,
     ordenVisualGrid,
     estadisticas,
+    resolverCargando,
   };
 
   /* ==========================================================================
@@ -913,6 +980,7 @@
     }
     el.classList.remove("vpage-cargando", "vpage-error");
     el.innerHTML = _renderPaginaHtml(st, meta.items, p);
+    resolverCargando(el); // F11: miniaturas ya en caché → sin shimmer
     el.style.height = "";
     el.dataset.mounted = "1";
     meta.mounted = true;
@@ -964,7 +1032,7 @@
       numPages,
       avgAr,
       pxPorItem: 0,
-      renderItem,
+      renderItem: _envolverSkel(renderItem), // F11: páginas montadas/desmontadas conservan el esqueleto
       fetchPage,
       pages: new Map(),
       mountedSet: new Set([0]),

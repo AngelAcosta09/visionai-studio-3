@@ -11,7 +11,6 @@ from __future__ import annotations
 import json
 import sqlite3
 import ssl
-import struct
 import urllib.error
 import urllib.parse
 import urllib.request

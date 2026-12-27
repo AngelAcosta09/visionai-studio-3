@@ -27,6 +27,7 @@ import importlib.util
 import io
 import logging
 import math
+import os
 import struct
 import threading
 import time
@@ -163,6 +164,9 @@ def _crear_encoder_video(out_w: int, out_h: int, fps: int):
     ]
     if _ENC_PREFERIDO:
         candidatos.sort(key=lambda c: 0 if c[0] == _ENC_PREFERIDO else 1)
+    # NVENC rechaza resoluciones muy pequeñas (<160×128); saltar directo a libx264 ahorra ~300 ms
+    if out_w < 160 or out_h < 128:
+        candidatos = [c for c in candidatos if c[0] != "h264_nvenc"]
     disponibles = getattr(av, "codecs_available", set())
     ultimo_err = None
     for nombre, opts in candidatos:
@@ -239,6 +243,7 @@ class SesionVideoInterna:
         self._ic = None
         self._vs = None
         self._aus = None
+        self._usa_hw_dec = False
         self._rot_deg = 0
         self._pre_w = 0
         self._pre_h = 0
@@ -262,8 +267,9 @@ class SesionVideoInterna:
         _cargar_av()
         if av is None:
             raise RuntimeError("PyAV no disponible en este entorno.")
-        opts = {"probesize": "200000", "analyzeduration": "200000"}
+        opts = {"probesize": "2000000", "analyzeduration": "1000000"}
         ic = None
+        usa_hw = False
         # Intentar primero el decodificador HW que ya funcionó en este equipo
         orden_dev = ("cuda", "d3d11va", None)
         if _DEC_PROBE_DONE:
@@ -273,8 +279,10 @@ class SesionVideoInterna:
                 if dev is not None and HWAccel is not None:
                     hw = HWAccel(device_type=dev, allow_software_fallback=True)
                     ic = av.open(str(self.ruta), hwaccel=hw, options=opts)
+                    usa_hw = True
                 else:
                     ic = av.open(str(self.ruta), options=opts)
+                    usa_hw = False
                 if ic.streams.video:
                     if not _DEC_PROBE_DONE:
                         _DEC_PREFERIDO = dev
@@ -287,12 +295,32 @@ class SesionVideoInterna:
                     except Exception:
                         pass
                     ic = None
+                    usa_hw = False
         if ic is None or not ic.streams.video:
             raise RuntimeError("No se encontró pista de vídeo legible.")
+        # Si 2 MB no bastaron para leer dimensiones (metadatos muy largos o 4K/HDR),
+        # reabrir con sonda por defecto de FFmpeg para evitar caer en 2×2 px.
+        vs0 = ic.streams.video[0]
+        if int(vs0.codec_context.width or 0) <= 0 or int(vs0.codec_context.height or 0) <= 0:
+            try:
+                ic2 = av.open(str(self.ruta))
+                if ic2.streams.video and int(ic2.streams.video[0].codec_context.width or 0) > 0:
+                    try:
+                        ic.close()
+                    except Exception:
+                        pass
+                    ic = ic2
+                    usa_hw = False
+                else:
+                    ic2.close()
+            except Exception:
+                pass
         self._ic = ic
+        self._usa_hw_dec = usa_hw
         vs = ic.streams.video[0]
         try:
             vs.codec_context.thread_type = "AUTO"
+            vs.codec_context.thread_count = min(4, max(1, (os.cpu_count() or 4) // 2))
         except Exception:
             pass
         self._vs = vs
@@ -300,10 +328,18 @@ class SesionVideoInterna:
         self._tiene_audio = self._aus is not None
         if self._aus is not None:
             sr_orig = int(getattr(self._aus.codec_context, "sample_rate", 48000) or 48000)
+            ch_orig = int(getattr(self._aus.codec_context, "channels", 0) or 0)
+            prof_a = str(getattr(self._aus.codec_context, "profile", "") or "").lower()
             self._audio_sr = sr_orig if sr_orig in (44100, 48000) else 48000
+            # Solo copiar AAC directo cuando es AAC-LC mono/estéreo a 44.1/48 kHz;
+            # HE-AAC, 5.1 o tasas atípicas se recodifican a AAC-LC estéreo para que MSE nunca falle.
             self._audio_copia_aac = (
                 getattr(self._aus.codec_context, "name", "") == "aac"
                 and bool(getattr(self._aus.codec_context, "extradata", None))
+                and sr_orig in (44100, 48000)
+                and ch_orig in (1, 2)
+                and "he" not in prof_a
+                and "eld" not in prof_a
             )
 
         self._rot_deg = _rotacion_stream(vs)
@@ -344,6 +380,35 @@ class SesionVideoInterna:
         with self._cancel_lock:
             if self._abort_actual is not None:
                 self._abort_actual.set()
+
+    def _reabrir_cpu(self) -> bool:
+        """Reabre el demuxer en CPU multihilo cuando NVDEC/D3D11VA rechaza el códec."""
+        if av is None or self._cerrada:
+            return False
+        viejo = self._ic
+        try:
+            ic_cpu = av.open(str(self.ruta), options={"probesize": "2000000", "analyzeduration": "1000000"})
+            if not ic_cpu.streams.video:
+                ic_cpu.close()
+                return False
+            vs = ic_cpu.streams.video[0]
+            try:
+                vs.codec_context.thread_type = "AUTO"
+                vs.codec_context.thread_count = min(4, max(1, (os.cpu_count() or 4) // 2))
+            except Exception:
+                pass
+            self._ic = ic_cpu
+            self._vs = vs
+            self._aus = ic_cpu.streams.audio[0] if ic_cpu.streams.audio else None
+            self._usa_hw_dec = False
+            if viejo is not None:
+                try:
+                    viejo.close()
+                except Exception:
+                    pass
+            return True
+        except Exception:
+            return False
 
     def _crear_grafo_rotacion(self, template_frame):
         if self._rot_deg == 0:
@@ -459,110 +524,139 @@ class SesionVideoInterna:
             step_v_pts = max(1, int(round(90000 / self._fps)))
 
             try:
-                for pkt in self._ic.demux(*streams_demux):
-                    if cancelado():
-                        break
-                    if pkt.dts is None:
-                        continue
-                    if pkt.stream.type == "video":
-                        try:
-                            frames = pkt.decode()
-                        except Exception:
-                            continue
-                        for fr in frames:
-                            if cancelado():
-                                break
-                            ft = fr.time
-                            if ft is None:
-                                ft = t_base + (n_frames_v / self._fps) if t_base is not None else t_obj_s
-                            # Arrancar inmediatamente en el primer keyframe tras el seek
-                            # (evita decodificar decenas de fotogramas 4K en GOPs largos: <90 ms siempre).
-                            if t_base is None:
-                                t_base = ft
-                                start_ms_real = max(0, int(round(t_base * 1000.0)))
-                                if not headers_enviados:
-                                    headers_enviados = True
-                                    on_headers(self._codec_mime, start_ms_real, self._duracion_ms)
-                                    if buffer_previo:
-                                        on_chunk(b"".join(buffer_previo))
-                                        buffer_previo.clear()
-
-                            # Escalar a resolución óptima y convertir a yuv420p (8-bit SDR)
-                            fr_s = fr.reformat(width=self._pre_w, height=self._pre_h, format="yuv420p")
-                            if self._rot_deg != 0:
-                                if grafo is None:
-                                    grafo, g_src, g_snk = self._crear_grafo_rotacion(fr_s)
-                                if g_src is not None and g_snk is not None:
-                                    g_src.push(fr_s)
-                                    fr_u = g_snk.pull()
-                                else:
-                                    fr_u = fr_s
-                            else:
-                                fr_u = fr_s
-
-                            rel_pts = max(0, int(round((ft - t_base) * 90000)))
-                            if rel_pts <= ultimo_rel_v_pts:
-                                rel_pts = ultimo_rel_v_pts + step_v_pts
-                            ultimo_rel_v_pts = rel_pts
-
-                            # PTS estrictamente monótono dentro del encoder cálido (NVENC no tolera saltos atrás)
-                            self._enc_pts += step_v_pts
-                            fr_u.pts = self._enc_pts
-                            fr_u.time_base = Fraction(1, 90000)
-                            if n_frames_v == 0:
-                                fr_u.pict_type = av.video.frame.PictureType.I
-                            else:
-                                fr_u.pict_type = av.video.frame.PictureType.NONE
-
-                            enc_pkts = self._enc.encode(fr_u)
-                            for ep in enc_pkts:
-                                ep.stream = ov
-                                ep.time_base = Fraction(1, 90000)
-                                ep.pts = rel_pts
-                                ep.dts = rel_pts
-                                ep.duration = step_v_pts
-                                oc.mux(ep)
-                            n_frames_v += 1
-                    elif pkt.stream.type == "audio" and oa is not None and t_base is not None:
-                        if a_copia:
-                            at = float(pkt.pts * pkt.time_base) if (pkt.pts is not None and pkt.time_base) else None
-                            if at is None or at < (t_base - 0.03):
-                                continue
-                            tb_a = oa.time_base or pkt.time_base
-                            if tb_a is None:
-                                continue
-                            rel_a = max(0, int(round((at - t_base) / float(tb_a))))
-                            if rel_a <= ultimo_a_copy_pts:
-                                rel_a = ultimo_a_copy_pts + max(1, int(pkt.duration or 1024))
-                            ultimo_a_copy_pts = rel_a
-                            pkt.stream = oa
-                            pkt.pts = rel_a
-                            pkt.dts = rel_a
-                            pkt.time_base = tb_a
+                for intento_dec in (0, 1):
+                    errores_dec_v = 0
+                    pkts_v_sin_frame = 0
+                    reintentar_cpu = False
+                    for pkt in self._ic.demux(*streams_demux):
+                        if cancelado():
+                            break
+                        # No descartar paquetes con dts=None: en MKV/WebM hay paquetes válidos
+                        # sin dts, y al final del flujo el paquete vacío (dts=None, size=0)
+                        # es el que vacía los fotogramas retenidos en el decodificador multihilo.
+                        if pkt.stream.type == "video":
                             try:
-                                oc.mux(pkt)
+                                frames = pkt.decode()
                             except Exception:
-                                pass
-                        elif ar is not None and a_enc is not None:
-                            try:
-                                a_frames = pkt.decode()
-                            except Exception:
+                                errores_dec_v += 1
+                                if n_frames_v == 0 and self._usa_hw_dec and errores_dec_v >= 6:
+                                    reintentar_cpu = True
+                                    break
                                 continue
-                            for afr in a_frames:
+                            if not frames and n_frames_v == 0 and self._usa_hw_dec:
+                                pkts_v_sin_frame += 1
+                                if pkts_v_sin_frame >= 60:
+                                    reintentar_cpu = True
+                                    break
+                            for fr in frames:
                                 if cancelado():
                                     break
-                                at = afr.time
-                                if at is not None and at < (t_base - 0.03):
+                                ft = fr.time
+                                if ft is None:
+                                    ft = t_base + (n_frames_v / self._fps) if t_base is not None else t_obj_s
+                                # Arrancar inmediatamente en el primer keyframe tras el seek
+                                # (evita decodificar decenas de fotogramas 4K en GOPs largos: <90 ms siempre).
+                                if t_base is None:
+                                    t_base = ft
+                                    start_ms_real = max(0, int(round(t_base * 1000.0)))
+                                    if not headers_enviados:
+                                        headers_enviados = True
+                                        on_headers(self._codec_mime, start_ms_real, self._duracion_ms)
+                                        if buffer_previo:
+                                            on_chunk(b"".join(buffer_previo))
+                                            buffer_previo.clear()
+
+                                # Escalar a resolución óptima y convertir a yuv420p (8-bit SDR)
+                                fr_s = fr.reformat(width=self._pre_w, height=self._pre_h, format="yuv420p")
+                                if self._rot_deg != 0:
+                                    if grafo is None:
+                                        grafo, g_src, g_snk = self._crear_grafo_rotacion(fr_s)
+                                    if g_src is not None and g_snk is not None:
+                                        g_src.push(fr_s)
+                                        fr_u = g_snk.pull()
+                                    else:
+                                        fr_u = fr_s
+                                else:
+                                    fr_u = fr_s
+
+                                rel_pts = max(0, int(round((ft - t_base) * 90000)))
+                                if rel_pts <= ultimo_rel_v_pts:
+                                    rel_pts = ultimo_rel_v_pts + step_v_pts
+                                ultimo_rel_v_pts = rel_pts
+
+                                # PTS estrictamente monótono dentro del encoder cálido (NVENC no tolera saltos atrás)
+                                self._enc_pts += step_v_pts
+                                fr_u.pts = self._enc_pts
+                                fr_u.time_base = Fraction(1, 90000)
+                                if n_frames_v == 0:
+                                    fr_u.pict_type = av.video.frame.PictureType.I
+                                else:
+                                    fr_u.pict_type = av.video.frame.PictureType.NONE
+
+                                enc_pkts = self._enc.encode(fr_u)
+                                for ep in enc_pkts:
+                                    ep.stream = ov
+                                    ep.time_base = Fraction(1, 90000)
+                                    ep.pts = rel_pts
+                                    ep.dts = rel_pts
+                                    ep.duration = step_v_pts
+                                    oc.mux(ep)
+                                n_frames_v += 1
+                        elif pkt.stream.type == "audio" and oa is not None and t_base is not None:
+                            if a_copia:
+                                if not pkt.size or pkt.dts is None:
                                     continue
-                                if not a_iniciado:
-                                    a_iniciado = True
-                                    a_pts = max(0, int(round(((at if at is not None else t_base) - t_base) * self._audio_sr)))
-                                for rfr in ar.resample(afr):
-                                    rfr.pts = a_pts
-                                    rfr.time_base = Fraction(1, self._audio_sr)
-                                    a_pts += rfr.samples
-                                    for ep in a_enc.encode(rfr):
-                                        oc.mux(ep)
+                                at = float(pkt.pts * pkt.time_base) if (pkt.pts is not None and pkt.time_base) else None
+                                if at is None or at < (t_base - 0.03):
+                                    continue
+                                tb_a = oa.time_base or pkt.time_base
+                                if tb_a is None:
+                                    continue
+                                rel_a = max(0, int(round((at - t_base) / float(tb_a))))
+                                if rel_a <= ultimo_a_copy_pts:
+                                    rel_a = ultimo_a_copy_pts + max(1, int(pkt.duration or 1024))
+                                ultimo_a_copy_pts = rel_a
+                                pkt.stream = oa
+                                pkt.pts = rel_a
+                                pkt.dts = rel_a
+                                pkt.time_base = tb_a
+                                try:
+                                    oc.mux(pkt)
+                                except Exception:
+                                    pass
+                            elif ar is not None and a_enc is not None:
+                                try:
+                                    a_frames = pkt.decode()
+                                except Exception:
+                                    continue
+                                for afr in a_frames:
+                                    if cancelado():
+                                        break
+                                    at = afr.time
+                                    if at is not None and at < (t_base - 0.03):
+                                        continue
+                                    if not a_iniciado:
+                                        a_iniciado = True
+                                        a_pts = max(0, int(round(((at if at is not None else t_base) - t_base) * self._audio_sr)))
+                                    for rfr in ar.resample(afr):
+                                        rfr.pts = a_pts
+                                        rfr.time_base = Fraction(1, self._audio_sr)
+                                        a_pts += rfr.samples
+                                        for ep in a_enc.encode(rfr):
+                                            oc.mux(ep)
+
+                    if (reintentar_cpu or (n_frames_v == 0 and self._usa_hw_dec)) and not cancelado() and intento_dec == 0:
+                        if self._reabrir_cpu():
+                            try:
+                                self._ic.seek(target_us, any_frame=False, backward=True)
+                            except Exception:
+                                try:
+                                    self._ic.seek(0)
+                                except Exception:
+                                    break
+                            streams_demux = [self._vs] + ([self._aus] if oa is not None and self._aus is not None else [])
+                            continue
+                    break
 
                 if not cancelado() and n_frames_v > 0:
                     if not headers_enviados:

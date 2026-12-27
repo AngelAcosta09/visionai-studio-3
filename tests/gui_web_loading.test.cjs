@@ -143,7 +143,7 @@ test('existing library analysis is accessible without importing and starts with 
   h.sections.set('#analisisLista', {value:''});
   await h.run('renderIndexar(); toast = () => {}; arrancarPoll = () => { S.tareaActiva = true; }');
   assert.match(index.html, /data-accion="analizar-biblioteca"/);
-  assert.match(index.html, /ya catalogados/i);
+  assert.match(index.html, /ya (?:están )?catalogados/i);
   h.api.analizar_biblioteca = (...args) => { calls.push(args); return {ok:true}; };
   h.context.btn = {dataset:{accion:'analizar-biblioteca'}};
   await h.run('manejarAccion(btn)');

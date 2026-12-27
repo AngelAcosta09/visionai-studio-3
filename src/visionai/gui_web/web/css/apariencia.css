@@ -9,9 +9,9 @@
 #ddApariencia .dd-menu{left:auto;right:0}
 /* la barra superior debe pintar por encima del contenido de las vistas
    (el popover de apariencia abriría hacia abajo, tapado por el toolbar) */
-.topbar{position:relative;z-index:50}
+.topbar{position:relative;z-index:var(--z-topbar, 40)}
 #popApariencia .ap-dots{flex-direction:column;align-items:stretch;gap:2px}
-#popApariencia .dot-th{width:100%;height:auto;border-radius:9px;border:none;background:transparent;
+#popApariencia .dot-th{width:100%;height:auto;border-radius:9px;border:none;background:transparent;box-shadow:none;
   display:flex;align-items:center;gap:10px;padding:8px 10px;transition:none;cursor:pointer}
 #popApariencia .dot-th:hover{transform:none;background:var(--cap-hov,rgba(127,127,127,.12))}
 #popApariencia .dot-th.on{outline:none;box-shadow:inset 0 0 0 1.5px var(--acc2)}
@@ -22,5 +22,10 @@
 #popApariencia .dot-th[data-tema=hneu] .dot-sw{background:linear-gradient(135deg,#1A0000,#8B0000 60%,#FF5050)}
 #popApariencia .dot-th[data-tema=hyperglass] .dot-sw{background:linear-gradient(135deg,#C9BCFF,#9D8CFF 60%,#4B2E9E)}
 #popApariencia .dot-lbl{font-size:13px;color:var(--tx)}
-.ap-modo{display:flex;align-items:center;gap:8px;padding:2px 6px}
+.ap-modo{display:flex;flex-direction:column}
+#popApariencia .ap-modo-btn{width:100%;height:auto;border-radius:9px;border:none;background:transparent;box-shadow:none;
+  display:flex;align-items:center;gap:10px;padding:8px 10px;cursor:pointer;text-align:left;font:inherit;color:var(--tx)}
+#popApariencia .ap-modo-btn:hover{background:var(--cap-hov,rgba(127,127,127,.12))}
+#popApariencia .ap-modo-ic{width:18px;height:18px;display:inline-flex;align-items:center;justify-content:center;flex:none;color:var(--tx)}
+#popApariencia .ap-modo-ic .ic{width:16px;height:16px}
 .ap-modo-lbl{font-size:13px;color:var(--tx)}

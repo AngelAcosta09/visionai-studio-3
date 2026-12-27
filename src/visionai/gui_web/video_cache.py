@@ -253,6 +253,7 @@ class CacheVideos:
         self._lock = threading.Lock()
         self._hijos = {}      # fid -> {"estado","progreso","mensaje","thread"}
         self._sondas = {}     # (ruta, mtime_ns, tamaño) -> dict | None
+        self._sondas_en_curso: dict[tuple, threading.Event] = {}
         self._hls = {}        # fid -> estado del flujo HLS progresivo (Fase 4.3)
         self._hw_probed = False   # el sondeo de encoders ocurre una vez (Fase 4.2)
         self._hw_encoder = None   # (nombre, args) del encoder HW sondeado, o None
@@ -298,36 +299,41 @@ class CacheVideos:
             av_mod = video_engine.av
             if av_mod is None:
                 return None
-            with av_mod.open(
-                str(ruta),
-                options={"probesize": "200000", "analyzeduration": "200000"},
-            ) as ic:
-                vs = ic.streams.video[0] if ic.streams.video else None
-                aus = ic.streams.audio[0] if ic.streams.audio else None
-                v_codec = getattr(vs.codec_context, "name", None) if vs is not None else None
-                a_codec = getattr(aus.codec_context, "name", None) if aus is not None else None
-                w = int(vs.codec_context.width or 0) if vs is not None else 0
-                h = int(vs.codec_context.height or 0) if vs is not None else 0
-                pix = getattr(vs.codec_context, "pix_fmt", None) if vs is not None else None
-                cr_raw = getattr(vs.codec_context, "color_range", None) if vs is not None else None
-                # AVColorRange: 2 = JPEG / full-range ("pc"), 1 = MPEG / limited ("tv")
-                color_range = "pc" if cr_raw == 2 else ("tv" if cr_raw == 1 else None)
-                dur_ms = None
-                if ic.duration and ic.duration > 0:
-                    dur_ms = int(round(ic.duration / 1000.0))
-                elif vs is not None and vs.duration and vs.time_base:
-                    dur_ms = int(round(float(vs.duration * vs.time_base) * 1000.0))
-                if v_codec is None and a_codec is None:
-                    return None
-                return {
-                    "video": v_codec,
-                    "audio": a_codec,
-                    "w": w or None,
-                    "h": h or None,
-                    "pix": pix,
-                    "color_range": color_range,
-                    "duracion_ms": dur_ms,
-                }
+            # 2 MB / 1 s: suficiente para vídeos 4K/HDR o con átomos de metadatos grandes
+            # sin encarecer archivos pequeños; si aún así no lee dimensiones, reintentar sin tope.
+            for probe_opts in ({"probesize": "2000000", "analyzeduration": "1000000"}, {}):
+                with av_mod.open(str(ruta), options=probe_opts) as ic:
+                    vs = ic.streams.video[0] if ic.streams.video else None
+                    aus = ic.streams.audio[0] if ic.streams.audio else None
+                    v_codec = getattr(vs.codec_context, "name", None) if vs is not None else None
+                    a_codec = getattr(aus.codec_context, "name", None) if aus is not None else None
+                    w = int(vs.codec_context.width or 0) if vs is not None else 0
+                    h = int(vs.codec_context.height or 0) if vs is not None else 0
+                    pix = getattr(vs.codec_context, "pix_fmt", None) if vs is not None else None
+                    cr_raw = getattr(vs.codec_context, "color_range", None) if vs is not None else None
+                    # AVColorRange: 2 = JPEG / full-range ("pc"), 1 = MPEG / limited ("tv")
+                    color_range = "pc" if cr_raw == 2 else ("tv" if cr_raw == 1 else None)
+                    dur_ms = None
+                    if ic.duration and ic.duration > 0:
+                        dur_ms = int(round(ic.duration / 1000.0))
+                    elif vs is not None and vs.duration and vs.time_base:
+                        dur_ms = int(round(float(vs.duration * vs.time_base) * 1000.0))
+                    if vs is not None and (w <= 0 or h <= 0) and probe_opts:
+                        continue
+                    if v_codec is None and a_codec is None:
+                        if probe_opts:
+                            continue
+                        return None
+                    return {
+                        "video": v_codec,
+                        "audio": a_codec,
+                        "w": w or None,
+                        "h": h or None,
+                        "pix": pix,
+                        "color_range": color_range,
+                        "duracion_ms": dur_ms,
+                    }
+            return None
         except Exception:
             return None
 
@@ -335,8 +341,8 @@ class CacheVideos:
     def sondar(self, ruta):
         """{video, audio, w, h, pix, duracion_ms} en proceso vía PyAV (o ffprobe); None si falla.
 
-        Cached por (ruta, mtime, tamaño): el archivo puede cambiar sin
-        renombre y la clave lo detecta.
+        Cached por (ruta, mtime, tamaño) con single-flight para que `detalle()`
+        y `video_src()` en paralelo jamás abran dos veces el mismo vídeo en disco.
         """
         if not self.sondear_activo:
             return None
@@ -347,36 +353,53 @@ class CacheVideos:
         except OSError:
             return None
         clave = (str(ruta), st.st_mtime_ns, st.st_size)
+        esperar: threading.Event | None = None
+        mi_ev: threading.Event | None = None
         with self._lock:
             if clave in self._sondas:
                 return self._sondas[clave]
+            esperar = self._sondas_en_curso.get(clave)
+            if esperar is None:
+                mi_ev = threading.Event()
+                self._sondas_en_curso[clave] = mi_ev
+        if esperar is not None:
+            esperar.wait(timeout=10.0)
+            with self._lock:
+                if clave in self._sondas:
+                    return self._sondas[clave]
         info = None
-        if not self._ffprobe_custom:
-            info = self._sondar_pyav(ruta)
-        if info is None and self.ffprobe:
-            try:
-                p = subprocess.run(
-                    [self.ffprobe, "-v", "error",
-                     "-probesize", "500000", "-analyzeduration", "1000000",
-                     "-show_streams", "-show_format",
-                     "-of", "json", str(ruta)],
-                    capture_output=True, text=True, timeout=8,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-                if p.returncode == 0:
-                    data = json.loads(p.stdout or "{}")
-                    streams = data.get("streams", [])
-                    v = next((s for s in streams if s.get("codec_type") == "video"), {})
-                    a = next((s for s in streams if s.get("codec_type") == "audio"), {})
-                    dur = (data.get("format") or {}).get("duration")
-                    info = {"video": v.get("codec_name"), "audio": a.get("codec_name"),
-                            "w": v.get("width"), "h": v.get("height"),
-                            "pix": v.get("pix_fmt"),
-                            "color_range": v.get("color_range"),
-                            "duracion_ms": int(float(dur) * 1000) if dur else None}
-            except Exception:
-                _log.exception("ffprobe falló para %s", ruta)
-        with self._lock:
-            self._sondas[clave] = info
+        try:
+            if not self._ffprobe_custom:
+                info = self._sondar_pyav(ruta)
+            if info is None and self.ffprobe:
+                try:
+                    p = subprocess.run(
+                        [self.ffprobe, "-v", "error",
+                         "-probesize", "2000000", "-analyzeduration", "1000000",
+                         "-show_streams", "-show_format",
+                         "-of", "json", str(ruta)],
+                        capture_output=True, text=True, timeout=8,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                    if p.returncode == 0:
+                        data = json.loads(p.stdout or "{}")
+                        streams = data.get("streams", [])
+                        v = next((s for s in streams if s.get("codec_type") == "video"), {})
+                        a = next((s for s in streams if s.get("codec_type") == "audio"), {})
+                        dur = (data.get("format") or {}).get("duration")
+                        info = {"video": v.get("codec_name"), "audio": a.get("codec_name"),
+                                "w": v.get("width"), "h": v.get("height"),
+                                "pix": v.get("pix_fmt"),
+                                "color_range": v.get("color_range"),
+                                "duracion_ms": int(float(dur) * 1000) if dur else None}
+                except Exception:
+                    _log.exception("ffprobe falló para %s", ruta)
+            with self._lock:
+                self._sondas[clave] = info
+        finally:
+            if mi_ev is not None:
+                with self._lock:
+                    self._sondas_en_curso.pop(clave, None)
+                mi_ev.set()
         return info
 
     def es_nativo_web(self, info) -> bool:

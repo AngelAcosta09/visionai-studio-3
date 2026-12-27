@@ -77,16 +77,34 @@ function mejEstimar(src) {
   const tieneUltra = modelos.some(n => n.toLowerCase().includes("ultrasharp"));
   const tieneEsrgan = modelos.some(n => n.toLowerCase().includes("esrgan"));
   const motor = p === "seedvr2"
-    ? (hw.seedvr2 ? `${hw.seedvr2_etiqueta || "SeedVR2"} (Difusión local)` : "SeedVR2 (no detectado)")
+    ? (hw.seedvr2 ? (hw.seedvr2_etiqueta || "SeedVR2") : "SeedVR2 (no detectado)")
     : p === "viejos_7b"
-      ? (tieneUltra ? "4x-UltraSharp IA (CUDA FP16)" : (modelos.length ? `${modelos[0]} (CUDA FP16)` : "GPU CUDA / NVENC"))
+      ? (tieneUltra ? "Nitidez UltraSharp (IA)" : (modelos.length ? `${modelos[0]} (IA)` : "GPU · desentrelazado"))
       : p === "equilibrado_spandrel"
-        ? (tieneEsrgan ? "Real-ESRGAN x4plus IA (CUDA FP16)" : (modelos.length ? `${modelos[0]} (CUDA FP16)` : "GPU CUDA / NVENC"))
-        : (hw.nvenc ? "GPU CUDA + NVENC (rápido)" : "GPU CUDA / CPU");
+        ? (tieneEsrgan ? "Reconstrucción neuronal (IA)" : (modelos.length ? `${modelos[0]} (IA)` : "GPU · desentrelazado"))
+        : (hw.nvenc ? "GPU rápida (hardware)" : "GPU / CPU");
+  /* F2: el nombre del motor/códec sale del texto visible (lenguaje claro) y
+     baja al title del <b> del CTA (est.motorTitle, lo cablea el handler del
+     deslizador de fidelidad). */
+  const motorTitle = p === "seedvr2"
+    ? (hw.seedvr2
+        ? "Restauración por difusión real (SeedVR2) en ComfyUI local: la más lenta y la que más detalle recupera."
+        : "SeedVR2 no detectado: el motor de difusión local no está instalado; el backend usará el perfil disponible.")
+    : p === "viejos_7b"
+      ? (tieneUltra
+          ? "Red neuronal 4x-UltraSharp en GPU (CUDA FP16)."
+          : (modelos.length ? `Red neuronal ${modelos[0]} en GPU (CUDA FP16).` : "Sin pesos UltraSharp: desentrelazado bwdif + escalado en GPU (CUDA / NVENC)."))
+      : p === "equilibrado_spandrel"
+        ? (tieneEsrgan
+            ? "Real-ESRGAN x4plus en GPU (CUDA FP16): reconstrucción neuronal de detalle real."
+            : (modelos.length ? `Red neuronal ${modelos[0]} en GPU (CUDA FP16).` : "Sin pesos: desentrelazado bwdif + escalado en GPU (CUDA / NVENC)."))
+        : (hw.nvenc
+            ? "Codificación por hardware (NVENC): máxima velocidad, menos reconstrucción neuronal."
+            : "Sin codificador por hardware: mezcla GPU y CPU.");
   const lote = (S.mej.lote && S.mej.lote.length) ? S.mej.lote : (src ? [src] : []);
   const totalSeg = lote.reduce((acc, it) => acc + mejEstimarItemSeg(it, hw), 0);
   const tiempo = mejFmtTiempoEst(totalSeg, lote.length);
-  return {tiempo, vram: vramTxt, motor};
+  return {tiempo, vram: vramTxt, motor, motorTitle};
 }
 
 function mejResetPreviews(limpiarImagen = true) {
@@ -383,8 +401,8 @@ function renderMejorarCola() {
     `<div class="card glass"><h3>Cola con reanudación</h3>` +
     `<p class="mu" style="font-size:11.5px;margin-bottom:10px">Cada bloque de 15 s se guarda en disco: puedes pausar y reanudar otro día sin perder progreso.</p>` +
     jobsHtml + `</div>` +
-    `<div class="card glass"><h3>${esc(hw.gpu || "Hardware local")}</h3>` +
-    `<p class="mu" style="font-size:12px">${hw.cuda ? `CUDA activo (${hw.vram_libre_gb || 0}/${hw.vram_total_gb || 0} GB VRAM libres)` : "Sin CUDA detectado"}${hw.nvenc ? " · NVENC activo" : ""}. Al terminar se libera la VRAM automáticamente.</p></div>`;
+    `<div class="card glass mej-hw"><h3>${esc(hw.gpu || "Hardware local")}</h3>` +
+    `<p class="mu" style="font-size:12px" title="CUDA: motores neuronales y de vídeo en la GPU. NVENC: codificador de vídeo por hardware. VRAM: memoria de vídeo.">${hw.cuda ? `CUDA activo (${hw.vram_libre_gb || 0}/${hw.vram_total_gb || 0} GB VRAM libres)` : "Sin CUDA detectado"}${hw.nvenc ? " · NVENC activo" : ""}. Al terminar se libera la VRAM automáticamente.</p></div>`;
   decorarPanelDerecho(el);
   if (window.SaturnMobile && typeof window.SaturnMobile.sincronizarColaMejorar === "function") {
     window.SaturnMobile.sincronizarColaMejorar();
@@ -443,6 +461,17 @@ function pintaVistaMejorar() {
   const bannerEstWrap = `<div class="panel glass mej-status-banner" id="mejEstadoBanner" ${bannerEstHtml ? "" : "hidden"}>${bannerEstHtml}</div>`;
 
   if (!src) {
+    /* F20: el estado vacío sin contexto → tarjeta .mej-hw con el hardware que
+       expone la API (mejora_info → estado_hardware: cuda, gpu, vram, nvenc,
+       spandrel/pesos, ort_provider) + «Mejoradas recientemente» con las
+       copias «listo» que ya trae la cola. */
+    const chipCuda = hw.cuda
+      ? `<span class="srv-chip on" title="Motores neuronales y de vídeo ejecutándose en la GPU">${ic("sparkles")} CUDA · ${hw.vram_libre_gb || 0}/${hw.vram_total_gb || 0} GB VRAM</span>`
+      : `<span class="srv-chip" title="Sin GPU CUDA detectada: los motores usan la CPU">${ic("server")} Sin CUDA</span>`;
+    const chipSr = (hw.spandrel || hw.pesos_spandrel)
+      ? `<span class="srv-chip on" title="Red neuronal de superresolución lista (pesos instalados)">${ic("check")} Superresolución</span>`
+      : `<span class="srv-chip" title="Faltan los pesos del modelo de superresolución; se descargan con el indexado">${ic("info")} Superresolución sin pesos</span>`;
+    const mejoradas = (S.mej.cola || []).filter(j => j.estado === "listo").slice(0, 5);
     sec.innerHTML =
       `<div class="greet"><div class="gtext"><h1>Mejorar con IA</h1>` +
       `<p>Restauración local en GPU (${esc(hw.gpu || "local")}) de vídeos y fotos sin tocar tus originales.</p></div></div>` +
@@ -452,7 +481,26 @@ function pintaVistaMejorar() {
             `<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">` +
             `<button class="btn pri" data-accion="mej-elegir-galeria">${ic("grid")} Elegir en la galería</button>` +
             `<button class="btn" data-accion="mej-elegir-album">${ic("book")} Elegir álbum completo</button>` +
-            `</div>`);
+            `</div>`) +
+      /* F20/C14: hardware del equipo con chips etiquetados (mismo componente
+         .srv-chip que el panel servidor de Ajustes). */
+      `<div class="card glass mej-hw" style="margin-top:14px"><h3>${ic("server")} ${esc(hw.gpu || "Hardware local")}</h3>` +
+      `<p style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 6px">${chipCuda}${chipSr}${hw.nvenc
+        ? `<span class="srv-chip on" title="Codificador de vídeo por hardware (NVENC): codificación rápida en GPU">${ic("film")} NVENC</span>`
+        : `<span class="srv-chip" title="Sin codificador por hardware: la codificación usa la CPU">${ic("film")} NVENC no disponible</span>`}</p>` +
+      `<span class="mu" style="font-size:11.5px" title="Provider ONNX Runtime: ${esc(hw.ort_provider || "CPU")}">Cómputo: ${String(hw.ort_provider || "").startsWith("CUDA") ? "GPU (CUDA)" : "CPU — la GPU entra en las mejoras"}. Al terminar cada trabajo se libera la VRAM automáticamente.</span></div>` +
+      /* F20: «Mejoradas recientemente» — data-accion existentes reubicadas
+         (mej-abrir-copia / mostrar-ruta), sin inventar acciones. */
+      (mejoradas.length
+        ? `<div class="sec-head" style="margin-top:16px"><h2>Mejoradas recientemente</h2><span class="mu">últimas copias generadas en este equipo</span></div>` +
+          `<div class="card glass">` + mejoradas.map(j =>
+            `<div class="dup-row"><span class="meta"><b class="mono" style="font-size:11px" title="${esc(j.salida_path || j.nombre || "")}">${esc(j.nombre || "Copia mejorada")}</b>` +
+            `<span>${esc(j.perfil || "restauración")} · salida en mejoradas/</span></span>` +
+            `<span class="dup-btns">` +
+            (j.salida_file_id ? `<button class="mini" data-accion="mej-abrir-copia" data-id="${j.salida_file_id}" data-r="${esc(j.salida_path || "")}" title="Abrir la copia mejorada">${ic("eye")} Abrir</button>` : "") +
+            (j.salida_path ? `<button class="mini" data-accion="mostrar-ruta" data-r="${esc(j.salida_path)}" title="Mostrar en su carpeta">${ic("external")} Carpeta</button>` : "") +
+            `</span></div>`).join("") + `</div>`
+        : "");
     renderMejorarCola();
     return;
   }
@@ -529,48 +577,80 @@ function pintaVistaMejorar() {
           `<span class="mono" style="font-size:12px;color:var(--mu)">${mejFmtSeg(S.mej.scrubSec)}${dur > 0 ? " / " + mejFmtSeg(dur) : ""}</span>` +
         `</div>`
       : "") +
-    `<div class="mej-profiles">` +
-      `<button class="mej-prof ${S.mej.perfil === "equilibrado_spandrel" ? "on" : ""}" data-accion="mej-perfil" data-v="equilibrado_spandrel">` +
-        `<div class="p-head"><span>Real-ESRGAN x4plus (IA)</span><span class="p-badge">${(hw.modelos_sr || []).some(n => n.toLowerCase().includes("esrgan")) ? "IA CUDA FP16" : "sin pesos"}</span></div>` +
-        `<span class="p-sub">Red neuronal real fotograma a fotograma (23 bloques RRDB). Reconstruye texturas, nitidez y detalle natural en fotos y vídeos.</span>` +
-      `</button>` +
-      `<button class="mej-prof ${S.mej.perfil === "viejos_7b" ? "on" : ""}" data-accion="mej-perfil" data-v="viejos_7b">` +
-        `<div class="p-head"><span>4x-UltraSharp · Vídeos viejos</span><span class="p-badge">${(hw.modelos_sr || []).some(n => n.toLowerCase().includes("ultrasharp")) ? "UltraSharp IA" : "bwdif + GPU"}</span></div>` +
-        `<span class="p-sub">Pre-limpieza + red neuronal 4x-UltraSharp en GPU para máxima nitidez en grabaciones antiguas, borrosas o comprimidas.</span>` +
-      `</button>` +
-      `<button class="mej-prof ${S.mej.perfil === "seedvr2" ? "on" : ""}" data-accion="mej-perfil" data-v="seedvr2">` +
-        `<div class="p-head"><span>SeedVR2 Difusión (Pesada)</span><span class="p-badge">${hw.seedvr2 ? esc(hw.seedvr2_etiqueta || "SeedVR2 listo") : "no instalado"}</span></div>` +
-        `<span class="p-sub">Restauración pesada por difusión real (ComfyUI local 127.0.0.1). Más lenta, pero recupera detalle extremo en vídeos muy degradados.</span>` +
-      `</button>` +
-      `<button class="mej-prof ${S.mej.perfil === "rapido_gpu" ? "on" : ""}" data-accion="mej-perfil" data-v="rapido_gpu">` +
-        `<div class="p-head"><span>GPU Rápido (NVENC)</span><span class="p-badge">Ágil</span></div>` +
-        `<span class="p-sub">Restauración rápida acelerada por NVENC (ideal si prefieres velocidad sobre reconstrucción neuronal profunda).</span>` +
-      `</button>` +
-    `</div>` +
-    `<div class="mej-opts-grid">` +
-      `<div class="panel glass">` +
-        `<label class="lab">Resolución de salida</label>` +
-        `<div class="seg" style="margin-bottom:10px;flex-wrap:wrap">` +
-          `<button class="chip ${S.mej.salida === "1080p" ? "on" : ""}" data-accion="mej-salida" data-v="1080p">1080p (óptimo)</button>` +
-          `<button class="chip ${S.mej.salida === "4k_hibrido" ? "on" : ""}" data-accion="mej-salida" data-v="4k_hibrido">4K rápido</button>` +
-          `<button class="chip ${S.mej.salida === "4k_nativo" ? "on" : ""}" data-accion="mej-salida" data-v="4k_nativo">4K nativo</button>` +
-        `</div>` +
-        `<label class="lab" id="mejFidLbl">Fidelidad y nitidez (${S.mej.fidelidad}%)</label>` +
-        `<input type="range" id="mejFid" min="20" max="100" value="${S.mej.fidelidad}" style="width:100%;accent-color:var(--acc1)">` +
-        `<div style="display:flex;justify-content:space-between;font-size:11px;color:var(--mu);margin-top:3px"><span>Más conservador</span><span>Máximo detalle</span></div>` +
-      `</div>` +
-      `<div class="panel glass">` +
-        `<div class="mej-toggle-row"><div><b>Desentrelazar (VHS / MiniDV · bwdif)</b><small>Elimina rayas horizontales antes de restaurar</small></div><button class="mej-switch ${S.mej.desentrelazar ? "on" : ""}" data-accion="mej-tog" data-v="desentrelazar" aria-label="Desentrelazar"></button></div>` +
-        `<div class="mej-toggle-row"><div><b>Conservar audio original (-c:a copy)</b><small>Sin pérdida ni desincronización</small></div><button class="mej-switch ${S.mej.audioCopy ? "on" : ""}" data-accion="mej-tog" data-v="audioCopy" aria-label="Audio original"></button></div>` +
-        `<div class="mej-toggle-row"><div><b>Suavizar movimiento a 60 fps</b><small>Opcional para grabaciones antiguas a 24/30 fps</small></div><button class="mej-switch ${S.mej.rife60 ? "on" : ""}" data-accion="mej-tog" data-v="rife60" aria-label="60 fps"></button></div>` +
-      `</div>` +
-    `</div>` +
+    (() => {
+      /* F21: la selección de modelo pedía 11 variables sin guía → badge
+         «Recomendado» en el perfil que mejor casa con el hardware real y lo
+         pesado (SeedVR2, resolución, fidelidad, códecs) colapsado en un
+         .mej-adv plegable (summary + un solo hijo, contrato css C14). La
+         estimación de tiempo ya vive junto al CTA (.mej-cta-bar). */
+      const modelosSr = (hw.modelos_sr || []).map(n => String(n).toLowerCase());
+      const recPerfil = modelosSr.some(n => n.includes("esrgan")) ? "equilibrado_spandrel"
+        : modelosSr.length ? "viejos_7b"
+        : (hw.nvenc ? "rapido_gpu" : "viejos_7b");
+      const titRec = {
+        equilibrado_spandrel: "El que mejor casa con tu equipo: hay pesos de superresolución (Real-ESRGAN) y CUDA disponible — máxima reconstrucción neuronal.",
+        viejos_7b: "El que mejor casa con tu equipo: con los pesos y códecs disponibles es el mejor equilibrio de nitidez para grabaciones reales.",
+        rapido_gpu: "El que mejor casa con tu equipo: sin pesos neuronales pero con codificador por hardware (NVENC) — velocidad máxima.",
+      };
+      const badge = v => (recPerfil === v
+        ? `<span class="mej-badge" title="${esc(titRec[v] || "Recomendado para tu equipo")}">${ic("sparkles")} Recomendado</span>`
+        : "");
+      const hayEsrgan = (hw.modelos_sr || []).some(n => n.toLowerCase().includes("esrgan"));
+      const hayUltra = (hw.modelos_sr || []).some(n => n.toLowerCase().includes("ultrasharp"));
+      return `<div class="mej-profiles">` +
+        `<button class="mej-prof ${S.mej.perfil === "equilibrado_spandrel" ? "on" : ""}" data-accion="mej-perfil" data-v="equilibrado_spandrel">` +
+          badge("equilibrado_spandrel") +
+          `<div class="p-head"><span>Real-ESRGAN x4plus (IA)</span><span class="p-badge" title="${hayEsrgan ? "Red neuronal en GPU con precisión mixta FP16" : "Faltan los pesos del modelo neuronal; se descargan con el indexado"}">${hayEsrgan ? "IA CUDA FP16" : "sin pesos"}</span></div>` +
+          `<span class="p-sub">Red neuronal real fotograma a fotograma (23 bloques RRDB). Reconstruye texturas, nitidez y detalle natural en fotos y vídeos.</span>` +
+        `</button>` +
+        `<button class="mej-prof ${S.mej.perfil === "viejos_7b" ? "on" : ""}" data-accion="mej-perfil" data-v="viejos_7b">` +
+          badge("viejos_7b") +
+          `<div class="p-head"><span>4x-UltraSharp · Vídeos viejos</span><span class="p-badge" title="${hayUltra ? "Pesos 4x-UltraSharp ejecutándose en CUDA FP16" : "Sin pesos UltraSharp: desentrelazado bwdif + escalado en GPU"}">${hayUltra ? "UltraSharp IA" : "bwdif + GPU"}</span></div>` +
+          `<span class="p-sub">Pre-limpieza + red neuronal 4x-UltraSharp en GPU para máxima nitidez en grabaciones antiguas, borrosas o comprimidas.</span>` +
+        `</button>` +
+        `<button class="mej-prof ${S.mej.perfil === "rapido_gpu" ? "on" : ""}" data-accion="mej-perfil" data-v="rapido_gpu">` +
+          badge("rapido_gpu") +
+          `<div class="p-head"><span title="Codificación acelerada por hardware (NVENC / h264_nvenc)">GPU Rápido</span><span class="p-badge" title="Codificación por hardware (NVENC): rápida, menos reconstrucción neuronal">Ágil</span></div>` +
+          `<span class="p-sub">Restauración rápida acelerada por hardware (ideal si prefieres velocidad sobre reconstrucción neuronal profunda).</span>` +
+        `</button>` +
+        /* SeedVR2 vive dentro del plegable: es el perfil pesado. Si está
+           activo, el summary lo anuncia y el panel arranca abierto. */
+        `<details class="mej-adv"${S.mej.perfil === "seedvr2" ? " open" : ""}>` +
+          `<summary>Opciones avanzadas — ${S.mej.perfil === "seedvr2" ? "SeedVR2 (activo), " : ""}resolución, fidelidad y códecs</summary>` +
+          `<div>` +
+            `<button class="mej-prof ${S.mej.perfil === "seedvr2" ? "on" : ""}" data-accion="mej-perfil" data-v="seedvr2">` +
+              `<div class="p-head"><span>SeedVR2 Difusión (Pesada)</span><span class="p-badge" title="${hw.seedvr2 ? "Motor de difusión local (ComfyUI en 127.0.0.1)" : "Falta instalar SeedVR2"}">${hw.seedvr2 ? esc(hw.seedvr2_etiqueta || "SeedVR2 listo") : "no instalado"}</span></div>` +
+              `<span class="p-sub">Restauración pesada por difusión real (ComfyUI local 127.0.0.1). Más lenta, pero recupera detalle extremo en vídeos muy degradados.</span>` +
+            `</button>` +
+            `<div class="mej-opts-grid">` +
+              `<div class="panel glass">` +
+                `<label class="lab">Resolución de salida</label>` +
+                `<div class="seg" style="margin-bottom:10px;flex-wrap:wrap">` +
+                  `<button class="chip ${S.mej.salida === "1080p" ? "on" : ""}" data-accion="mej-salida" data-v="1080p">1080p (óptimo)</button>` +
+                  `<button class="chip ${S.mej.salida === "4k_hibrido" ? "on" : ""}" data-accion="mej-salida" data-v="4k_hibrido">4K rápido</button>` +
+                  `<button class="chip ${S.mej.salida === "4k_nativo" ? "on" : ""}" data-accion="mej-salida" data-v="4k_nativo">4K nativo</button>` +
+                `</div>` +
+                `<label class="lab" id="mejFidLbl">Fidelidad y nitidez (${S.mej.fidelidad}%)</label>` +
+                `<input type="range" id="mejFid" min="20" max="100" value="${S.mej.fidelidad}" style="width:100%;accent-color:var(--acc1)">` +
+                `<div style="display:flex;justify-content:space-between;font-size:11px;color:var(--mu);margin-top:3px"><span>Más conservador</span><span>Máximo detalle</span></div>` +
+              `</div>` +
+              `<div class="panel glass">` +
+                /* F2: bwdif / -c:a copy / RIFE salen del texto visible y van
+                   al title; el cuerpo queda en lenguaje claro. */
+                `<div class="mej-toggle-row"><div><b title="Reconstruye las líneas entrelazadas del vídeo VHS/MiniDV (filtro bwdif de ffmpeg) antes de restaurar">Desentrelazar (VHS / MiniDV)</b><small>Elimina rayas horizontales antes de restaurar</small></div><button class="mej-switch ${S.mej.desentrelazar ? "on" : ""}" data-accion="mej-tog" data-v="desentrelazar" aria-label="Desentrelazar"></button></div>` +
+                `<div class="mej-toggle-row"><div><b title="El audio se copia sin recodificar (-c:a copy): sin pérdida ni desincronización">Conservar audio original</b><small>Sin pérdida ni desincronización</small></div><button class="mej-switch ${S.mej.audioCopy ? "on" : ""}" data-accion="mej-tog" data-v="audioCopy" aria-label="Audio original"></button></div>` +
+                `<div class="mej-toggle-row"><div><b title="Interpolación de fotogramas a 60 fps (RIFE): el doble de fluidez, el doble de tiempo">Suavizar movimiento a 60 fps</b><small>Opcional para grabaciones antiguas a 24/30 fps</small></div><button class="mej-switch ${S.mej.rife60 ? "on" : ""}" data-accion="mej-tog" data-v="rife60" aria-label="60 fps"></button></div>` +
+              `</div>` +
+            `</div>` +
+          `</div>` +
+        `</details>`;
+    })() +
     `<div class="panel glass mej-cta-bar">` +
       `<div>` +
         `<div class="mej-est">` +
           `<div><span>Tiempo estimado</span><b id="mejEstTiempo">${esc(est.tiempo)}</b></div>` +
           `<div><span>Hardware</span><b>${esc(est.vram)}</b></div>` +
-          `<div><span>Motor</span><b id="mejEstMotor">${esc(est.motor)}</b></div>` +
+          `<div><span>Motor</span><b id="mejEstMotor" title="${esc(est.motorTitle || "")}">${esc(est.motor)}</b></div>` +
         `</div>` +
         `<div class="mej-safe-note">● Original protegido · la copia se guarda en mejoradas/ y se enlaza en tu catálogo</div>` +
       `</div>` +
@@ -619,7 +699,7 @@ function pintaVistaMejorar() {
     const tEl = $("#mejEstTiempo");
     if (tEl) tEl.textContent = estNuevo.tiempo;
     const mEl = $("#mejEstMotor");
-    if (mEl) mEl.textContent = estNuevo.motor;
+    if (mEl) { mEl.textContent = estNuevo.motor; mEl.title = estNuevo.motorTitle || ""; }
   });
   renderMejorarCola();
 }

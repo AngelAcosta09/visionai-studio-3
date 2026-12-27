@@ -298,7 +298,6 @@ def test_contratos_ui_selbar_arrastre_estimacion_y_video_dual():
     assert 'case "subcarp-desvincular-lote":' in js
     assert 'function quitarItemsEnSitio(' in js
     assert 'function actualizarFavoritoEnSitio(' in js
-    assert 'function actualizarFavoritoEnSitio(' in js
     assert 'function refrescarBloqueSubcarpEnSitio(' in js
     assert '.sc-chk-btn' in css
     assert '.subcarp-batch' in css
@@ -308,7 +307,7 @@ def test_contratos_ui_selbar_arrastre_estimacion_y_video_dual():
     assert 'id="btnSubirArriba"' in html
     assert 'data-accion="subir-arriba"' in html
     assert '.btn-top' in css
-    assert '#bibliotecaResumen{display:block;font-size:10.5px;color:var(--mu);white-space:normal' in css
+    assert '#bibliotecaResumen{display:block;font-size:11px;color:var(--mu);white-space:normal' in css
     assert 'papelera_vaciar_tarea' in js
     assert 'case "subir-arriba":' in js
     assert '#bibliotecaPeso' in js
@@ -318,7 +317,7 @@ def test_contratos_ui_selbar_arrastre_estimacion_y_video_dual():
     assert 'data-vista="indexar"' not in html
     assert html.index('data-vista="duplicados"') < html.index('data-vista="mejorar"')
     assert 'id="i-book"' in html
-    assert '<a href="#" data-vista="albumes" title="Álbumes"><svg class="ic"><use href="#i-book"/></svg>' in html
+    assert '<a href="#" data-vista="albumes" aria-label="Álbumes"><svg class="ic"><use href="#i-book"/></svg>' in html
     assert 'if (col !== "0") b.classList.add("nav-colapsada")' in html
     assert 'id="ajSeccionIndexar"' in js
     assert 'renderGestorArchivos' in js
@@ -1454,7 +1453,7 @@ def test_personas_scroll_borrado_visor_scroll_y_responsive():
     1) persona-borrar usa actualizarTarjetasPersonasEnSitio (no reaparece tras hibernar/volver).
     2) _restaurarIndiceScroll + VisionAIVirtual.ubicarItem anclan la tarjeta al salir de una persona.
     3) Visor con .visor-info-scroll desplazable + .visor-acc fija + filas agrupadas .visor-face-row.
-    4) Responsive: la barra lateral nunca desaparece (rail compacto <=820px) y el visor adapta a <=860px / <=680px alto.
+    4) Responsive: la barra lateral nunca desaparece (rail compacto <=768px) y el visor adapta a <=768px / <=680px alto.
     """
     web_dir = Path(__file__).resolve().parent.parent / "src" / "visionai" / "gui_web" / "web"
     app_js = _leer_js_web()
@@ -1484,8 +1483,8 @@ def test_personas_scroll_borrado_visor_scroll_y_responsive():
 
     # 4) Responsive en ventanas estrechas y bajas
     assert ".col-side{display:none}" not in css
-    assert "@media (max-width: 860px)" in css
-    assert "@media (max-height: 680px)" in css
+    assert "@media (max-width:768px)" in css or "@media (max-width: 768px)" in css
+    assert "@media (max-height:680px)" in css or "@media (max-height: 680px)" in css
 
 
 def test_reasignar_persona_y_recuadro_rostro_manual_con_deshacer(tmp_path):
@@ -1499,7 +1498,7 @@ def test_reasignar_persona_y_recuadro_rostro_manual_con_deshacer(tmp_path):
         fid2 = cat.add_file(f2, is_video=False, width=300, height=240, mtime=11.0, size=f2.stat().st_size)
         p_ana = cat.create_person("Ana")
         p_luis = cat.create_person("Luis")
-        lid_a = cat.add_face_link(fid1, (10, 10, 80, 80), person_id=p_ana, state="auto")
+        cat.add_face_link(fid1, (10, 10, 80, 80), person_id=p_ana, state="auto")
         lid_fp = cat.add_face_link(fid2, (5, 5, 30, 30), person_id=None, state="auto")
 
     api = Api(cat_path, salida=tmp_path / "out_mf")
@@ -1942,7 +1941,6 @@ def test_asociar_foto_sin_rostro_y_library_analysis_state_real(tmp_path):
         api.cerrar()
 
     # Contratos JS: _visorDetalleObtener definido y arrastre de mover en Carpetas solo con Ctrl
-    root = Path(__file__).resolve().parent.parent
     app_js = _leer_js_web()
     assert "async function _visorDetalleObtener(" in app_js
     assert "if (ev.ctrlKey && !enCheck && !ev.shiftKey && !esRaizSinPadre)" in app_js

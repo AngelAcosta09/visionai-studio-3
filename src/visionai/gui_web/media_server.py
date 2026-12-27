@@ -274,14 +274,14 @@ class _Handler(BaseHTTPRequestHandler):
             if pool is not None:
                 con = pool.obtener()
                 fila = con.execute(
-                    "SELECT id, path, is_video, mtime, in_trash FROM files WHERE id = ?",
+                    "SELECT id, path, is_video, mtime, in_trash, width, height FROM files WHERE id = ?",
                     (int(file_id),),
                 ).fetchone()
             else:
                 con = _conectar(self.server.ruta_catalogo)
                 try:
                     fila = con.execute(
-                        "SELECT id, path, is_video, mtime, in_trash FROM files WHERE id = ?",
+                        "SELECT id, path, is_video, mtime, in_trash, width, height FROM files WHERE id = ?",
                         (int(file_id),),
                     ).fetchone()
                 finally:
@@ -356,6 +356,10 @@ class _Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/thumb/([A-Za-z0-9_-]+)/(\d+)", path)
         if m and secrets.compare_digest(m.group(1), self.server.token):
             self._servir_thumb(int(m.group(2)), cuerpo)
+            return
+        m = re.fullmatch(r"/img/([A-Za-z0-9_-]+)/(\d+)", path)
+        if m and secrets.compare_digest(m.group(1), self.server.token):
+            self._servir_imagen(int(m.group(2)), cuerpo)
             return
         m = re.fullmatch(r"/fmthumb/([A-Za-z0-9_-]+)", path)
         if m and secrets.compare_digest(m.group(1), self.server.token):
@@ -538,11 +542,16 @@ class _Handler(BaseHTTPRequestHandler):
             return
         tam = self._tam_pedido()
         face_bbox = self._face_pedido()
+        es_vid = bool(row["is_video"])
+        rw = row["width"] if "width" in row.keys() else row.get("ancho") if isinstance(row, dict) else None
+        rh = row["height"] if "height" in row.keys() else row.get("alto") if isinstance(row, dict) else None
+        extrema = (not es_vid and face_bbox is None and thumbs.es_proporcion_extrema(rw, rh, 3.0))
         suf_f = f"-f{face_bbox[0]}_{face_bbox[1]}_{face_bbox[2]}_{face_bbox[3]}" if face_bbox else ""
+        suf_e = "-ext" if extrema else ""
         # El 304 se resuelve ANTES de tocar disco: el ETag deriva de
-        # (fid, mtime, tam[, face]); si el cliente ya tiene esa versión, no hace
+        # (fid, mtime, tam[, face][, ext]); si el cliente ya tiene esa versión, no hace
         # falta generar ni leer la miniatura.
-        etag = f'"{fid}-{row["mtime"]}-{tam}{suf_f}"'
+        etag = f'"{fid}-{row["mtime"]}-{tam}{suf_f}{suf_e}"'
         if self.headers.get("If-None-Match") == etag:
             self.send_response(304)  # el cliente ya tiene esta versión
             self._enviar_cors()
@@ -552,22 +561,24 @@ class _Handler(BaseHTTPRequestHandler):
         # las miniaturas ya generadas se sirven al instante aunque haya vídeos
         # pesados extrayendo fotogramas en paralelo.
         fallos = getattr(self.server, "cache_fallos", None)
-        clave_fallo = (fid, row["mtime"], tam, face_bbox)
+        clave_fallo = (fid, row["mtime"], tam, face_bbox, extrema)
         if fallos is not None and fallos.es_fallo(clave_fallo):
             self.send_error(404, "miniatura no disponible")
             return
-        es_vid = bool(row["is_video"])
         raw = thumbs.obtener_bytes_cache(row["path"], fid, row["mtime"], tam, d,
-                                         es_video=es_vid, face_bbox=face_bbox)
+                                         es_video=es_vid, face_bbox=face_bbox,
+                                         recortar_extremo=extrema)
         if raw is None:
             sem = getattr(self.server, "thumb_gen_sem", None)
             if sem is not None:
                 with sem:
                     raw = thumbs.obtener_bytes(row["path"], fid, row["mtime"], tam, d,
-                                               es_video=es_vid, face_bbox=face_bbox)
+                                               es_video=es_vid, face_bbox=face_bbox,
+                                               recortar_extremo=extrema)
             else:
                 raw = thumbs.obtener_bytes(row["path"], fid, row["mtime"], tam, d,
-                                           es_video=es_vid, face_bbox=face_bbox)
+                                           es_video=es_vid, face_bbox=face_bbox,
+                                           recortar_extremo=extrema)
         if raw is None:
             if fallos is not None:
                 fallos.marcar(clave_fallo)
@@ -582,6 +593,46 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         # HEAD nunca escribe cuerpo: los bytes extra corromperían una
         # conexión keep-alive posterior en el mismo socket.
+        if cuerpo and self.command != "HEAD":
+            try:
+                self.wfile.write(raw)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass
+
+    def _servir_imagen(self, fid: int, cuerpo: bool):
+        """Sirve una imagen del catálogo a resolución completa (para fotos largas/panorámicas en el visor)."""
+        row = self._row(fid)
+        if row is None or bool(row["is_video"]):
+            self.send_error(404, "imagen no encontrada en el catálogo")
+            return
+        ruta = str(row["path"] or "")
+        if not ruta or not os.path.isfile(ruta):
+            self.send_error(404, "archivo no disponible en disco")
+            return
+        ext = os.path.splitext(ruta)[1].lower()
+        nativas = {
+            ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".jpe": "image/jpeg", ".jfif": "image/jpeg",
+            ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif", ".bmp": "image/bmp",
+            ".avif": "image/avif",
+        }
+        if ext in nativas:
+            self._servir(ruta, nativas[ext], cuerpo=cuerpo, cache="public, max-age=3600")
+            return
+        d = getattr(self.server, "thumbs_dir", None)
+        if d:
+            raw = thumbs.obtener_bytes(ruta, fid, row["mtime"], 1280, d,
+                                       es_video=False, preservar_ancho=True)
+        else:
+            raw = thumbs.generar_bytes(ruta, 1280, es_video=False, preservar_ancho=True)
+        if not raw:
+            self.send_error(415, "formato de imagen no decodificable")
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "image/jpeg")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "public, max-age=3600")
+        self._enviar_cors()
+        self.end_headers()
         if cuerpo and self.command != "HEAD":
             try:
                 self.wfile.write(raw)
@@ -821,27 +872,31 @@ class _Handler(BaseHTTPRequestHandler):
                 self.send_header("X-VisionAI-Duration-Ms", str(dur_ms))
             self.end_headers()
 
-        def write_chunk(datos: bytes) -> bool:
+        def on_chunk(datos: bytes) -> None:
             if not datos or abort_http.is_set():
-                return False
+                return
             try:
                 self.wfile.write(f"{len(datos):x}\r\n".encode("ascii"))
                 self.wfile.write(datos)
                 self.wfile.write(b"\r\n")
                 self.wfile.flush()
-                return True
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
                 abort_http.set()
-                return False
+                self.close_connection = True
+                raise BrokenPipeError()
 
         try:
-            sesion.transmitir_desde(t_ms, on_headers, write_chunk, abort_http)
+            sesion.stream_fmp4(t_ms, on_headers, on_chunk, abort_externo=abort_http)
             if enviadas_cabeceras and not abort_http.is_set():
                 try:
                     self.wfile.write(b"0\r\n\r\n")
                     self.wfile.flush()
                 except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
-                    pass
+                    self.close_connection = True
+            elif not enviadas_cabeceras and not abort_http.is_set():
+                self.send_error(500, "no se pudieron decodificar fotogramas")
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+            self.close_connection = True
         except Exception:
             if not enviadas_cabeceras:
                 self.send_error(500, "error en la transmisión interna")
@@ -1061,6 +1116,13 @@ class MediaServer:
         return f"http://127.0.0.1:{self._srv.server_address[1]}/thumb/{self._srv.token}/"
 
     @property
+    def url_imagenes(self) -> str | None:
+        """Prefijo de imágenes a resolución completa del catálogo (`/img/<token>/<id>`)."""
+        if self._srv is None:
+            return None
+        return f"http://127.0.0.1:{self._srv.server_address[1]}/img/{self._srv.token}/"
+
+    @property
     def url_fmthumbs(self) -> str | None:
         """Endpoint de miniaturas de solo lectura del Gestor de archivos."""
         if self._srv is None:
@@ -1090,7 +1152,9 @@ class MediaServer:
         srv.token = secrets.token_urlsafe(32)
         srv.daemon_threads = True
         self._srv = srv
-        self._thread = threading.Thread(target=srv.serve_forever, name="media-server", daemon=True)
+        self._thread = threading.Thread(
+            target=srv.serve_forever, kwargs={"poll_interval": 0.1}, name="media-server", daemon=True
+        )
         self._thread.start()
         return self.url_base
 

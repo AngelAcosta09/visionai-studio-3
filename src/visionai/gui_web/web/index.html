@@ -21,10 +21,10 @@
 <link rel="icon" type="image/png" href="assets/visionai.png">
 <link rel="apple-touch-icon" href="assets/visionai.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="app.css?v=20261225d">
-<link rel="stylesheet" href="css/themes.css?v=20261225d">
-<link rel="stylesheet" href="css/mobile.css?v=20261225d">
-<link rel="stylesheet" href="css/apariencia.css?v=20261225d">
+<link rel="stylesheet" href="app.css?v=20261227c">
+<link rel="stylesheet" href="css/themes.css?v=20261227c">
+<link rel="stylesheet" href="css/mobile.css?v=20261227c">
+<link rel="stylesheet" href="css/apariencia.css?v=20261227c">
 </head>
 <body data-th="aurora" class="arrancando">
 <script>
@@ -104,6 +104,8 @@
     <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.3 0 2.1-1 1.7-2.1-.5-1.5.6-2.9 2.2-2.9H18a3 3 0 0 0 3-3c0-5-4-10-9-10z"/><circle cx="8" cy="10" r="1.1" fill="currentColor" stroke="none"/><circle cx="12" cy="7.4" r="1.1" fill="currentColor" stroke="none"/><circle cx="16" cy="10" r="1.1" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.6" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5.5M11.5 6l-6 6 6 6"/></symbol>
+    <symbol id="i-salir" viewBox="0 0 24 24"><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2z"/><path d="M12 16.5V4.5M8.5 8 12 4.5 15.5 8"/></symbol>
+    <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 9.5h.01M9.5 9.5h.01M13 9.5h.01M16.5 9.5h.01M6 13h.01M9.5 13h.01M13 13h.01M16.5 13h.01M7.5 16h9"/></symbol>
   </defs>
 </svg>
 
@@ -118,6 +120,9 @@
     <span class="orb-sm" aria-hidden="true"></span>
     <span class="ttl">Saturn</span>
     <span class="kbd" data-accion="focar-buscar" title="Buscar (Ctrl+K)">Ctrl K&ensp;Buscar</span>
+    <!-- F28: los atajos dejaron de vivir solo en comentarios del código —
+         acceso discreto al diálogo «?» (también se abre con la tecla ?). -->
+    <span class="kbd" data-accion="atajos" role="button" tabindex="0" title="Atajos de teclado (pulsa ?)">?&ensp;Atajos</span>
   </div>
   <span class="caps">
     <button class="cap" data-accion="win-min" aria-label="Minimizar" title="Minimizar"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8"/></svg></button>
@@ -136,15 +141,15 @@
       </button>
     </div>
     <nav id="nav" aria-label="Secciones">
-      <a href="#" data-vista="galeria" class="on" title="Galería"><svg class="ic"><use href="#i-grid"/></svg> <span class="nav-lbl">Galería</span> <span class="cnt" id="cntGaleria"></span></a>
-      <a href="#" data-vista="albumes" title="Álbumes"><svg class="ic"><use href="#i-book"/></svg> <span class="nav-lbl">Álbumes</span> <span class="cnt" id="cntAlbumes"></span></a>
-      <a href="#" data-vista="personas" title="Personas"><svg class="ic"><use href="#i-people"/></svg> <span class="nav-lbl">Personas</span> <span class="cnt" id="cntPersonas"></span></a>
-      <a href="#" data-vista="duplicados" title="Duplicados"><svg class="ic"><use href="#i-copy"/></svg> <span class="nav-lbl">Duplicados</span> <span class="badge" id="badgeDups" hidden></span></a>
-      <a href="#" data-vista="carpetas" title="Gestionar carpetas vinculadas en disco"><svg class="ic"><use href="#i-folder"/></svg> <span class="nav-lbl">Carpetas</span> <span class="cnt" id="cntCarpetas"></span></a>
-      <a href="#" data-vista="mejorar" title="Mejorar fotos y vídeos con IA local"><svg class="ic"><use href="#i-sparkles"/></svg> <span class="nav-lbl">Mejorar IA</span> <span class="cnt" id="cntMejorar"></span></a>
-      <a href="#" data-vista="papelera" title="Papelera"><svg class="ic"><use href="#i-trash"/></svg> <span class="nav-lbl">Papelera</span> <span class="cnt" id="cntPapelera"></span></a>
-      <a href="#" data-vista="informe" title="Informe"><svg class="ic"><use href="#i-chart"/></svg> <span class="nav-lbl">Informe</span></a>
-      <a href="#" data-vista="ajustes" title="Ajustes e indexado"><svg class="ic"><use href="#i-sliders"/></svg> <span class="nav-lbl">Ajustes</span></a>
+      <a href="#" data-vista="galeria" class="on" aria-label="Galería"><svg class="ic"><use href="#i-grid"/></svg> <span class="nav-lbl">Galería</span> <span class="cnt" id="cntGaleria"></span></a>
+      <a href="#" data-vista="albumes" aria-label="Álbumes"><svg class="ic"><use href="#i-book"/></svg> <span class="nav-lbl">Álbumes</span> <span class="cnt" id="cntAlbumes"></span></a>
+      <a href="#" data-vista="personas" aria-label="Personas"><svg class="ic"><use href="#i-people"/></svg> <span class="nav-lbl">Personas</span> <span class="cnt" id="cntPersonas"></span></a>
+      <a href="#" data-vista="duplicados" aria-label="Duplicados"><svg class="ic"><use href="#i-copy"/></svg> <span class="nav-lbl">Duplicados</span> <span class="badge" id="badgeDups" hidden></span></a>
+      <a href="#" data-vista="carpetas" aria-label="Carpetas"><svg class="ic"><use href="#i-folder"/></svg> <span class="nav-lbl">Carpetas</span> <span class="cnt" id="cntCarpetas"></span></a>
+      <a href="#" data-vista="mejorar" aria-label="Mejorar IA"><svg class="ic"><use href="#i-sparkles"/></svg> <span class="nav-lbl">Mejorar IA</span> <span class="cnt" id="cntMejorar"></span></a>
+      <a href="#" data-vista="papelera" aria-label="Papelera"><svg class="ic"><use href="#i-trash"/></svg> <span class="nav-lbl">Papelera</span> <span class="cnt" id="cntPapelera"></span></a>
+      <a href="#" data-vista="informe" aria-label="Informe"><svg class="ic"><use href="#i-chart"/></svg> <span class="nav-lbl">Informe</span></a>
+      <a href="#" data-vista="ajustes" aria-label="Ajustes"><svg class="ic"><use href="#i-sliders"/></svg> <span class="nav-lbl">Ajustes</span></a>
     </nav>
     <div class="user" id="bloqueBiblioteca" title="Biblioteca local">
       <svg class="ic" style="width:20px;height:20px;color:var(--ic);flex:none"><use href="#i-db"/></svg>
@@ -161,10 +166,16 @@
       <div class="search" style="flex:1;min-width:0">
         <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
         <input id="q" type="search" aria-label="Buscar por nombre, temática o persona" placeholder="Buscar por nombre, temática, persona…" autocomplete="off" spellcheck="false">
+        <!-- F23/C7: chip de alcance — «Global» siempre que la consulta salta a
+             la galería; «Personas» cuando #q filtra en local vía el hook
+             window.filtroPersonasLocal(q) que define personas.js. -->
+        <span class="search-alcance" id="alcanceBuscar" title="Búsqueda global en toda la biblioteca (nombre, temática, persona)">Global</span>
         <button type="button" class="search-ia-btn" id="btnBusquedaIA" data-accion="busqueda-ia-toggle" aria-pressed="false" title="Alternar búsqueda semántica con IA local (SigLIP 2)"><svg class="ic" aria-hidden="true"><use href="#i-sparkles"/></svg><span>IA</span></button>
         <span class="kbd">Ctrl+K</span>
       </div>
-      <button type="button" class="pill pill-click" id="pillLocal" data-accion="abrir-servidor" title="Configurar servidor Saturn o conectar a otro equipo"><span class="gdot"></span> Servidor · local</button>
+      <!-- F12/C5: palabra FIJA dentro de #pillWord («Local» / «Servidor :8765»
+           / «Remoto: …») — el detalle (sesiones, alcance) vive en el title. -->
+      <button type="button" class="pill pill-click" id="pillLocal" data-accion="abrir-servidor" title="Servicio 100 % local — pulsa para ver direcciones del servidor"><span class="gdot"></span> <span id="pillWord">Local</span></button>
       <!-- Apariencia consolidada: un único popover agrupa temas + modo (NN/g #8 y
            M3 app bar: menos controles en la barra; lo demás vive en su contexto). -->
       <span class="dd" id="ddApariencia">
@@ -181,13 +192,14 @@
             <button class="dot-th" data-tema="hyperglass" title="HyperGlass" aria-label="Tema HyperGlass"><i class="dot-sw"></i><span class="dot-lbl">HyperGlass</span></button>
           </div>
           <span class="dd-grp" aria-hidden="true">Modo</span>
-          <div class="ap-modo">
-            <button class="icon-btn" id="tglModo" title="Cambiar modo claro/oscuro" aria-label="Cambiar modo">
-              <svg class="ic" id="icSol"><use href="#i-sun"/></svg>
-              <svg class="ic" id="icLuna" hidden><use href="#i-moon"/></svg>
-            </button>
-            <span class="ap-modo-lbl" id="modoLbl">Oscuro</span>
-          </div>
+          <!-- Modo: botón ÚNICO conmutador (petición del usuario; antes el
+               segmentado Claro|Oscuro de F4). Muestra el modo ACTUAL (icono+
+               etiqueta) y pulsa para alternar. #tglModo es el propio botón:
+               la hoja móvil (js/mobile.js) lo pulsa con .click() y sigue
+               conmutando; aplicarModo sincroniza icono, etiqueta y estado. -->
+          <button type="button" class="chip" id="tglModo" data-accion="ajuste-modo" aria-pressed="true" title="Modo actual: pulsa para alternar">
+            <svg class="ic" aria-hidden="true"><use href="#i-moon" id="tglModoIc"/></svg> <span id="tglModoLbl">Oscuro</span>
+          </button>
         </div>
       </span>
       <button class="icon-btn" id="btnDeshacerGlobal" data-accion="deshacer" title="Deshacer la última acción (Ctrl+Z)" aria-label="Deshacer la última acción">
@@ -217,33 +229,59 @@
       <svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg>
     </button>
 
-    <!-- barra de selección compacta (aparece con fotos marcadas): recuento,
-         acciones primarias, menú «Más acciones» agrupado (etiquetas, organizar,
-         rostros) y utilidades. Una sola línea a los anchos de trabajo; las
-         data-accion son las de siempre (sin cambiar semánticas) y el menú
-         reutiliza el patrón .dd/.dd-menu del dropdown de orden. -->
+    <!-- barra de selección compacta (aparece con fotos marcadas) — F33: Persona,
+         Álbum y Temática PROMOVIDOS a primer nivel, cada uno con su propio menú
+         .dd (patrón #selMenu: .dd > button.mini + .dd-menu con .dd-opt); «Más»
+         conserva lo ocasional (mover/sacar de carpeta). Orden: recuento |
+         Seleccionar todo · Favorito · Papelera · Persona▾ · [Cambiar persona /
+         No pertenece, solo con persona abierta] · Álbum▾ · Temática▾ · Mejorar IA
+         · Más▾ | deshacer · limpiar. Los promovidos van SIN .sb-ico (C1: la
+         regla CSS invierta solo oculta .sb-t en .sb-ico); las data-accion son
+         las de siempre — se reubican, no se renombran. A 1360 px con panel
+         derecho abierto la línea va justa: el CSS puede esconder .sb-t. -->
     <div class="selbar glass" id="selbar" hidden>
       <span class="sb-n"><b id="selN">0</b>&nbsp;<span id="selPal">seleccionados</span></span>
       <span class="sb-sep" aria-hidden="true"></span>
       <button class="mini" data-accion="sel-todo" aria-label="Seleccionar todo" title="Seleccionar todo"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg><span class="sb-t">Seleccionar todo</span></button>
-      <button class="mini" data-accion="sel-mejorar" id="btnSelMejorar" aria-label="Cargar selección en Mejorar IA" title="Cargar la selección directamente en Mejorar IA"><svg class="ic" aria-hidden="true"><use href="#i-sparkles"/></svg><span class="sb-t" id="selMejTxt">Mejorar IA</span></button>
-      <button class="mini" data-accion="pers-foto-reasignar" id="btnSelCambiarPersona" aria-label="Cambiar estas fotos a otra persona" title="Mover los archivos seleccionados a otra persona (se puede deshacer con Ctrl+Z)" hidden><svg class="ic" aria-hidden="true"><use href="#i-people"/></svg><span class="sb-t">Cambiar persona</span></button>
-      <button class="mini danger" data-accion="pers-foto-rechazar" id="btnSelNoPertenece" aria-label="Indicar que no pertenece a esta persona" title="Quitar de esta persona (se puede deshacer con Ctrl+Z)" hidden><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg><span class="sb-t" id="selNoPertTxt">No pertenece</span></button>
       <button class="mini" data-accion="fav" aria-label="Marcar la selección como favorita" title="Marcar como favorita"><svg class="ic" aria-hidden="true"><use href="#i-heart"/></svg><span class="sb-t">Favorito</span></button>
       <button class="mini danger" data-accion="papelera" aria-label="Mover la selección a la papelera, recuperable durante 30 días" title="Mover a la papelera"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg><span class="sb-t">Papelera</span></button>
       <span class="dd">
-        <button class="mini" data-accion="sel-mas" id="btnSelMas" aria-haspopup="menu" aria-expanded="false" aria-controls="selMenu" aria-label="Más acciones sobre la selección" title="Más acciones"><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg><span class="sb-t">Más</span></button>
-        <div class="dd-menu up" id="selMenu" role="menu" aria-label="Más acciones sobre la selección" hidden>
-          <span class="dd-grp" aria-hidden="true">Organizar</span>
-          <button class="dd-opt" role="menuitem" data-accion="album-add" aria-label="Añadir la selección a un álbum"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg> Añadir a álbum</button>
-          <button class="dd-opt" role="menuitem" data-accion="mover-carpeta" aria-label="Mover la selección a otra carpeta vinculada en disco"><svg class="ic" aria-hidden="true"><use href="#i-arrow"/></svg> Mover a carpeta…</button>
-          <button class="dd-opt" role="menuitem" data-accion="sacar-carpeta" aria-label="Sacar la selección a la carpeta padre en disco"><svg class="ic" aria-hidden="true"><use href="#i-chevl"/></svg> Sacar de su carpeta</button>
-          <button class="dd-opt" role="menuitem" data-accion="tematica-asignar" aria-label="Mover la selección a una temática"><svg class="ic" aria-hidden="true"><use href="#i-sparkles"/></svg> Mover a temática</button>
-          <button class="dd-opt" role="menuitem" data-accion="tematica-quitar" aria-label="Quitar la temática de la selección"><svg class="ic" aria-hidden="true"><use href="#i-minus"/></svg> Quitar temática</button>
+        <button class="mini" data-accion="sel-menu-persona" id="btnSelMenuPersona" aria-haspopup="menu" aria-expanded="false" aria-controls="selMenuPersona" aria-label="Persona: rostros de la selección" title="Persona: asignar, rechazar o fijar las personas de la selección"><svg class="ic" aria-hidden="true"><use href="#i-people"/></svg><span class="sb-t">Persona</span><svg class="ic sb-chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
+        <div class="dd-menu up" id="selMenuPersona" role="menu" aria-label="Persona" hidden>
           <span class="dd-grp" aria-hidden="true">Rostros</span>
+          <button class="dd-opt" role="menuitem" data-accion="pers-foto-reasignar" id="btnSelCambiarPersona" aria-label="Cambiar estas fotos a otra persona" title="Mover los archivos seleccionados a otra persona (se puede deshacer con Ctrl+Z)" hidden><svg class="ic" aria-hidden="true"><use href="#i-people"/></svg> Cambiar a otra persona…</button>
+          <button class="dd-opt danger" role="menuitem" data-accion="pers-foto-rechazar" id="btnSelNoPertenece" aria-label="Indicar que no pertenece a esta persona" title="Quitar de esta persona (se puede deshacer con Ctrl+Z)" hidden><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg> <span id="selNoPertTxt">Quitar de esta persona</span></button>
           <button class="dd-opt" role="menuitem" data-accion="cara-fijar-personas" aria-label="Indicar exactamente qué persona o personas aparecen en la selección y quitar las demás"><svg class="ic" aria-hidden="true"><use href="#i-people"/></svg> Solo estas personas…</button>
           <button class="dd-opt" role="menuitem" data-accion="cara-asignar" aria-label="Asignar los rostros de la selección a una persona"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg> Asignar a persona</button>
           <button class="dd-opt" role="menuitem" data-accion="cara-rechazar" aria-label="Marcar los rostros de la selección como que no pertenecen a una persona"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg> «No pertenece»</button>
+        </div>
+      </span>
+      <!-- (Los botones sueltos «Cambiar persona»/«No pertenece» se retiran:
+           el menú Persona ▾ ya los colapsa — «Asignar a persona» y
+           «No pertenece» cubren las mismas acciones.) -->
+      <span class="dd">
+        <button class="mini" data-accion="sel-menu-album" id="btnSelMenuAlbum" aria-haspopup="menu" aria-expanded="false" aria-controls="selMenuAlbum" aria-label="Álbum: añadir o quitar la selección" title="Álbum: añadir la selección a un álbum o quitarla del abierto"><svg class="ic" aria-hidden="true"><use href="#i-book"/></svg><span class="sb-t">Álbum</span><svg class="ic sb-chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
+        <div class="dd-menu up" id="selMenuAlbum" role="menu" aria-label="Álbum" hidden>
+          <span class="dd-grp" aria-hidden="true">Álbum</span>
+          <button class="dd-opt" role="menuitem" data-accion="album-add" aria-label="Añadir la selección a un álbum"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg> Añadir a álbum</button>
+          <button class="dd-opt" role="menuitem" data-accion="album-quitar-sel" id="optAlbQuitarSel" aria-label="Quitar la selección del álbum abierto (no se borra del disco)" hidden><svg class="ic" aria-hidden="true"><use href="#i-minus"/></svg> Quitar del álbum</button>
+        </div>
+      </span>
+      <span class="dd">
+        <button class="mini" data-accion="sel-menu-tematica" id="btnSelMenuTematica" aria-haspopup="menu" aria-expanded="false" aria-controls="selMenuTematica" aria-label="Temática: mover la selección" title="Temática: mover la selección a una temática o quitarle la suya"><svg class="ic" aria-hidden="true"><use href="#i-tag"/></svg><span class="sb-t">Temática</span><svg class="ic sb-chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
+        <div class="dd-menu up" id="selMenuTematica" role="menu" aria-label="Temática" hidden>
+          <span class="dd-grp" aria-hidden="true">Temática</span>
+          <button class="dd-opt" role="menuitem" data-accion="tematica-asignar" aria-label="Mover la selección a una temática"><svg class="ic" aria-hidden="true"><use href="#i-sparkles"/></svg> Mover a temática</button>
+          <button class="dd-opt" role="menuitem" data-accion="tematica-quitar" aria-label="Quitar la temática de la selección"><svg class="ic" aria-hidden="true"><use href="#i-minus"/></svg> Quitar temática</button>
+        </div>
+      </span>
+      <button class="mini" data-accion="sel-mejorar" id="btnSelMejorar" aria-label="Cargar selección en Mejorar IA" title="Cargar la selección directamente en Mejorar IA"><svg class="ic" aria-hidden="true"><use href="#i-sparkles"/></svg><span class="sb-t" id="selMejTxt">Mejorar IA</span></button>
+      <span class="dd">
+        <button class="mini" data-accion="sel-mas" id="btnSelMas" aria-haspopup="menu" aria-expanded="false" aria-controls="selMenu" aria-label="Más acciones sobre la selección" title="Más acciones ocasionales"><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg><span class="sb-t">Más</span></button>
+        <div class="dd-menu up" id="selMenu" role="menu" aria-label="Más acciones sobre la selección" hidden>
+          <span class="dd-grp" aria-hidden="true">Organizar</span>
+          <button class="dd-opt" role="menuitem" data-accion="mover-carpeta" aria-label="Mover la selección a otra carpeta vinculada en disco"><svg class="ic" aria-hidden="true"><use href="#i-arrow"/></svg> Mover a carpeta…</button>
+          <button class="dd-opt" role="menuitem" data-accion="sacar-carpeta" aria-label="Sacar la selección a la carpeta padre en disco"><svg class="ic" aria-hidden="true"><use href="#i-salir"/></svg> Sacar de su carpeta</button>
         </div>
       </span>
       <span class="sb-sep" aria-hidden="true"></span>
@@ -312,21 +350,20 @@
 </div>
 
 <div id="toast" role="status"></div>
-<!-- Reproductor HLS local (hls.js 1.5.13, Apache-2.0): empaquetado en vendor/
-     para no depender de la red (const. #5). Se carga antes que app.js. -->
-<script defer src="vendor/hls.min.js"></script>
-<script src="js/themes.js?v=20261225d"></script>
-<script src="js/virtual_chunks.js?v=20261225d"></script>
-<script src="js/remote_bridge.js?v=20261225d"></script>
-<script src="app.js?v=20261225d"></script>
-<script src="js/vistas_secundarias.js?v=20261225d"></script>
-<script src="js/visor.js?v=20261225d"></script>
-<script src="js/gestor_archivos.js?v=20261225d"></script>
-<script src="js/personas.js?v=20261225d"></script>
-<script src="js/mejorar.js?v=20261225d"></script>
-<script src="js/ajustes.js?v=20261225d"></script>
-<script src="js/mobile.js?v=20261225d"></script>
-<script src="js/agent_bridge.js?v=20261225d"></script>
+<!-- Reproductor HLS local (vendor/hls.min.js, 403 KB): se carga bajo demanda
+     en visor.js solo cuando un vídeo requiere HLS para acelerar el arranque. -->
+<script src="js/themes.js?v=20261227c"></script>
+<script src="js/virtual_chunks.js?v=20261227c"></script>
+<script src="js/remote_bridge.js?v=20261227c"></script>
+<script src="app.js?v=20261227c"></script>
+<script src="js/vistas_secundarias.js?v=20261227c"></script>
+<script src="js/visor.js?v=20261227c"></script>
+<script src="js/gestor_archivos.js?v=20261227c"></script>
+<script src="js/personas.js?v=20261227c"></script>
+<script src="js/mejorar.js?v=20261227c"></script>
+<script src="js/ajustes.js?v=20261227c"></script>
+<script src="js/mobile.js?v=20261227c"></script>
+<script src="js/agent_bridge.js?v=20261227c"></script>
 <script>
 if (typeof window !== "undefined" && !window.pywebview && "serviceWorker" in navigator
     && (window.location.protocol === "http:" || window.location.protocol === "https:")) {

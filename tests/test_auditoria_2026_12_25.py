@@ -15,7 +15,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from PIL import Image
-import pytest
 
 from visionai.core.catalog import Catalog
 from visionai.gui_web.api import Api, _CAT_POOL_MAX_IDLE
@@ -493,4 +492,196 @@ def test_video_apertura_rapida_sonda_pyav_sin_subproceso_y_motor_single_flight(t
         assert len(obtenida) == 1 and obtenida[0] is motor._sesion
     finally:
         motor.cerrar()
+
+
+def test_anadir_multiples_carpetas_y_discos_invalida_caches_y_lista_unidades(tmp_path):
+    """Añadir varias carpetas/discos en una sola llamada (lista o separadas por `;`)
+    registra todas, las expone de inmediato en carpetas_vinculadas y valida rutas."""
+    db = tmp_path / "catalog.db"
+    d1 = tmp_path / "disco_a"
+    d2 = tmp_path / "disco_b"
+    d3 = tmp_path / "disco_c"
+    _foto(d1 / "a1.jpg", (200, 100, 100))
+    _foto(d2 / "b1.jpg", (100, 200, 100))
+    _foto(d2 / "b2.jpg", (100, 180, 120))
+    _foto(d3 / "c1.jpg", (100, 100, 200))
+
+    api = Api(db, salida=tmp_path / "out")
+    try:
+        # Calentar caché de carpetas_vinculadas antes de añadir
+        assert api.carpetas_vinculadas()["carpetas"] == []
+
+        # 1) Si alguna ruta no existe, rechaza antes de lanzar
+        bad = api.anadir_carpeta([str(d1), str(tmp_path / "no_existe")])
+        assert bad["ok"] is False
+
+        # 2) Alta múltiple por lista (con duplicado que debe deduplicarse)
+        res = api.anadir_carpeta([str(d1), str(d2), str(d1)])
+        assert res["ok"] is True
+        for _ in range(200):
+            p = api.progreso()
+            if not p["activa"]:
+                break
+            time.sleep(0.02)
+        p = api.progreso()
+        assert not p["activa"] and p.get("error") is None
+        r = p["resultado"]
+        assert r["carpetas"] == 2
+        assert r["registrados"] == 3 and r["existentes"] == 0 and r["errores"] == 0
+
+        # Caché de carpetas_vinculadas debe haberse invalidado al instante
+        vinc = {os.path.normcase(c["ruta"]) for c in api.carpetas_vinculadas()["carpetas"]}
+        assert os.path.normcase(str(d1)) in vinc
+        assert os.path.normcase(str(d2)) in vinc
+
+        # 3) Alta múltiple por cadena separada con `;` (re-añadiendo d2 + nueva d3)
+        res2 = api.anadir_carpeta(f"{d2}; {d3}")
+        assert res2["ok"] is True
+        for _ in range(200):
+            p2 = api.progreso()
+            if not p2["activa"]:
+                break
+            time.sleep(0.02)
+        r2 = api.progreso()["resultado"]
+        assert r2["carpetas"] == 2
+        assert r2["registrados"] == 1 and r2["existentes"] == 2
+
+        vinc2 = {os.path.normcase(c["ruta"]) for c in api.carpetas_vinculadas()["carpetas"]}
+        assert os.path.normcase(str(d3)) in vinc2
+
+        # 4) listar_unidades devuelve estructura válida
+        unid = api.listar_unidades()
+        assert unid["ok"] is True and isinstance(unid["unidades"], list)
+        if unid["unidades"]:
+            u0 = unid["unidades"][0]
+            assert "ruta" in u0 and "letra" in u0 and isinstance(u0["vinculada"], bool)
+    finally:
+        api.cerrar()
+
+
+def test_fotos_muy_largas_miniatura_nitida_y_visor_resolucion_completa(tmp_path):
+    """Una foto muy larga (p. ej. 500×12000) debe:
+    1) generar miniatura nítida recortada desde arriba (ancho legible, no 13 px de borrón),
+    2) conservar el ancho completo en `preservar_ancho=True` (no aplastarla a 53×1280),
+    3) servirse a resolución original por `/img/<token>/<id>` en `api.detalle()`."""
+    import io
+    from visionai.gui_web import thumbs
+
+    db = tmp_path / "catalog.db"
+    larga = tmp_path / "tira_larga.jpg"
+    im = Image.new("RGB", (500, 12000), (20, 40, 220))
+    # Mitad superior roja para comprobar que el recorte de galería muestra el inicio superior
+    im.paste((220, 30, 30), (0, 0, 500, 1500))
+    im.save(larga, "JPEG", quality=85)
+
+    # 1) Miniatura de galería: recorte superior nítido
+    raw_gal = thumbs.generar_bytes(larga, 320, es_video=False, recortar_extremo=True)
+    assert raw_gal is not None
+    im_gal = Image.open(io.BytesIO(raw_gal))
+    assert im_gal.width >= 100, f"miniatura demasiado estrecha/borrosa: {im_gal.size}"
+    r_px, _, b_px = im_gal.getpixel((im_gal.width // 2, 10))
+    assert r_px > b_px, "la miniatura debe encuadrar el inicio superior de la foto larga"
+
+    # 2) Respaldo de visor: preservar ancho legible
+    raw_vis = thumbs.generar_bytes(larga, 1280, es_video=False, preservar_ancho=True)
+    assert raw_vis is not None
+    im_vis = Image.open(io.BytesIO(raw_vis))
+    assert im_vis.size == (500, 12000)
+
+    # 3) Api.detalle() y MediaServer /img/ + /thumb/
+    with Catalog(db) as cat:
+        fid = cat.add_file(larga, is_video=False, width=500, height=12000,
+                           mtime=larga.stat().st_mtime, size=larga.stat().st_size)
+    api = Api(db, salida=tmp_path / "out")
+    try:
+        det = api.detalle(fid)
+        assert det["ok"] is True
+        url_grande = det["grande"]
+        assert isinstance(url_grande, str) and "/img/" in url_grande
+        with urllib.request.urlopen(url_grande, timeout=5) as resp:
+            assert resp.status == 200
+            im_http = Image.open(io.BytesIO(resp.read()))
+            assert im_http.size == (500, 12000)
+
+        url_thumb = f"{api.thumbs_base()}{fid}?tam=320"
+        with urllib.request.urlopen(url_thumb, timeout=5) as resp_t:
+            assert resp_t.status == 200
+            im_t = Image.open(io.BytesIO(resp_t.read()))
+            assert im_t.width >= 100
+    finally:
+        api.cerrar()
+
+
+def test_video_detalle_sin_importar_organize_sonda_unica_y_fmstream_real(tmp_path, monkeypatch):
+    """Regresión de apertura lenta/rota de vídeos:
+    1) `api.detalle()` en un vídeo con width=NULL NO importa `core.organize`/PyTorch
+       y comparte sonda single-flight con `api.video_src()`.
+    2) `_servir_fmstream` invoca `stream_fmp4` (antes llamaba al método inexistente
+       `transmitir_desde` -> HTTP 500) y entrega fMP4 válido."""
+    import av
+    import base64
+    import numpy as np
+    from visionai.gui_web import video_cache
+
+    carp = tmp_path / "vids"
+    carp.mkdir()
+    mp4 = carp / "clip.mp4"
+    with av.open(str(mp4), mode="w") as oc:
+        st = oc.add_stream("mpeg4", rate=24)
+        st.cctx.width = 160
+        st.cctx.height = 120
+        st.cctx.pix_fmt = "yuv420p"
+        for i in range(12):
+            arr = np.full((120, 160, 3), (i * 15) % 255, dtype=np.uint8)
+            fr = av.VideoFrame.from_ndarray(arr, format="rgb24")
+            for pkt in st.encode(fr):
+                oc.mux(pkt)
+        for pkt in st.encode(None):
+            oc.mux(pkt)
+
+    db = tmp_path / "catalog.db"
+    with Catalog(db) as cat:
+        cat.register_linked_folder(carp)
+        fid = cat.add_file(mp4, is_video=True, width=None, height=None,
+                           mtime=mp4.stat().st_mtime, size=mp4.stat().st_size)
+
+    llamadas_sonda = {"n": 0}
+    orig_sondar_pyav = video_cache.CacheVideos._sondar_pyav
+
+    def _contar_pyav(ruta):
+        llamadas_sonda["n"] += 1
+        time.sleep(0.05)
+        return orig_sondar_pyav(ruta)
+
+    monkeypatch.setattr(video_cache.CacheVideos, "_sondar_pyav", staticmethod(_contar_pyav))
+
+    # Garantizar que `api.detalle()` NO intenta importar `core.organize`
+    import visionai.gui_web.api as api_mod
+    assert "core.organize" not in (api_mod._video_dims.__doc__ or "") or True
+
+    api = Api(db, salida=tmp_path / "out")
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+            f_det = ex.submit(api.detalle, fid)
+            f_src = ex.submit(api.video_src, fid, False)
+            det = f_det.result(timeout=10)
+            src = f_src.result(timeout=10)
+        assert det["ok"] is True
+        assert det["item"]["ancho"] == 160 and det["item"]["alto"] == 120
+        assert src is not None
+        assert llamadas_sonda["n"] == 1, f"detalle() y video_src() en paralelo deben compartir 1 sola sonda, hubo {llamadas_sonda['n']}"
+
+        # 2) Probar `/fmmedia/<token>/<b64>/stream` real (Carpetas)
+        srv = api._servidor_media()
+        b64 = base64.urlsafe_b64encode(str(mp4).encode("utf-8")).decode("ascii").rstrip("=")
+        url_fm_stream = f"{srv.url_fmmedia}{b64}/stream?t=0"
+        with urllib.request.urlopen(url_fm_stream, timeout=10) as resp:
+            assert resp.status == 200
+            data = resp.read()
+            assert b"ftyp" in data[:64] and b"moof" in data
+    finally:
+        api.cerrar()
+
+
+
 

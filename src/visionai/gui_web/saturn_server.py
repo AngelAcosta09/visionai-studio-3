@@ -122,6 +122,7 @@ METODOS_SOLO_LECTURA = frozenset({
     "carpeta_ids",
     "carpetas_vinculadas",
     "carpetas_subcarpetas",
+    "listar_unidades",
     "duplicados",
     "dups_excepciones",
     "informe",
@@ -505,8 +506,8 @@ class _SaturnHandler(_MediaHandler):
         # 3) Endpoints de medios/miniaturas/streaming heredados de MediaServer
         # Validados contra el token de medios propio de cada sesión remota (aislado
         # del reproductor local y de otros clientes).
-        if path.startswith(("/media/", "/thumb/", "/fmthumb/", "/fmmedia/")):
-            m_tok = re.match(r"^/(media|thumb|fmthumb|fmmedia)/([A-Za-z0-9_-]+)(/.*)?$", path)
+        if path.startswith(("/media/", "/thumb/", "/img/", "/fmthumb/", "/fmmedia/")):
+            m_tok = re.match(r"^/(media|thumb|img|fmthumb|fmmedia)/([A-Za-z0-9_-]+)(/.*)?$", path)
             if not m_tok or not ctrl.validar_media_token(m_tok.group(2)):
                 self.send_error(404, "no encontrado")
                 return
@@ -1029,7 +1030,7 @@ class SaturnServer:
         self._detenido = False
         self._srv = srv
         self._thread = threading.Thread(
-            target=srv.serve_forever, name="saturn-remote-server", daemon=True
+            target=srv.serve_forever, kwargs={"poll_interval": 0.1}, name="saturn-remote-server", daemon=True
         )
         self._thread.start()
         _log.info("Servidor Saturn iniciado en %s:%d", self.bind_host, self.puerto_real)

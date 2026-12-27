@@ -59,12 +59,11 @@ async function refrescarSesionesServidorEnSitio() {
     }
     const elSes = $("#ajSrvSesiones");
     if (elSes) elSes.innerHTML = _renderSesionesServidorHtml(sesiones);
+    /* F25: el recuento vive ahora dentro del chip «Conexiones: N» (srv-chip).
+       Cuando el servidor está parado no hay sesiones que contar: «—». La frase
+       de ayuda («Actívalo para compartir…») subió al subtítulo de la sección. */
     const elCnt = $("#ajSrvSesCount");
-    if (elCnt) {
-      elCnt.textContent = srv.activo
-        ? `${num(n)} dispositivo${n === 1 ? "" : "s"} conectado${n === 1 ? "" : "s"}`
-        : "Actívalo para compartir tu galería e IA en tu red local o Tailscale";
-    }
+    if (elCnt) elCnt.textContent = srv.activo ? String(num(n)) : "—";
     const elBtn = $("#ajSrvBtnCerrarSes");
     if (elBtn) elBtn.innerHTML = `${ic("x")} Cerrar sesiones (${num(n)})`;
     if (!srv.activo) detenerPollServidorAjustes();
@@ -96,12 +95,17 @@ function _bloqueServidorAjustes(e, srvEst, remPerfiles) {
     const hw = e.hardware || {};
     const esWeb = Boolean(window.SaturnRemote && typeof window.SaturnRemote.esWeb === "function" && window.SaturnRemote.esWeb());
     const gpuTxt = hw.cuda
-      ? `${hw.gpu} (${hw.vram_total_gb || 0} GB VRAM · NVENC ${hw.nvenc ? "activo" : "inactivo"})`
+      ? `${hw.gpu} · ${hw.vram_total_gb || 0} GB VRAM${hw.nvenc ? " · codificación por hardware" : ""}`
       : "CPU del equipo servidor";
+    /* F2: NVENC/VRAM a language claro en el cuerpo; el detalle técnico vive
+       en el title del <b>. */
+    const gpuTxtTitle = hw.cuda
+      ? `${hw.gpu} — ${hw.vram_total_gb || 0} GB de VRAM · NVENC ${hw.nvenc ? "activo" : "inactivo"} (codificador de vídeo por hardware)`
+      : "Sin GPU CUDA en el equipo servidor: la IA usa la CPU";
     return `<div class="sec-head" id="ajSeccionServidor"><h2>Conexión al servidor Saturn</h2><span class="mu">usando almacenamiento y GPU del transmisor</span></div>` +
       `<div class="panel glass kv">` +
       `<div><span>Servidor conectado</span><b>${esc(rem.nombre || "Servidor Saturn")}</b></div>` +
-      `<div><span>Recursos de IA remotos</span><b>${esc(gpuTxt)}</b></div>` +
+      `<div><span>Recursos de IA remotos</span><b title="${esc(gpuTxtTitle)}">${esc(gpuTxt)}</b></div>` +
       `<div><span>Permisos activos</span><b>${rem.solo_lectura ? "Solo lectura" : "Edición completa + IA en GPU remota"}</b></div>` +
       `<div><span>Borrado físico en disco</span><b>${rem.permite_borrar_disco ? "Permitido" : "Protegido (solo papelera reversible)"}</b></div>` +
       `<div class="row-der" style="grid-column:1/-1;gap:8px;flex-wrap:wrap">` +
@@ -127,9 +131,12 @@ function _bloqueServidorAjustes(e, srvEst, remPerfiles) {
 
   const sesionesHtml = _renderSesionesServidorHtml(sesiones);
 
+  /* F25: estado sin subagrupar → chips etiquetados «Servidor: Activo/Parado»,
+     «Puerto: N», «Conexiones: N» y «Firewall: abierto/pendiente» (cada uno
+     dice qué mide; el verde .on lo pone css). */
   const fwBadge = srv.firewall_ok === true
-    ? `<span class="cnt-pill" style="color:var(--green)">Firewall abierto</span>`
-    : (srv.firewall_ok === false ? `<span class="cnt-pill">Firewall pendiente</span>` : "");
+    ? `<span class="srv-chip on"><b>Firewall</b> Abierto</span>`
+    : (srv.firewall_ok === false ? `<span class="srv-chip"><b>Firewall</b> Pendiente</span>` : "");
 
   const perfilesHtml = perfiles.length
     ? `<div class="srv-perfiles">` + perfiles.map((p, idx) =>
@@ -142,13 +149,14 @@ function _bloqueServidorAjustes(e, srvEst, remPerfiles) {
       ).join("") + `</div>`
     : "";
 
-  return `<div class="sec-head" id="ajSeccionServidor"><h2>Servidor Saturn</h2><span class="mu">abre tu galería y usa tu GPU desde móvil, tablet u otro PC</span></div>` +
+  return `<div class="sec-head" id="ajSeccionServidor"><h2>Servidor Saturn</h2><span class="mu">abre tu galería y usa tu GPU desde móvil, tablet u otro PC · actívalo para compartir en tu red local o Tailscale</span></div>` +
     `<div class="panel glass srv-panel">` +
     `<div class="srv-head">` +
     `<div class="srv-status-wrap">` +
-    `<span class="srv-badge ${activo ? "on" : ""}">${activo ? `Activo (${(srv.transporte || "http").toUpperCase()}) · puerto ${num(srv.puerto || 8765)}` : "Detenido"}</span>` +
+    `<span class="srv-chip${activo ? " on" : ""}" title="Transporte ${(srv.transporte || "http").toUpperCase()} en tu red privada"><b>Servidor</b> ${activo ? "Activo" : "Parado"}</span>` +
+    `<span class="srv-chip"><b>Puerto</b> <span class="mono">${esc(String(srv.puerto || 8765))}</span></span>` +
+    `<span class="srv-chip" title="Dispositivos conectados ahora mismo"><b>Conexiones</b> <span id="ajSrvSesCount">${activo ? num(sesiones.length) : "—"}</span></span>` +
     fwBadge +
-    `<span class="mu" id="ajSrvSesCount">${activo ? `${num(sesiones.length)} dispositivo${sesiones.length === 1 ? "" : "s"} conectado${sesiones.length === 1 ? "" : "s"}` : "Actívalo para compartir tu galería e IA en tu red local o Tailscale"}</span>` +
     `</div>` +
     `<div class="srv-head-acc">` +
     (activo
@@ -185,8 +193,10 @@ function _bloqueServidorAjustes(e, srvEst, remPerfiles) {
     (srv.qr_svg
       ? `<div class="srv-qr-box" title="Escanea con tu móvil o tablet">${srv.qr_svg}</div>`
       : `<div class="srv-qr-box srv-qr-empty">${ic("server")}</div>`) +
-    `<b style="font-size:12.5px">Acceso rápido por QR</b>` +
-    `<span class="mu" style="font-size:11.5px;text-align:center">Escanea en el móvil o abre <span class="mono">${esc(srv.url_principal || "")}</span> en cualquier navegador o Saturn.<br>Para acceso fuera de casa usa <b>Tailscale</b> sin abrir puertos al router.</span>` +
+    /* F25: el QR llegaba sin caption y la frase de ayuda vivía suelta → caption
+       propio debajo y el detalle (URL + Tailscale) como nota menor. */
+    `<b class="srv-qr-cap">Escanear para conectar el móvil</b>` +
+    `<span class="mu" style="font-size:11.5px;text-align:center">O abre <span class="mono">${esc(srv.url_principal || "")}</span> en cualquier navegador o Saturn. Fuera de casa usa <b>Tailscale</b> sin abrir puertos al router.</span>` +
     `</div></div>` +
     `<p class="mu nota-mini srv-foot-note">Transporte HTTP local: úsalo únicamente en tu red privada (LAN de confianza o <b>Tailscale</b>). Por defecto arranca en solo lectura. Modo sin ventana: <span class="mono">Saturn.exe --server [--bind IP] [--pin CLAVE] [--read-only]</span></p>` +
     `</div>` +
@@ -208,51 +218,47 @@ async function renderAjustes() {
     (e.servidor_remoto && e.servidor_remoto.remoto)
     || (window.SaturnRemote && typeof window.SaturnRemote.esRemoto === "function" && window.SaturnRemote.esRemoto())
   );
-  if (!e.hardware && API() && typeof API().hardware_info === "function") {
-    const hwRes = await safe("hardware_info");
-    if (hwRes && hwRes.hardware) e.hardware = hwRes.hardware;
-  }
+  const a = API();
+  const promHw = (!e.hardware && a && typeof a.hardware_info === "function")
+    ? safe("hardware_info").catch(() => null)
+    : Promise.resolve(null);
+  const promCaches = (a && typeof a.caches_tamano === "function")
+    ? api("caches_tamano").catch(() => null)
+    : (a && typeof a.video_tamano_cache === "function" ? api("video_tamano_cache").catch(() => null) : Promise.resolve(null));
+  const promCarp = (a && typeof a.carpetas_vinculadas === "function")
+    ? safe("carpetas_vinculadas").catch(() => null)
+    : Promise.resolve(null);
+  const promUnid = (a && typeof a.listar_unidades === "function")
+    ? api("listar_unidades").catch(() => null)
+    : Promise.resolve(null);
+  const promSrv = (!esRemoto && a && typeof a.servidor_estado === "function")
+    ? api("servidor_estado").catch(() => null)
+    : Promise.resolve(null);
+  const promRem = (!esRemoto && a && typeof a.remoto_perfiles === "function")
+    ? api("remoto_perfiles").catch(() => null)
+    : Promise.resolve(null);
+
+  const [hwRes, rc, cr, ur, sr, rp] = await Promise.all([promHw, promCaches, promCarp, promUnid, promSrv, promRem]);
+  S.unidades = (ur && ur.ok && Array.isArray(ur.unidades)) ? ur.unidades : [];
+  if (hwRes && hwRes.hardware) e.hardware = hwRes.hardware;
   let tamVideo = "—";
   let tamThumbs = "—";
   let tamMejoradas = "—";
-  try {
-    if (API() && typeof API().caches_tamano === "function") {
-      const rc = await api("caches_tamano");
-      if (rc && rc.ok) {
-        tamVideo = bytes(rc.video_bytes || 0);
-        tamThumbs = `${bytes(rc.thumbs_bytes || 0)} (${num(rc.thumbs_archivos || 0)} archivos)`;
-        tamMejoradas = `${bytes(rc.mejoradas_bytes || 0)} (${num(rc.mejoradas_archivos || 0)} copias)`;
-      }
-    } else {
-      const r = await api("video_tamano_cache");
-      if (r && r.ok) tamVideo = bytes(r.bytes || 0);
+  if (rc && rc.ok) {
+    if (rc.video_bytes !== undefined) {
+      tamVideo = bytes(rc.video_bytes || 0);
+      tamThumbs = `${bytes(rc.thumbs_bytes || 0)} (${num(rc.thumbs_archivos || 0)} archivos)`;
+      tamMejoradas = `${bytes(rc.mejoradas_bytes || 0)} (${num(rc.mejoradas_archivos || 0)} copias)`;
+    } else if (rc.bytes !== undefined) {
+      tamVideo = bytes(rc.bytes || 0);
     }
-  } catch (_) {}
-  let carpetas = [];
-  let excluidas = [];
-  if (API() && typeof API().carpetas_vinculadas === "function") {
-    const cr = await safe("carpetas_vinculadas");
-    carpetas = (cr && cr.carpetas) || [];
-    excluidas = (cr && cr.excluidas) || [];
-    S.subcarp.carpetas = carpetas;
-    S.subcarp.excluidas = excluidas;
   }
-  let srvEst = null;
-  let remPerfiles = [];
-  if (!esRemoto) {
-    try {
-      if (API() && typeof API().servidor_estado === "function") {
-        const sr = await api("servidor_estado");
-        if (sr && sr.ok) srvEst = sr;
-      }
-    } catch (_) {}
-    try {
-      if (API() && typeof API().remoto_perfiles === "function") {
-        const rp = await api("remoto_perfiles");
-        if (rp && rp.ok) remPerfiles = rp.perfiles || [];
-      }
-    } catch (_) {}
-  }
+  const carpetas = (cr && cr.carpetas) || [];
+  const excluidas = (cr && cr.excluidas) || [];
+  S.subcarp.carpetas = carpetas;
+  S.subcarp.excluidas = excluidas;
+  const srvEst = (sr && sr.ok) ? sr : null;
+  const remPerfiles = (rp && rp.ok) ? (rp.perfiles || []) : [];
   const listaTemas = (window.VisionAIThemes && window.VisionAIThemes.listarTemas(TEMAS_INFO))
     || TEMAS_INFO.map(([id, nombre, descripcion]) => ({id, nombre, descripcion, personalizado: false}));
   const temaActualObj = listaTemas.find(t => t.id === S.tema);
@@ -289,23 +295,31 @@ async function renderAjustes() {
   $("#v-ajustes").innerHTML =
     `<div class="greet"><div class="gtext"><h1>Ajustes</h1><p>Apariencia, servidor multidispositivo, catálogo y privacidad.</p></div></div>` +
     `<div class="sec-head"><h2>Apariencia</h2><span class="mu">${esc(subTemas)}</span></div>` +
-    `<div class="grid-temas">` + listaTemas.map(t =>
-      `<button class="tema-card glass ${S.tema === t.id ? "on" : ""}" data-accion="ajuste-tema" data-v="${esc(t.id)}">` +
-      `<span class="swatch sw-${esc(t.id)}"${t.personalizado && t.muestra ? ` style="background:${esc(t.muestra)}"` : ""}></span>` +
-      `<b>${esc(t.nombre)}${t.personalizado ? ` <small class="mu" style="font-weight:500">(custom)</small>` : ""}</b>` +
-      `<span class="mu">${esc(t.descripcion || "")}</span></button>`).join("") +
+    /* F3: la tarjeta activa lleva .on + aria-current (anillo y check los estila
+       css) y la línea .tema-status nombra tema y modo. El marcador se mantiene
+       en vivo con el evento «tema:activo» (C3, al final del fichero). */
+    `<div class="grid-temas">` + listaTemas.map(t => {
+      const on = S.tema === t.id;
+      return `<button class="tema-card glass${on ? " on" : ""}" data-accion="ajuste-tema" data-v="${esc(t.id)}"${on ? ` aria-current="true" title="Tema activo ahora mismo"` : ""}>` +
+        `<span class="swatch sw-${esc(t.id)}"${t.personalizado && t.muestra ? ` style="background:${esc(t.muestra)}"` : ""}></span>` +
+        `<b>${esc(t.nombre)}${t.personalizado ? ` <small class="mu" style="font-weight:500">(custom)</small>` : ""}</b>` +
+        `<span class="mu">${esc(t.descripcion || "")}</span></button>`;
+    }).join("") +
     `</div>` +
-    `<div class="panel glass" style="margin-top:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">` +
-    `<div><label class="lab">Modo</label><div class="seg">` +
-    `<button class="chip ${S.modo === "claro" ? "on" : ""}" data-accion="ajuste-modo" data-v="claro">${ic("sun")} Claro</button>` +
-    `<button class="chip ${S.modo === "oscuro" ? "on" : ""}" data-accion="ajuste-modo" data-v="oscuro">${ic("moon")} Oscuro</button>` +
-    `</div></div>` +
+    `<p class="tema-status" id="ajTemaStatus">Tema activo: <b>${esc((temaActualObj && temaActualObj.nombre) || S.tema)}</b> · Modo ${esc(S.modo === "oscuro" ? "oscuro" : "claro")}</p>` +
+    /* F5: «Carpeta de temas» y «Recargar temas» eran acciones de archivos que
+       vivían dentro del panel MODO → ahora junto a la rejilla a la que sirven. */
     (esRemoto
       ? ""
-      : `<div class="row-der" style="gap:8px;flex-wrap:wrap">` +
+      : `<div class="row-der" style="gap:8px;flex-wrap:wrap;margin-top:8px">` +
         `<button class="btn sm" data-accion="temas-carpeta" title="Abre web/themes/custom/ para copiar la plantilla y añadir nuevos temas JSON">${ic("folder")} Carpeta de temas</button>` +
         `<button class="btn sm" data-accion="temas-recargar" title="Recarga nuevos temas JSON sin reiniciar la app">${ic("refresh")} Recargar temas</button>` +
         `</div>`) +
+    `<div class="panel glass" style="margin-top:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">` +
+    `<div><label class="lab">Modo</label><div class="seg">` +
+    `<button class="chip ${S.modo === "claro" ? "on" : ""}" data-accion="ajuste-modo" data-v="claro" aria-pressed="${S.modo === "claro" ? "true" : "false"}">${ic("sun")} Claro</button>` +
+    `<button class="chip ${S.modo === "oscuro" ? "on" : ""}" data-accion="ajuste-modo" data-v="oscuro" aria-pressed="${S.modo === "oscuro" ? "true" : "false"}">${ic("moon")} Oscuro</button>` +
+    `</div></div>` +
     `</div>` +
     bloqueHg +
     _bloqueServidorAjustes(e, srvEst, remPerfiles) +
@@ -322,22 +336,21 @@ async function renderAjustes() {
     `</div></div>` +
     `<div class="sec-head"><h2>Carpetas y subcarpetas vinculadas</h2><span class="mu">deja de leer carpetas o subcarpetas sin borrar archivos</span></div>` +
     bloqueCarpetasVinculadas(carpetas, excluidas, {conSubcarpetas: true}) +
-    `<div class="sec-head" id="ajSeccionIndexar"><h2>Añadir carpetas e indexar con IA</h2><span class="mu">flujo en 2 pasos, ejecutado en la GPU del ${esRemoto ? "servidor" : "equipo"}</span></div>` +
+    `<div class="sec-head" id="ajSeccionIndexar"><h2>Añadir discos o carpetas e indexar con IA</h2><span class="mu">puedes elegir varios a la vez · GPU del ${esRemoto ? "servidor" : "equipo"}</span></div>` +
     `<div class="panel glass">` +
-    `<p class="mu">Añade tus fotos y vídeos sin analizarlos ni moverlos. Aparecerán al instante en la galería; podrás iniciar el análisis con IA cuando quieras.</p>` +
-    `<label class="lab" for="inpCarpeta">Carpeta o unidad de disco${esRemoto ? " (en el servidor)" : ""}</label>` +
-    `<div class="fila"><input class="inp" id="inpCarpeta" value="${esc(S.carpeta)}" placeholder="D:\\ o C:\\Users\\tu\\Pictures" spellcheck="false">` +
-    (esRemoto ? "" : `<button class="btn" data-accion="indexar-explorar">${ic("folder")} Examinar…</button>`) +
-    `</div>` +
+    `<p class="mu">Añade uno o varios discos y carpetas sin analizarlos ni moverlos. Aparecerán al instante en la galería con miniaturas; podrás iniciar el análisis con IA cuando quieras.</p>` +
+    _bloqueSelectorCarpetasHtml(esRemoto) +
     `<div class="row-der" style="margin-top:10px"><button class="btn pri" data-accion="anadir-carpeta" id="btnAnadir">${ic("upload")} Añadir carpeta (rápido)</button></div>` +
     `<hr style="border:none;border-top:1px solid var(--bd-soft);margin:14px 0">` +
-    `<p class="mu">Indexado completo de la carpeta de arriba (calidad, SigLIP 2, DINOv2, rostros buffalo_l y duplicados). Las filas ya registradas se reutilizan sin duplicarse.</p>` +
+    /* F2: los nombres de motor (SigLIP 2, DINOv2, buffalo_l) pasan al title; el
+       texto visible dice qué se hace, no con qué modelo. */
+    `<p class="mu" title="Motores de IA: SigLIP 2 (temáticas), DINOv2 (similitud entre fotos y duplicados), buffalo_l (rostros) y pHash (calidad de imagen).">Indexado completo de la carpeta de arriba: calidad de imagen, temáticas, similitud entre fotos, rostros y duplicados. Las filas ya registradas se reutilizan sin duplicarse.</p>` +
     `<label class="chk"><input type="checkbox" id="chkExport"> Crear además <b>copias</b> organizadas por temática<span class="mu"> — nunca mueve los originales.</span></label>` +
     `<div class="row-der" style="margin-top:10px"><button class="btn pri" data-accion="indexar-iniciar" id="btnIndexar">${ic("scan")} Empezar indexado completo</button></div>` +
     `<hr style="border:none;border-top:1px solid var(--bd-soft);margin:14px 0">` +
     `<p class="mu"><b>Analizar biblioteca existente</b>: analiza archivos ya catalogados usando la GPU ${esRemoto ? "del servidor" : "local"} sin mover ni modificar originales.</p>` +
-    `<label class="chk"><input type="checkbox" id="analisisEtiquetas" checked> Clasificar temáticas con IA (SigLIP 2 en GPU)</label>` +
-    `<label class="chk"><input type="checkbox" id="analisisRostros" checked> Detectar y agrupar rostros (buffalo_l)</label>` +
+    `<label class="chk" title="Motor de visión SigLIP 2, ejecutado en tu GPU"><input type="checkbox" id="analisisEtiquetas" checked> Clasificar temáticas con IA <span class="mu">(en tu GPU)</span></label>` +
+    `<label class="chk" title="Detector de rostros buffalo_l"><input type="checkbox" id="analisisRostros" checked> Detectar y agrupar rostros</label>` +
     `<div class="row-der" style="margin-top:10px;gap:8px;flex-wrap:wrap">` +
     `<button class="btn" data-accion="analizar-biblioteca">${ic("sparkles")} Analizar biblioteca</button>` +
     `<button class="btn pri" data-accion="dups-y-rostros" title="Ejecuta búsqueda de duplicados (GPU/Rust) y detección de rostros en fotos y vídeos (buffalo_l) en paralelo">${ic("copy")} Duplicados + rostros a la vez</button>` +
@@ -348,7 +361,7 @@ async function renderAjustes() {
     `<div><span>Caché de vídeos</span><b class="mono" id="ajTamVideo">${esc(tamVideo)}</b></div>` +
     `<div><span>Caché de miniaturas</span><b class="mono" id="ajTamThumbs">${esc(tamThumbs)}</b></div>` +
     `<div><span>Copias Mejorar IA</span><b class="mono">${esc(tamMejoradas)}</b></div>` +
-    `<div><span>Transcodificación</span><b>A demanda (HLS + MP4); los originales no se tocan</b></div>` +
+    `<div><span>Transcodificación</span><b title="Vídeo adaptativo (HLS + MP4) generado bajo demanda; los originales nunca se tocan.">A demanda; los originales no se tocan</b></div>` +
     `<div class="row-der" style="grid-column:1/-1;gap:8px;flex-wrap:wrap">` +
     `<button class="btn sm danger" data-accion="vid-cache-limpiar">Limpiar caché de vídeo</button>` +
     `<button class="btn sm" data-accion="thumbs-cache-limpiar" title="Se regeneran automáticamente al navegar; no toca tus originales">Limpiar caché de miniaturas</button>` +
@@ -357,22 +370,25 @@ async function renderAjustes() {
     `<div class="panel glass">` +
     (() => {
       const hw = e.hardware || {};
-      return `<div class="how-row">${ic(hw.cuda ? "check" : "alert")}<span><b>GPU CUDA</b>: ${hw.cuda ? `${esc(hw.gpu)} (${hw.vram_total_gb || 0} GB VRAM) — activa para pHash de duplicados, SigLIP 2, DINOv2 y Mejorar IA` : "no detectada (ejecutando en CPU)"}.</span></div>` +
-        `<div class="how-row">${ic(hw.nvenc ? "check" : "alert")}<span><b>Vídeo por hardware (NVENC / NVDEC)</b>: ${hw.nvenc ? "h264_nvenc y decodificación HW activos para streaming HLS y restauración" : "codificación por software (libx264)"}.</span></div>`;
+      /* F2: mismo criterio que el resto del panel — texto visible en lenguaje
+         claro, nombre del códec/modelo en el title. */
+      return `<div class="how-row">${ic(hw.cuda ? "check" : "alert")}<span title="Motores que corren en la GPU: pHash (duplicados), SigLIP 2 (temáticas), DINOv2 (similitud) y buffalo_l (rostros)"><b>GPU CUDA</b>: ${hw.cuda ? `${esc(hw.gpu)} (${hw.vram_total_gb || 0} GB VRAM) — activa para duplicados, temáticas, similitud, rostros y Mejorar IA` : "no detectada (ejecutando en CPU)"}.</span></div>` +
+        `<div class="how-row">${ic(hw.nvenc ? "check" : "alert")}<span><b>Vídeo por hardware</b> <span class="mu" title="NVENC: codificación de vídeo en la GPU; NVDEC: decodificación en la GPU">(NVENC / NVDEC)</span>: ${hw.nvenc ? "codificación y decodificación en la GPU (streaming y restauración rápidos)" : "codificación por software (más lenta sin GPU dedicada)"}.</span></div>`;
     })() +
-    `<div class="how-row">${ic(mod.siglip2 ? "check" : "alert")}<span><b>SigLIP 2</b> (temáticas): ${mod.siglip2 ? "pesos encontrados (GPU)." : `no encontrados — coloca los pesos en <span class="mono">models/</span>.`}</span></div>` +
-    `<div class="how-row">${ic(mod.dinov2 ? "check" : "alert")}<span><b>DINOv2</b> (similitud y duplicados): ${mod.dinov2 ? "pesos encontrados (GPU)." : `no encontrados — coloca los pesos en <span class="mono">models/dinov2-small/</span>.`}</span></div>` +
-    `<div class="how-row">${ic(mod.buffalo ? "check" : "alert")}<span><b>buffalo_l</b> (rostros): ${mod.buffalo ? `pesos encontrados (${esc((e.hardware && e.hardware.ort_provider) || "CPU")})` : "no encontrados"} — licencia de investigación, sin uso comercial.</span></div>` +
+    `<div class="how-row">${ic(mod.siglip2 ? "check" : "alert")}<span><b>Temáticas con IA</b> <span class="mu" title="Modelo de visión SigLIP 2">(SigLIP 2)</span>: ${mod.siglip2 ? "pesos encontrados (GPU)." : `no encontrados — coloca los pesos en <span class="mono">models/</span>.`}</span></div>` +
+    `<div class="how-row">${ic(mod.dinov2 ? "check" : "alert")}<span><b>Similitud entre fotos</b> <span class="mu" title="Modelo de embeddings DINOv2; base de «No es duplicado» y de los pares">(DINOv2)</span>: ${mod.dinov2 ? "pesos encontrados (GPU)." : `no encontrados — coloca los pesos en <span class="mono">models/dinov2-small/</span>.`}</span></div>` +
+    `<div class="how-row">${ic(mod.buffalo ? "check" : "alert")}<span><b>Rostros</b> <span class="mu" title="Detector buffalo_l (licencia de investigación, sin uso comercial)">(buffalo_l)</span>: ${mod.buffalo ? `pesos encontrados (${esc((e.hardware && e.hardware.ort_provider) || "CPU")})` : "no encontrados"} — licencia de investigación, sin uso comercial.</span></div>` +
     `</div>` +
     `<div class="sec-head"><h2>Datos y privacidad</h2></div>` +
     `<div class="panel glass">` +
     `<div class="how-row">${ic("db")}<span><b>Privacidad total</b>: sin nube de terceros; el análisis y la transmisión ocurren exclusivamente en tu equipo y tu red privada.</span></div>` +
     `<div class="how-row">${ic("shield")}<span><b>Originales a salvo</b>: la app nunca mueve ni renombra tus archivos; la papelera los retira del catálogo 30 días (reversible) y solo vaciarla o borrarlos individualmente —con confirmación explícita— los elimina del disco.</span></div>` +
     `<div class="how-row">${ic("info")}<span><b>Licencias</b>: buffalo_l (investigación/no comercial), SigLIP 2 y OpenCLIP (sus licencias), Oxford-IIIT Pets CC BY-SA 4.0.</span></div>` +
-    `</div>` +
-    `<p class="mu nota-mini" id="ajTemaNota" style="margin:16px 4px">Saturn · Tema actual: ${esc((temaActualObj && temaActualObj.nombre) || S.tema)}.</p>`;
-  const inpCarpAj = $("#inpCarpeta");
-  if (inpCarpAj) inpCarpAj.addEventListener("change", () => { S.carpeta = inpCarpAj.value.trim(); });
+    `</div>`;
+  /* La vieja nota de pie «Saturn · Tema actual: X» (#ajTemaNota) vive ahora como
+     línea .tema-status#ajTemaStatus junto a la rejilla (F3); el sincronizador de
+     app.js la busca por id y, si no existe, es un no-op vigilado. */
+  _cablearSelectorCarpetas($("#v-ajustes"));
   const hgPanel = $("#hgTuningPanel");
   if (hgPanel && typeof aplicarParamsHyperGlass === "function") {
     hgPanel.querySelectorAll("input.hg-range[data-hg-key]").forEach(inp => {
@@ -395,3 +411,42 @@ async function renderAjustes() {
     detenerPollServidorAjustes();
   }
 }
+
+/* ---- F3/C3: marcador de tema activo en vivo ---------------------------------
+   CORE despacha «tema:activo» en document desde aplicarTema/aplicarModo (también
+   al cambiar la estética desde el popover de Apariencia, que no repinta esta
+   vista). Aquí se sincronizan: tarjeta activa (.on + aria-current), segmentado
+   Claro|Oscuro, visibilidad del panel HyperGlass y la línea .tema-status
+   «Tema activo: X · Modo Y». El disparador es el evento, no el clic: llegar
+   igual desde cualquier camino (tarjeta, popover, atajo) deja el mismo estado. */
+function _nombreTemaAjustes(id) {
+  const tObj = (window.VisionAIThemes && window.VisionAIThemes.buscarTema(id, TEMAS_INFO)) || null;
+  const tInfo = (typeof TEMAS_INFO !== "undefined" && Array.isArray(TEMAS_INFO))
+    ? TEMAS_INFO.find(t => t[0] === id) : null;
+  return (tObj && tObj.nombre) || (tInfo && tInfo[1]) || id;
+}
+function pintaMarcadorTemaActivo(tema, modo) {
+  const t = tema || (typeof S !== "undefined" && S.tema) || "";
+  const m = modo || (typeof S !== "undefined" && S.modo) || "claro";
+  const sec = (typeof $ === "function") ? $("#v-ajustes") : null;
+  if (!sec || !sec.children || !sec.children.length) return;
+  sec.querySelectorAll(".tema-card").forEach(c => {
+    const on = !!(c.dataset && c.dataset.v === t);
+    c.classList.toggle("on", on);
+    if (on) c.setAttribute("aria-current", "true");
+    else c.removeAttribute("aria-current");
+  });
+  sec.querySelectorAll('[data-accion="ajuste-modo"]').forEach(c => {
+    const on = !!(c.dataset && c.dataset.v === m);
+    c.classList.toggle("on", on);
+    if (typeof c.setAttribute === "function") c.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+  const st = $("#ajTemaStatus");
+  if (st) st.innerHTML = `Tema activo: <b>${esc(_nombreTemaAjustes(t))}</b> · Modo ${esc(m === "oscuro" ? "oscuro" : "claro")}`;
+  const hgBox = $("#hgTuningPanel");
+  if (hgBox) hgBox.hidden = t !== "hyperglass";
+}
+document.addEventListener("tema:activo", ev => {
+  const d = (ev && ev.detail) || {};
+  pintaMarcadorTemaActivo(d.tema, d.modo);
+});

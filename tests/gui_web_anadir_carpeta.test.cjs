@@ -47,7 +47,7 @@ test('index view separates quick add from indexing and analysis', async () => {
   assert.match(index.html, /data-accion="indexar-iniciar"/);
   assert.match(index.html, /data-accion="analizar-biblioteca"/);
   assert.match(index.html, /Añadir carpeta|Añadir carpeta/);
-  assert.match(index.html, /Indexar \/ Analizar/);
+  assert.match(index.html, /Indexar con IA local|Indexar \/ Analizar/);
   assert.match(index.html, /sin analizar/i);
 });
 
@@ -90,4 +90,46 @@ test('quick-add progress reports its own outcome rather than index statistics', 
   await h.run('pollar()');
   assert.match(messages[1][0], /cancelad/i);
   assert.doesNotMatch(messages[1][0], /Indexado/);
+});
+
+test('multi-disk and multi-folder queue accumulates drives, Browse results and semicolon paths', async () => {
+  const h = harness(), calls = [], idxCalls = [], messages = [];
+  const wrap = { hidden: true, innerHTML: '' };
+  const inp = { value: '', focus() {} };
+  const btnA = { innerHTML: '' };
+  const btnI = { innerHTML: '' };
+  h.sections.set('#colaCarpetasWrap', wrap);
+  h.sections.set('#inpCarpeta', inp);
+  h.sections.set('#btnAnadir', btnA);
+  h.sections.set('#btnIndexar', btnI);
+  h.context.messages = messages;
+  h.run('toast = (m,t) => messages.push([m,t]); arrancarPoll = () => { S.tareaActiva = true; };');
+  h.api.anadir_carpeta = (...args) => { calls.push(args); return {ok: true}; };
+  h.api.indexar = (...args) => { idxCalls.push(args); return {ok: true}; };
+  let pickN = 0;
+  h.api.elegir_carpeta = () => ({ok: true, ruta: ++pickN === 1 ? 'D:\\Fotos' : 'E:\\Videos'});
+
+  // 1) Marcar dos discos disponibles + dos carpetas vía Examinar…
+  await h.run('manejarAccion({dataset: {accion: "carpeta-unidad-toggle", r: "D:\\\\"}})');
+  await h.run('manejarAccion({dataset: {accion: "carpeta-unidad-toggle", r: "F:\\\\"}})');
+  await h.run('manejarAccion({dataset: {accion: "indexar-explorar"}})');
+  await h.run('manejarAccion({dataset: {accion: "indexar-explorar"}})');
+  // Deduplicación insensible a mayúsculas
+  inp.value = 'd:\\; G:\\Viajes';
+  await h.run('manejarAccion({dataset: {accion: "carpeta-cola-add"}})');
+  assert.equal(inp.value, '', 'al añadir a la lista se limpia el campo de texto');
+  assert.deepEqual(Array.from(h.run('S.carpetasCola')), ['D:\\', 'F:\\', 'D:\\Fotos', 'E:\\Videos', 'G:\\Viajes']);
+  assert.match(btnA.innerHTML, /Añadir 5 carpetas\/discos/);
+  assert.match(btnI.innerHTML, /Empezar indexado completo \(5\)/);
+
+  // 2) Quitar una de la cola y lanzar anadir-carpeta
+  await h.run('manejarAccion({dataset: {accion: "carpeta-cola-quitar", r: "F:\\\\"}})');
+  await h.run('manejarAccion({dataset: {accion: "anadir-carpeta"}})');
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [[['D:\\', 'D:\\Fotos', 'E:\\Videos', 'G:\\Viajes']]]);
+  assert.deepEqual(Array.from(h.run('S.carpetasCola')), [], 'la cola se vacía al lanzar la tarea');
+
+  // 3) Indexado completo también acepta múltiples rutas
+  inp.value = 'D:\\Fotos; E:\\Videos';
+  await h.run('manejarAccion({dataset: {accion: "indexar-iniciar"}})');
+  assert.deepEqual(JSON.parse(JSON.stringify(idxCalls)), [[['D:\\Fotos', 'E:\\Videos'], '', false, 'todas']]);
 });

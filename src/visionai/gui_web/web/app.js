@@ -69,7 +69,7 @@ const S = {
   pollTimer: null,
   tareaActiva: false,
   ultimaTag: "",
-  carpeta: "", etiquetas: "",
+  carpeta: "", carpetasCola: [], unidades: [], etiquetas: "",
   tax: null, taxSel: null,      // taxonomía integrada (CLS-1): null = todas activas
   tamThumb: 220,                // ancho de miniatura activo de la vista actual
   tamThumbBase: 220,            // valor base por defecto (desde ajustes)
@@ -78,7 +78,9 @@ const S = {
   gridPorVista: {},             // factor de forma independiente por categoría/vista
   modoEtiquetar: false,         // modo triage rápido en Galería (temática / persona / visto bueno)
   etqMostrarTodas: false,       // dentro de Modo etiquetar, mostrar también ya revisadas
-  visorMostrarCaras: true,      // recuadros faciales estilo Facebook sobre la foto en el visor
+  visorMostrarCaras: false,     // recuadros faciales ocultos por defecto en fotos y vídeos (escritorio y móvil)
+  visorCarasPreferencia: false, // preferencia explícita del botón «Mostrar/Ocultar recuadros»
+  visorAjuste: "auto",          // "auto" (scroll vertical en fotos largas >= 2.2:1) | "ancho" | "pantalla"
   visorDibujandoRostro: false,  // modo de trazado manual de recuadro facial en el visor
   visorCarasSel: new Set(),     // personas marcadas en el visor para «No pertenecen» en lote
   visorTiemposSel: new Set(),   // link_ids de minutos marcados en el menú integrado de vídeo
@@ -657,6 +659,17 @@ const TAM_PRESETS = [["XS", 110], ["S", 160], ["M", 220], ["L", 320], ["XL", 440
 const TAM_POR_VISTA_KEY = "visionai.tamPorVista";
 const GRID_POR_VISTA_KEY = "visionai.gridPorVista";
 
+/* F29: el preset resaltado es SIEMPRE el más cercano al valor actual
+   (proximidad relativa) — antes la marca exigía caerte a ±15 px de un preset
+   concreto y un 261 px no resaltaba ninguno. */
+function presetTamCercano(px) {
+  let mejor = TAM_PRESETS[0];
+  for (const p of TAM_PRESETS) {
+    if (Math.abs(p[1] - px) < Math.abs(mejor[1] - px)) mejor = p;
+  }
+  return mejor;
+}
+
 function claveEstiloVista(vista = S.vista) {
   if (vista === "carpetas") return (S.fm && S.fm.ruta) ? "carpetas_abierta" : "carpetas_indice";
   if (vista === "albumes") return S.alb.abierto ? "albumes_abierto" : "albumes_indice";
@@ -715,15 +728,22 @@ function sincronizarEstiloVista(vista = S.vista) {
   }
   const cont = _contEstiloActual(vista);
   if (cont && cont.querySelectorAll) {
-    cont.querySelectorAll('[data-rol="tamRange"]').forEach(rng => { if (Number(rng.value) !== n) rng.value = String(n); });
+    const pct = `${Math.max(0, Math.min(100, ((n - 90) / (520 - 90)) * 100)).toFixed(1)}%`;
+    cont.querySelectorAll('[data-rol="tamRange"]').forEach(rng => {
+      if (Number(rng.value) !== n) rng.value = String(n);
+      if (rng.style) rng.style.setProperty("--hg-pct", pct);
+    });
     cont.querySelectorAll('[data-rol="tamVal"]').forEach(el => { el.textContent = `${n} px`; });
+    const _cercaSync = presetTamCercano(n)[1];
     cont.querySelectorAll('[data-accion="tam-preset"]').forEach(b => {
-      const pv = Number(b.dataset.v || 0);
-      b.classList.toggle("on", Math.abs(pv - n) <= 15);
+      b.classList.toggle("on", Number(b.dataset.v || 0) === _cercaSync);
     });
     cont.querySelectorAll('[data-accion="grid-perfecto-toggle"]').forEach(b => {
       b.classList.toggle("on", gp);
-      b.textContent = gp ? "Cuadrícula ✓" : "Cuadrícula";
+      b.setAttribute("aria-pressed", gp ? "true" : "false");
+      const lbl = b.querySelector("span");
+      if (lbl) lbl.textContent = gp ? "Cuadrícula" : "Masonry";
+      else b.innerHTML = `${ic("grid")}<span>${gp ? "Cuadrícula" : "Masonry"}</span>`;
     });
   }
 }
@@ -740,11 +760,15 @@ function aplicarTamThumb(v, guardar = false) {
   if (de && de.style) de.style.setProperty("--thumb-w", n + "px");
   const cont = _contEstiloActual(S.vista);
   const raizUi = (cont && cont.querySelectorAll && cont.querySelector('[data-rol="tamRange"]')) ? cont : document;
-  raizUi.querySelectorAll('[data-rol="tamRange"]').forEach(rng => { if (Number(rng.value) !== n) rng.value = String(n); });
+  const pct = `${Math.max(0, Math.min(100, ((n - 90) / (520 - 90)) * 100)).toFixed(1)}%`;
+  raizUi.querySelectorAll('[data-rol="tamRange"]').forEach(rng => {
+    if (Number(rng.value) !== n) rng.value = String(n);
+    if (rng.style) rng.style.setProperty("--hg-pct", pct);
+  });
   raizUi.querySelectorAll('[data-rol="tamVal"]').forEach(el => { el.textContent = `${n} px`; });
+  const _cercaApply = presetTamCercano(n)[1];
   raizUi.querySelectorAll('[data-accion="tam-preset"]').forEach(b => {
-    const pv = Number(b.dataset.v || 0);
-    b.classList.toggle("on", Math.abs(pv - n) <= 15);
+    b.classList.toggle("on", Number(b.dataset.v || 0) === _cercaApply);
   });
   if (guardar && clave === "galeria") api("guardar_ajustes", S.tema, S.modo, n).catch(() => {});
   /* Refluir únicamente la vista activa para mantener tamaños 100 % independientes. */
@@ -766,19 +790,26 @@ function aplicarTamThumb(v, guardar = false) {
   else if (S.vista === "papelera") actualizarReservaScroll($("#v-papelera"), "grid-papelera", S.pap.items.length, S.pap.total, true);
 }
 
-function sliderTamHtml(etiqueta = "Tamaño de las miniaturas", conCuadricula = false) {
+function sliderTamHtml(etiqueta = "Tamaño de las miniaturas", conCuadricula = false, extraIzq = "") {
+  /* F29: etiqueta UNIFICADA en todas las vistas — quien pasaba una propia
+     («tarjetas de personas», «de duplicados»…) la cede al helper a propósito
+     (si alguna vista pinta la suya fuera del helper, lo recoge css/MODULES). */
+  etiqueta = "Tamaño de las miniaturas";
+  const _cercaP = presetTamCercano(S.tamThumb)[1];
   const presets = TAM_PRESETS.map(([lbl, px]) =>
-    `<button type="button" class="gt-p ${Math.abs(px - S.tamThumb) <= 15 ? "on" : ""}" data-accion="tam-preset" data-v="${px}" title="${px} px">${lbl}</button>`
+    `<button type="button" class="gt-p ${px === _cercaP ? "on" : ""}" data-accion="tam-preset" data-v="${px}" title="${px} px">${lbl}</button>`
   ).join("");
   const btnGrid = conCuadricula
-    ? `<button type="button" class="gt-p ${S.gridPerfecto ? "on" : ""}" data-accion="grid-perfecto-toggle" title="${S.gridPerfecto ? "Cambiar a proporción real (masonry)" : "Organizar en cuadrícula perfecta uniforme"}">${S.gridPerfecto ? "Cuadrícula ✓" : "Cuadrícula"}</button>`
+    ? `<button type="button" class="gt-p gt-grid ${S.gridPerfecto ? "on" : ""}" data-accion="grid-perfecto-toggle" aria-pressed="${S.gridPerfecto ? "true" : "false"}" title="${S.gridPerfecto ? "Cambiar a proporción real (masonry)" : "Organizar en cuadrícula perfecta uniforme"}">${ic("grid")}<span>${S.gridPerfecto ? "Cuadrícula" : "Masonry"}</span></button><span class="gt-sep" aria-hidden="true"></span>`
     : "";
+  const pct = `${Math.max(0, Math.min(100, ((S.tamThumb - 90) / (520 - 90)) * 100)).toFixed(1)}%`;
   return `<div class="galeria-tam">` +
+    extraIzq +
     btnGrid +
-    `<span class="gt-ic" title="${esc(etiqueta)}">${ic("sliders")}</span>` +
-    `<span class="gt-presets">${presets}</span>` +
+    `<span class="gt-presets" role="group" aria-label="${esc(etiqueta)}">${presets}</span>` +
+    `<span class="gt-sep" aria-hidden="true"></span>` +
     `<input type="range" class="gt-range" min="90" max="520" step="1" ` +
-    `value="${S.tamThumb}" data-rol="tamRange" aria-label="${esc(etiqueta)}">` +
+    `value="${S.tamThumb}" style="--hg-pct:${pct}" data-rol="tamRange" aria-label="${esc(etiqueta)}">` +
     `<span class="gt-val" data-rol="tamVal">${S.tamThumb} px</span>` +
     `</div>`;
 }
@@ -788,7 +819,9 @@ function cablearSliderTam(sec) {
   const rng = sec.querySelector('[data-rol="tamRange"]');
   if (!rng || typeof rng.addEventListener !== "function") return;
   rng.addEventListener("input", () => aplicarTamThumb(Number(rng.value)));
-  rng.addEventListener("change", () => aplicarTamThumb(Number(rng.value), true));
+  /* F29: al soltar (change) el valor salta al preset más cercano — tras un
+     arrastre intermedio slider y presets nunca quedan dessincronizados. */
+  rng.addEventListener("change", () => aplicarTamThumb(presetTamCercano(Number(rng.value))[1], true));
 }
 
 async function flushThumbs() {
@@ -918,6 +951,9 @@ function revelarApp() {
     const mostrar = () => {
       b.classList.remove("arrancando");
       b.classList.add("listo");
+      sincronizarLensHyperGlass(false);
+      // Resincronizar tras finalizar la animación/transición de entrada (480 ms)
+      setTimeout(() => sincronizarLensHyperGlass(false), 520);
     };
     if (typeof requestAnimationFrame === "function") {
       requestAnimationFrame(() => requestAnimationFrame(mostrar));
@@ -998,8 +1034,13 @@ function _hgEnviarLookGPU(p) {
 
 function sincronizarLensHyperGlass(animate = true) {
   if (S.tema !== "hyperglass" || !_hgLive.activo || _hgLive.motor !== "rf-glass") return;
-  if (!document.body || document.body.classList.contains("modo-movil")) {
-    api("hyperglass_lens", 0, 0, null, null, 0, 0, 0, false).catch(() => {});
+  if (!document.body) return;
+  // Evitar medir coordenadas distorsionadas durante el arranque inicial
+  if (document.body.classList && document.body.classList.contains("arrancando")) return;
+  const visorEl = $("#visor");
+  const visorAbierto = !!(visorEl && visorEl.classList && visorEl.classList.contains("on"));
+  if ((document.body.classList && document.body.classList.contains("modo-movil")) || visorAbierto) {
+    api("hyperglass_lens", 0, 0, null, null, 0, 0, 0, !!animate).catch(() => {});
     return;
   }
   const nav = $("#nav");
@@ -1034,25 +1075,45 @@ function sincronizarLensHyperGlass(animate = true) {
 function _hgWireListeners() {
   if (_hgLive.listenersWired || typeof window === "undefined") return;
   _hgLive.listenersWired = true;
-  const reprogramar = () => {
+  const reprogramar = (delay = 30) => {
     if (S.tema !== "hyperglass" || _hgLive.motor !== "rf-glass") return;
     clearTimeout(_hgLive.lensTimer);
-    _hgLive.lensTimer = setTimeout(() => sincronizarLensHyperGlass(false), 30);
+    _hgLive.lensTimer = setTimeout(() => sincronizarLensHyperGlass(false), delay);
   };
-  window.addEventListener("resize", reprogramar);
+  window.addEventListener("resize", () => reprogramar(30));
   const nav = $("#nav");
   if (nav) nav.addEventListener("scroll", () => sincronizarLensHyperGlass(false), { passive: true });
+  const side = document.querySelector && document.querySelector(".col-side");
+  const appEl = document.querySelector && document.querySelector(".app");
+  if (side && typeof side.addEventListener === "function") {
+    side.addEventListener("animationend", () => sincronizarLensHyperGlass(false));
+    side.addEventListener("transitionend", () => sincronizarLensHyperGlass(false));
+  }
+  if (appEl && typeof appEl.addEventListener === "function") {
+    appEl.addEventListener("transitionend", ev => {
+      if (!ev || !ev.propertyName || ev.propertyName === "grid-template-columns" || ev.propertyName === "transform") {
+        sincronizarLensHyperGlass(false);
+      }
+    });
+  }
+  if (typeof ResizeObserver === "function") {
+    try {
+      const ro = new ResizeObserver(() => reprogramar(16));
+      if (side) ro.observe(side);
+      if (nav) ro.observe(nav);
+    } catch (_) {}
+  }
 }
 
 function _hgInstalarBordes() {
   if (_hgLive.bordesInstalados || typeof document === "undefined" || !document.body) return;
   _hgLive.bordesInstalados = true;
-  const g = 6;
+  const g = 4;
   const specs = [
-    ["n",  `top:0;left:${g}px;right:${g}px;height:${g}px;cursor:ns-resize`],
-    ["s",  `bottom:0;left:${g}px;right:${g}px;height:${g}px;cursor:ns-resize`],
-    ["w",  `left:0;top:${g}px;bottom:${g}px;width:${g}px;cursor:ew-resize`],
-    ["e",  `right:0;top:${g}px;bottom:${g}px;width:${g}px;cursor:ew-resize`],
+    ["n",  `top:0;left:${g * 2}px;right:${g * 2}px;height:${g}px;cursor:ns-resize`],
+    ["s",  `bottom:0;left:${g * 2}px;right:${g * 2}px;height:${g}px;cursor:ns-resize`],
+    ["w",  `left:0;top:${g * 2}px;bottom:${g * 2}px;width:${g}px;cursor:ew-resize`],
+    ["e",  `right:0;top:${g * 2}px;bottom:${g * 2}px;width:${g}px;cursor:ew-resize`],
     ["nw", `top:0;left:0;width:${g * 2}px;height:${g * 2}px;cursor:nwse-resize`],
     ["ne", `top:0;right:0;width:${g * 2}px;height:${g * 2}px;cursor:nesw-resize`],
     ["sw", `bottom:0;left:0;width:${g * 2}px;height:${g * 2}px;cursor:nesw-resize`],
@@ -1218,6 +1279,17 @@ function aplicarParamsHyperGlass(params = null, guardar = false) {
   _hgEnviarLookGPU(p);
 }
 
+/* C3: quien quiera saber qué estética y modo están aplicados (ajustes.js marca
+   el tema activo) escucha «tema:activo» en document — sin acoplar módulos. Se
+   despacha también con pintar=false (el arranque lo usa antes de pintar). */
+function _emiteTemaActivo() {
+  try {
+    if (typeof document !== "undefined" && document.dispatchEvent) {
+      document.dispatchEvent(new CustomEvent("tema:activo", { detail: { tema: S.tema, modo: S.modo } }));
+    }
+  } catch (_) {}
+}
+
 function aplicarTema(t, pintar = true) {
   if (t === "glass") t = "hyperglass";
   S.tema = t;
@@ -1229,18 +1301,36 @@ function aplicarTema(t, pintar = true) {
     sincronizarHyperGlassNativo();
     pintarTituloBarra();
   }
+  _emiteTemaActivo();
 }
 function aplicarModo(m, pintar = true) {
   S.modo = m;
   if (document.body && document.body.classList) document.body.classList.toggle("light", m === "claro");
   try { if (window.localStorage) localStorage.setItem("visionai_modo", m); } catch (_) {}
-  const sol = $("#icSol"); if (sol) sol.hidden = m !== "oscuro";   // en oscuro se ofrece el sol
-  const luna = $("#icLuna"); if (luna) luna.hidden = m !== "claro";
+  /* F4: el popover de Apariencia lleva un segmentado Claro|Oscuro que marca el
+     modo ACTUAL (antes el icono sugería «cambiar a» mientras la etiqueta
+     mostraba el modo vigente). #icSol/#icLuna ya no viven en el markup: se
+     sincronizan por compatibilidad si alguien los re-añade. */
+  /* Modo: el popover lleva el botón único #tglModo (icono+etiqueta del modo
+     ACTUAL; pulsa para alternar); Ajustes conserva su segmentado con data-v. */
+  const _tbModo = $("#tglModo");
+  if (_tbModo) {
+    const _lblM = _tbModo.querySelector("#tglModoLbl");
+    if (_lblM) _lblM.textContent = m === "claro" ? "Claro" : "Oscuro";
+    const _icM = _tbModo.querySelector("#tglModoIc");
+    if (_icM) _icM.setAttribute("href", m === "claro" ? "#i-sun" : "#i-moon");
+    _tbModo.classList.toggle("on", m === "oscuro");
+    if (typeof _tbModo.setAttribute === "function") {
+      _tbModo.setAttribute("aria-pressed", m === "oscuro" ? "true" : "false");
+      _tbModo.setAttribute("title", `Modo actual: ${m === "claro" ? "claro" : "oscuro"} — pulsa para alternar`);
+    }
+  }
   aplicarParamsHyperGlass(null, false);
   if (pintar) {
     if (S.tema === "hyperglass") sincronizarHyperGlassNativo();
     pintarTituloBarra();
   }
+  _emiteTemaActivo();
 }
 function sincronizarAjustesTemaYModo() {
   const sec = $("#v-ajustes");
@@ -1249,12 +1339,6 @@ function sincronizarAjustesTemaYModo() {
   $$('[data-accion="ajuste-modo"]', sec).forEach(b => b.classList.toggle("on", b.dataset.v === S.modo));
   const hgBox = $("#hgTuningPanel");
   if (hgBox) hgBox.hidden = S.tema !== "hyperglass";
-  const nota = $("#ajTemaNota");
-  if (nota) {
-    const tObj = (window.VisionAIThemes && window.VisionAIThemes.buscarTema(S.tema, TEMAS_INFO)) || null;
-    const tInfo = (typeof TEMAS_INFO !== "undefined" ? TEMAS_INFO.find(t => t[0] === S.tema) : null);
-    nota.textContent = `Saturn · Tema actual: ${(tObj && tObj.nombre) || (tInfo && tInfo[1]) || S.tema}.`;
-  }
 }
 async function setTema(t) { transicionTema(); aplicarTema(t); sincronizarAjustesTemaYModo(); if (window.SaturnMobile) window.SaturnMobile.sincronizar(); await api("guardar_ajustes", t, S.modo).catch(() => {}); }
 async function setModo(m) { transicionTema(); aplicarModo(m); sincronizarAjustesTemaYModo(); if (window.SaturnMobile) window.SaturnMobile.sincronizar(); await api("guardar_ajustes", S.tema, m).catch(() => {}); }
@@ -1302,20 +1386,22 @@ function pintaNav() {
   }
   const pill = $("#pillLocal");
   if (pill) {
+    /* F12/C5: palabra FIJA dentro de #pillWord («Local» / «Servidor :8765» /
+       «Remoto: …»); el detalle (sesiones, alcance, gestión) vive en el title. */
     if (rem) {
-      pill.innerHTML = `<span class="gdot"></span> Remoto: ${esc(rem.nombre || "Servidor")}`;
+      pill.innerHTML = `<span class="gdot"></span> <span id="pillWord">Remoto: ${esc(rem.nombre || "Servidor")}</span>`;
       if (pill.classList) { pill.classList.add("remoto"); pill.classList.remove("srv-on"); }
       pill.title = `Conectado a ${rem.nombre || "servidor Saturn"} (${rem.solo_lectura ? "solo lectura" : "edición y GPU/IA del transmisor"}) · clic para gestionar`;
     } else if (e.servidor_activo) {
       const nSes = Number(e.servidor_sesiones || 0);
       const sesTxt = nSes > 0 ? ` · ${num(nSes)} conectado${nSes === 1 ? "" : "s"}` : "";
-      pill.innerHTML = `<span class="gdot"></span> Servidor :${esc(e.servidor_puerto || 8765)}${sesTxt}`;
+      pill.innerHTML = `<span class="gdot"></span> <span id="pillWord">Servidor :${esc(e.servidor_puerto || 8765)}</span>`;
       if (pill.classList) { pill.classList.add("srv-on"); pill.classList.remove("remoto"); }
       pill.title = `Servidor Saturn activo en el puerto ${e.servidor_puerto || 8765}${sesTxt} · clic para ver URL y QR`;
     } else {
-      pill.innerHTML = `<span class="gdot"></span> 100 % local`;
+      pill.innerHTML = `<span class="gdot"></span> <span id="pillWord">Local</span>`;
       if (pill.classList) { pill.classList.remove("remoto"); pill.classList.remove("srv-on"); }
-      pill.title = "Todo el análisis ocurre en este equipo · clic para activar servidor o conectar a otro equipo";
+      pill.title = "Servicio 100 % local — pulsa para ver direcciones del servidor";
     }
   }
   if (window.SaturnMobile && typeof window.SaturnMobile.sincronizar === "function") {
@@ -1391,6 +1477,7 @@ async function go(vista, filtrosParcial = null, ctxNombre = null, forzar = false
   pintaSelAlb();
   $$("#nav a").forEach(a => a.classList.toggle("on", a.dataset.vista === vista));
   $$(".vista").forEach(s => s.classList.toggle("on", s.id === "v-" + vista));
+  pintaAlcanceBuscar();
   sincronizarLensHyperGlass(true);
 
   const sec = $("#v-" + vista);
@@ -1401,6 +1488,7 @@ async function go(vista, filtrosParcial = null, ctxNombre = null, forzar = false
   if (puedeRestaurar) {
     // Restaurar flags de paginación e índice O(1) de la vista recuperada
     paginaGaleria = null;
+    if (typeof paginaCarpeta !== "undefined") paginaCarpeta = false;
     if (typeof paginaAlbum !== "undefined") paginaAlbum = false;
     if (typeof paginaPersona !== "undefined") paginaPersona = false;
     if (typeof paginaPapelera !== "undefined") paginaPapelera = false;
@@ -1664,6 +1752,12 @@ let turnoVista = 0;
 let renderVisor = 0;
 let galeriaLista = false;
 let paginaGaleria = null;
+/* F34: scrollTickRaf (cargandoFin/cargandoYa) leía paginaCarpeta sin que nadie
+   la declarara → ReferenceError en cada navegación a Carpetas que cortaba el
+   scroll infinito. El wiring true/false lo pone gestor_archivos.js (MODULES,
+   ASIGNACIÓN, no redeclaración: los <script> clásicos comparten ámbito); aquí
+   solo se declara y se resetea junto a los demás en go(). */
+let paginaCarpeta = false;
 async function renderVista(v = S.vista, cargando = true) {
   if (v !== S.vista) return;  // una acción terminó después de cambiar de vista
   const turno = ++turnoVista;
@@ -2140,48 +2234,257 @@ function cablearSubcarpetas(cont) {
   });
 }
 
+/* ---- selector múltiple de discos y carpetas (Ajustes / Indexar) ------------ */
+function _normClaveRuta(r) {
+  let s = String(r || "").trim().replace(/^"+|"+$/g, "").trim();
+  if (!s) return "";
+  s = s.replace(/\//g, "\\");
+  if (!/^[a-zA-Z]:\\?$/.test(s)) s = s.replace(/\\+$/, "");
+  else if (s.length === 2) s += "\\";
+  return s.toLowerCase();
+}
+function _limpiarRutaTexto(r) {
+  let s = String(r || "").trim().replace(/^"+|"+$/g, "").trim();
+  if (/^[a-zA-Z]:$/.test(s)) s += "\\";
+  return s;
+}
+function _parsearRutasEntrada(txt) {
+  const out = [];
+  const vistos = new Set();
+  for (const linea of String(txt || "").replace(/\r/g, "\n").split("\n")) {
+    for (const trozo of linea.split(";")) {
+      const s = _limpiarRutaTexto(trozo);
+      const k = _normClaveRuta(s);
+      if (k && !vistos.has(k)) { vistos.add(k); out.push(s); }
+    }
+  }
+  return out;
+}
+function _enColaCarpetas(ruta) {
+  const k = _normClaveRuta(ruta);
+  if (!k) return false;
+  return (S.carpetasCola || []).some(x => _normClaveRuta(x) === k);
+}
+function _agregarRutasCola(rutas) {
+  if (!Array.isArray(S.carpetasCola)) S.carpetasCola = [];
+  let agregadas = 0;
+  for (const r of (rutas || [])) {
+    const s = _limpiarRutaTexto(r);
+    const k = _normClaveRuta(s);
+    if (!k) continue;
+    if (!S.carpetasCola.some(x => _normClaveRuta(x) === k)) {
+      S.carpetasCola.push(s);
+      agregadas++;
+    }
+  }
+  _pintaColaCarpetas();
+  return agregadas;
+}
+function _quitarRutaCola(ruta) {
+  const k = _normClaveRuta(ruta);
+  S.carpetasCola = (S.carpetasCola || []).filter(x => _normClaveRuta(x) !== k);
+  _pintaColaCarpetas();
+}
+function _toggleRutaCola(ruta) {
+  if (_enColaCarpetas(ruta)) _quitarRutaCola(ruta);
+  else _agregarRutasCola([ruta]);
+}
+function _rutasActivasIndexar() {
+  const inp = $("#inpCarpeta");
+  const extra = inp ? _parsearRutasEntrada(inp.value) : [];
+  const res = [];
+  const vistos = new Set();
+  for (const r of [...(S.carpetasCola || []), ...extra]) {
+    const k = _normClaveRuta(r);
+    if (k && !vistos.has(k)) { vistos.add(k); res.push(r); }
+  }
+  if (!res.length && S.carpeta) {
+    for (const r of _parsearRutasEntrada(S.carpeta)) {
+      const k = _normClaveRuta(r);
+      if (k && !vistos.has(k)) { vistos.add(k); res.push(r); }
+    }
+  }
+  return res;
+}
+function _htmlDiscosDetectados() {
+  const unids = Array.isArray(S.unidades) ? S.unidades : [];
+  if (!unids.length) return "";
+  return `<div class="drive-wrap" id="discosDetectadosWrap">` +
+    `<div class="drive-head"><span class="lab" style="margin:0">Discos disponibles <span class="mu">(pulsa varios para añadirlos juntos)</span></span>` +
+    `<button type="button" class="mini" data-accion="unidades-refrescar" title="Volver a detectar discos y unidades conectadas">${ic("refresh")} Actualizar</button></div>` +
+    `<div class="drive-grid">` +
+    unids.map(u => {
+      const sel = _enColaCarpetas(u.ruta);
+      const nom = u.etiqueta ? `${u.letra} ${u.etiqueta}` : u.ruta;
+      const tam = u.total_bytes > 0 ? bytes(u.total_bytes) : "";
+      const tip = u.tipo === "extraible" ? "Extraíble" : u.tipo === "red" ? "Red" : "Disco local";
+      return `<button type="button" class="drive-chip${sel ? " on" : ""}${u.vinculada ? " vinc" : ""}" data-accion="carpeta-unidad-toggle" data-r="${esc(u.ruta)}" aria-pressed="${sel ? "true" : "false"}" title="${esc(u.ruta)} · ${tip}${tam ? ` · ${tam}` : ""}${u.vinculada ? " (ya vinculada)" : ""}">` +
+        `${ic(sel ? "check" : "db")}<span class="dc-nom">${esc(nom)}</span>` +
+        (tam ? `<span class="dc-meta">${esc(tam)}</span>` : "") +
+        (u.vinculada ? `<span class="dc-tag">Vinculada</span>` : "") +
+        `</button>`;
+    }).join("") +
+    `</div></div>`;
+}
+function _htmlColaCarpetasInterior() {
+  const cola = Array.isArray(S.carpetasCola) ? S.carpetasCola : [];
+  if (!cola.length) return "";
+  return `<div class="cola-carp-head"><span class="mu"><b>${num(cola.length)}</b> ${cola.length === 1 ? "carpeta o disco listo" : "carpetas o discos listos"} para añadir/indexar:</span>` +
+    (cola.length > 1 ? `<button type="button" class="mini ghost" data-accion="carpeta-cola-limpiar">${ic("x")} Limpiar lista</button>` : "") +
+    `</div><div class="cola-carp-list">` +
+    cola.map(r =>
+      `<span class="cola-carp-chip"><span class="mono" title="${esc(r)}">${esc(r)}</span>` +
+      `<button type="button" class="cola-x" data-accion="carpeta-cola-quitar" data-r="${esc(r)}" aria-label="Quitar ${esc(r)} de la lista" title="Quitar de la lista">${ic("x")}</button></span>`
+    ).join("") +
+    `</div>`;
+}
+function _pintaColaCarpetas() {
+  const wrap = $("#colaCarpetasWrap");
+  if (wrap) {
+    const html = _htmlColaCarpetasInterior();
+    wrap.innerHTML = html;
+    wrap.hidden = !html;
+  }
+  const dWrap = $("#discosDetectadosWrap");
+  if (dWrap) {
+    dWrap.querySelectorAll('[data-accion="carpeta-unidad-toggle"]').forEach(b => {
+      const sel = _enColaCarpetas(b.dataset.r);
+      b.classList.toggle("on", sel);
+      if (typeof b.setAttribute === "function") b.setAttribute("aria-pressed", sel ? "true" : "false");
+      const use = b.querySelector("use");
+      if (use) use.setAttribute("href", sel ? "#i-check" : "#i-db");
+    });
+  }
+  const n = _rutasActivasIndexar().length;
+  const btnA = $("#btnAnadir");
+  if (btnA) {
+    btnA.innerHTML = n > 1
+      ? `${ic("upload")} Añadir ${num(n)} carpetas/discos (rápido)`
+      : `${ic("upload")} Añadir carpeta (rápido)`;
+  }
+  const btnI = $("#btnIndexar");
+  if (btnI) {
+    btnI.innerHTML = n > 1
+      ? `${ic("scan")} Empezar indexado completo (${num(n)})`
+      : `${ic("scan")} Empezar indexado completo`;
+  }
+}
+function _bloqueSelectorCarpetasHtml(esRemoto = false) {
+  const colaHtml = _htmlColaCarpetasInterior();
+  return _htmlDiscosDetectados() +
+    `<label class="lab" for="inpCarpeta">Carpetas o unidades de disco${esRemoto ? " (en el servidor)" : ""}</label>` +
+    `<div class="fila">` +
+    `<input class="inp" id="inpCarpeta" value="${esc(S.carpetasCola && S.carpetasCola.length ? "" : S.carpeta)}" placeholder="D:\\ o C:\\Users\\tu\\Pictures (puedes añadir varias separadas por ;)" spellcheck="false">` +
+    `<button type="button" class="btn" data-accion="carpeta-cola-add" title="Agregar esta ruta a la lista para añadir varias carpetas o discos a la vez">${ic("plus")} A la lista</button>` +
+    (esRemoto ? "" : `<button type="button" class="btn" data-accion="indexar-explorar" title="Elegir carpeta o disco y sumarlo a la lista">${ic("folder")} Examinar…</button>`) +
+    `</div>` +
+    `<div class="cola-carp-wrap" id="colaCarpetasWrap"${colaHtml ? "" : " hidden"}>${colaHtml}</div>`;
+}
+function _cablearSelectorCarpetas(raiz) {
+  if (!raiz) return;
+  const inp = raiz.querySelector ? raiz.querySelector("#inpCarpeta") : $("#inpCarpeta");
+  if (inp) {
+    inp.addEventListener("change", () => { S.carpeta = inp.value.trim(); _pintaColaCarpetas(); });
+    inp.addEventListener("input", () => { _pintaColaCarpetas(); });
+    inp.addEventListener("keydown", ev => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        const rutas = _parsearRutasEntrada(inp.value);
+        if (rutas.length) {
+          _agregarRutasCola(rutas);
+          S.carpeta = rutas[rutas.length - 1];
+          inp.value = "";
+          _pintaColaCarpetas();
+        }
+      }
+    });
+  }
+  _pintaColaCarpetas();
+}
+
 async function renderIndexar(vigente = () => S.vista === "indexar") {
   const e = S.estado || {};
   const man = e.manifest;
   const mod = e.modelos || {};
   let carpetas = [];
   let excluidas = [];
+  let caches = null;
   if (API() && typeof API().carpetas_vinculadas === "function") {
-    const cr = await safe("carpetas_vinculadas");
+    /* F19: los tamaños de caché se consultan EN PARALELO con las carpetas
+       (una sola ida al puente Python, como hace renderAjustes). */
+    const [cr, rc, ur] = await Promise.all([
+      safe("carpetas_vinculadas"),
+      (typeof API().caches_tamano === "function") ? api("caches_tamano").catch(() => null) : Promise.resolve(null),
+      (typeof API().listar_unidades === "function") ? api("listar_unidades").catch(() => null) : Promise.resolve(null),
+    ]);
     if (!vigente()) return;
     carpetas = (cr && cr.carpetas) || [];
     excluidas = (cr && cr.excluidas) || [];
     S.subcarp.carpetas = carpetas;
     S.subcarp.excluidas = excluidas;
+    S.unidades = (ur && ur.ok && Array.isArray(ur.unidades)) ? ur.unidades : [];
+    caches = (rc && rc.ok) ? rc : null;
+  }
+  /* F19: celdas de caché con etiqueta y valor en líneas separadas, ancho mínimo
+     y wrap (el estilo .idx-cache-cell lo pone css) + title con el detalle
+     completo — antes «58.985 archi/vos)» se partía y se truncaba. */
+  const celdaCache = (etq, valor, detalle) =>
+    `<div class="idx-cache-cell" title="${esc(detalle || (etq + ": " + valor))}"><span>${etq}</span><b class="mono">${valor}</b></div>`;
+  let bloqueCaches;
+  if (caches) {
+    const vBytes = Number(caches.video_bytes != null ? caches.video_bytes : (caches.bytes || 0));
+    const tBytes = Number(caches.thumbs_bytes || 0);
+    const tArch = Number(caches.thumbs_archivos || 0);
+    const mBytes = Number(caches.mejoradas_bytes || 0);
+    const mArch = Number(caches.mejoradas_archivos || 0);
+    bloqueCaches =
+      celdaCache("Caché de vídeos", bytes(vBytes), `Transcodificación a demanda (HLS + MP4) · ${bytes(vBytes)} en caché; los originales no se tocan`) +
+      celdaCache("Caché de miniaturas", `${bytes(tBytes)} (${num(tArch)} arch.)`, `Miniaturas del scroll rápido · se regeneran solas al navegar · ${num(tArch)} archivos · ${bytes(tBytes)}`) +
+      celdaCache("Copias Mejorar IA", `${bytes(mBytes)} (${num(mArch)} copias)`, `Copias restauradas · se borran sin tocar los originales · ${num(mArch)} copias · ${bytes(mBytes)}`) +
+      celdaCache("Transcodificación", "A demanda", "Los vídeos se transcodifican a HLS + MP4 solo al reproducirlos; los originales no se tocan");
+  } else {
+    bloqueCaches = celdaCache("Cachés", "—", "Sin datos de caché (o la API local no está disponible)");
   }
   $("#v-indexar").innerHTML =
     `<div class="greet"><div class="gtext"><h1>Añadir carpetas e indexar con IA</h1>` +
-    `<p>Flujo en 2 pasos: añade carpetas o un disco duro entero sin analizar al instante, y lanza el análisis con IA local cuando quieras.</p></div></div>` +
-    `<div class="sec-head"><h2>1. Añadir carpeta o disco duro (rápido, sin analizar)</h2></div>` +
+    `<p>Cada bloque hace una sola cosa y tiene su propio botón: añadir carpetas o un disco duro entero al instante, indexar con IA local, o analizar también la biblioteca que ya tenías catalogada.</p></div></div>` +
+    `<div class="sec-head"><span class="idx-step" aria-hidden="true">1</span><h2>Añadir carpeta o disco duro</h2><span class="mu">rápido, sin analizar</span></div>` +
     `<div class="panel glass">` +
-    `<p class="mu">Añade tus fotos y vídeos sin analizarlos ni moverlos. Aparecerán al instante en la galería con miniaturas; podrás iniciar el análisis con IA cuando quieras.</p>` +
-    `<label class="lab" for="inpCarpeta">Carpeta o unidad de disco</label>` +
-    `<div class="fila"><input class="inp" id="inpCarpeta" value="${esc(S.carpeta)}" placeholder="D:\\ o C:\\Users\\tu\\Pictures" spellcheck="false">` +
-    `<button class="btn" data-accion="indexar-explorar">${ic("folder")} Examinar…</button></div>` +
-    `<div class="row-der"><button class="btn pri" data-accion="anadir-carpeta" id="btnAnadir">${ic("upload")} Añadir carpeta</button></div>` +
+    `<p class="mu">Añade uno o varios discos y carpetas sin analizarlos ni moverlos. Aparecerán al instante en la galería con miniaturas; podrás iniciar el análisis con IA cuando quieras.</p>` +
+    _bloqueSelectorCarpetasHtml(false) +
+    `<div class="idx-cta"><button class="btn pri" data-accion="anadir-carpeta" id="btnAnadir">${ic("upload")} Añadir carpeta</button>` +
+    `<span class="mu">Registro rápido: catalogado al instante, análisis con IA cuando tú lo digas.</span></div>` +
     `</div>` +
     `<div class="sec-head"><h2>Carpetas y subcarpetas vinculadas</h2><span class="mu">desvincular no borra archivos del disco</span></div>` +
     bloqueCarpetasVinculadas(carpetas, excluidas, {conSubcarpetas: true}) +
-    `<div class="sec-head"><h2>2. Indexar / Analizar con IA local</h2></div>` +
+    `<div class="sec-head"><span class="idx-step" aria-hidden="true">2</span><h2>Indexar con IA local</h2><span class="mu">indexado completo de la carpeta de arriba</span></div>` +
     `<div class="panel glass">` +
-    `<p class="mu">Indexado completo de la carpeta de arriba: escaneo, calidad, clasificación por temática (SigLIP 2), similitud visual (DINOv2), rostros (buffalo_l) y duplicados seguros acelerados por GPU. Las filas ya registradas con «Añadir carpeta» se reutilizan sin duplicarse.</p>` +
+    /* F2: lenguaje claro en el texto visible; los motores del indexado
+       (SigLIP 2, DINOv2, buffalo_l, SHA-256) viven en el title. */
+    `<p class="mu" title="Motores del indexado: clasificación por temática con SigLIP 2, similitud visual con DINOv2, detección de rostros con buffalo_l y duplicados exactos por huella SHA-256.">Indexado completo: escaneo, calidad, clasificación por temática, similitud visual, rostros y duplicados seguros, todo acelerado por GPU. Fotos y vídeos se indexan por igual —no hay filtro de tipo—. Las filas ya registradas con «Añadir carpeta» se reutilizan sin duplicarse.</p>` +
     `<label class="chk"><input type="checkbox" id="chkExport"> Crear además <b>copias</b> organizadas por temática` +
     `<span class="mu"> — la exportación solo crea copias; no mueve los originales.</span></label>` +
-    `<div class="row-der"><button class="btn pri" data-accion="indexar-iniciar" id="btnIndexar">${ic("scan")} Empezar indexado</button></div>` +
-    `<p class="mu nota-mini">${mod.siglip2 ? "" : "Sin pesos SigLIP 2 no hay clasificación por temáticas; "}` +
-    `${mod.buffalo ? "" : "sin pesos buffalo_l no hay detección facial; "} ` +
-    `el indexado sigue catalogando, evaluando calidad y deduplicando. Coloca los pesos en <span class="mono">models/</span>.</p>` +
+    `<div class="idx-def">Desactivada por defecto: el indexado crea el catálogo; marca esto solo si quieres además las copias por temática.</div>` +
+    `<div class="idx-cta"><button class="btn pri" data-accion="indexar-iniciar" id="btnIndexar">${ic("scan")} Empezar indexado</button></div>` +
+    (!(mod.siglip2 && mod.buffalo)
+      ? `<p class="mu nota-mini">${mod.siglip2 ? "" : "Sin los pesos del modelo de temáticas no hay clasificación por temática; "}` +
+        `${mod.buffalo ? "" : "sin los pesos del modelo de rostros no hay detección facial; "}` +
+        `el indexado sigue catalogando, evaluando calidad y deduplicando. Coloca los pesos en <span class="mono" title="Modelos SigLIP 2 (temáticas) y buffalo_l (rostros)">models/</span>.</p>`
+      : "") +
     `</div>` +
-    `<div class="sec-head"><h2>Analizar biblioteca existente</h2></div>` +
-    `<div class="panel glass"><p class="mu">Analiza archivos ya catalogados usando tu GPU (lotes en CUDA) sin mover ni modificar originales.</p>` +
-    `<label class="chk"><input type="checkbox" id="analisisEtiquetas" checked> Clasificar temáticas con IA (SigLIP 2 en GPU)</label>` +
-    `<label class="chk"><input type="checkbox" id="analisisRostros" checked> Detectar y agrupar rostros (buffalo_l)</label>` +
-    `<div class="row-der"><button class="btn" data-accion="analizar-biblioteca">${ic("sparkles")} Analizar biblioteca</button></div></div>` +
+    `<div class="sec-head"><span class="idx-step" aria-hidden="true">3</span><h2>Analizar biblioteca existente</h2><span class="mu">ruta alternativa</span></div>` +
+    `<div class="panel glass">` +
+    `<p class="mu">Analiza los archivos que ya están catalogados usando tu GPU (lotes en CUDA) sin mover ni modificar originales. Úsalo si indexaste sin IA o si añades carpetas poco a poco.</p>` +
+    `<label class="chk"><input type="checkbox" id="analisisEtiquetas" checked title="Clasificación por temática con el modelo SigLIP 2"> Clasificar temáticas con IA</label>` +
+    `<div class="idx-def">Activada por defecto.</div>` +
+    `<label class="chk"><input type="checkbox" id="analisisRostros" checked title="Detección y agrupación de rostros con el modelo buffalo_l"> Detectar y agrupar rostros</label>` +
+    `<div class="idx-def">Activada por defecto: los rostros detectados se agrupan en Personas.</div>` +
+    `<div class="idx-cta"><button class="btn" data-accion="analizar-biblioteca">${ic("sparkles")} Analizar biblioteca</button></div>` +
+    `</div>` +
+    /* F19: cachés con celdas propias — etiqueta y valor en líneas separadas,
+       wrap y title con el detalle completo (antes se truncaban). */
+    `<div class="sec-head"><h2>Cachés y almacenamiento local</h2></div>` +
+    `<div class="panel glass idx-cache">${bloqueCaches}</div>` +
     (man ? `<div class="sec-head"><h2>Última corrida</h2></div>` +
       `<div class="panel glass kv">` +
       `<div><span>Carpeta</span><b class="mono">${esc(man.carpeta || "—")}</b></div>` +
@@ -2190,10 +2493,7 @@ async function renderIndexar(vigente = () => S.vista === "indexar") {
       `<div><span>Duración</span><b>${man.duration_s != null ? man.duration_s.toFixed(1) + " s" : "—"}</b></div>` +
       `<div class="row-der" style="grid-column:1/-1"><button class="btn" data-accion="ir-informe">${ic("chart")} Ver informe completo</button></div>` +
       `</div>` : "");
-  const inp = $("#inpCarpeta");
-  if (inp) inp.addEventListener("change", () => { S.carpeta = inp.value.trim(); });
-  const ie = $("#inpEtiquetas");
-  if (ie) ie.addEventListener("change", () => { S.etiquetas = ie.value.trim(); });
+  _cablearSelectorCarpetas($("#v-indexar"));
   cablearSubcarpetas($("#v-indexar"));
 }
 
@@ -2225,7 +2525,8 @@ function figFoto(it) {
       `<button type="button" class="etq-b ok" data-accion="etq-card-ok" data-id="${it.id}" title="Confirmar etiquetado de la IA y ocultar de pendientes">${ic("check")} OK</button>` +
       `</div>`
     : "";
-  return `<figure class="ph${sel}${ms}" data-id="${it.id}" tabindex="0" role="button" aria-label="${esc(it.nombre)}">` +
+  const esLarga = !it.video && tieneDims && (it.alto / it.ancho) >= 2.2;
+  return `<figure class="ph${sel}${ms}" data-id="${it.id}"${esLarga ? ` data-larga="1"` : ""} tabindex="0" role="button" aria-label="${esc(it.nombre)}">` +
     `<img ${attrsThumb(it.id)}${arAuto} alt="" style="aspect-ratio:${ar}">` +
     `<span class="cbx" title="Seleccionar">${ic("check")}</span>` +
     `<div class="ov"></div>${badges}${etqBar}` +
@@ -2281,7 +2582,7 @@ function esModoColumnas(grid) {
   return !!(grid && grid.classList && grid.classList.contains("masonry-cols"));
 }
 function anchoMedible(idGrid = null) {
-  const g = (idGrid && $("#" + idGrid)) || (S.vista === "carpetas" ? $("#grid-carpeta") : $("#grid"));
+  const g = (idGrid && $("#" + idGrid)) || $("#grid");
   const s = $("#v-" + S.vista) || $("#v-galeria");
   const mid = $("#mid");
   return (g && g.clientWidth) || (s && s.clientWidth) || (mid && mid.clientWidth ? Math.max(0, mid.clientWidth - 44) : 0) || 0;
@@ -2299,7 +2600,8 @@ function figFotoPapelera(it) {
   const tieneDims = (it.ancho > 0 && it.alto > 0);
   const ar = S.gridPerfecto ? "1/1" : (tieneDims ? `${it.ancho}/${it.alto}` : (it.video ? "16/9" : "4/3"));
   const arAuto = (tieneDims || S.gridPerfecto) ? "" : ` data-ar-auto="1"`;
-  return `<figure class="ph${sel}${ms}" data-id="${it.id}" tabindex="0" role="button" aria-label="${esc(it.nombre)}">` +
+  const esLarga = !it.video && tieneDims && (it.alto / it.ancho) >= 2.2;
+  return `<figure class="ph${sel}${ms}" data-id="${it.id}"${esLarga ? ` data-larga="1"` : ""} tabindex="0" role="button" aria-label="${esc(it.nombre)}">` +
     `<img ${attrsThumb(it.id)}${arAuto} alt="" style="aspect-ratio:${ar}">` +
     `<span class="cbx" title="Seleccionar">${ic("check")}</span>` +
     `<div class="ov"></div>${badges}` +
@@ -2957,6 +3259,11 @@ async function renderGaleria(vigente = () => S.vista === "galeria") {
   const enTematica = !modoSem && (S.filtros.orden === "tematica") && !S.filtros.categoria;
   const soloSinRev = !!(S.modoEtiquetar && !S.etqMostrarTodas);
   const filtrosSnap = Object.assign({}, S.filtros);
+  /* F11/C4: aria-busy en el contenedor mientras carga (el shimmer por celda lo
+     pone virtual_chunks.js y data-cargando por celda, MODULES; el shimmer visual
+     lo pone css). */
+  const secGaleria = $("#v-galeria");
+  if (secGaleria && secGaleria.setAttribute) secGaleria.setAttribute("aria-busy", "true");
   let r = null;
   if (modoSem && API() && typeof API().buscar_semantica === "function") {
     if (temaObs) { temaObs.disconnect(); temaObs = null; }
@@ -3012,7 +3319,11 @@ async function renderGaleria(vigente = () => S.vista === "galeria") {
       solo_sin_revisar: soloSinRev,
     }));
     if (!vigente()) return;
-    if (!r) { $("#v-galeria").innerHTML = vacio("alert", "No se pudo listar"); return; }
+    if (!r) {
+      if (secGaleria && secGaleria.setAttribute) secGaleria.setAttribute("aria-busy", "false");
+      $("#v-galeria").innerHTML = vacio("alert", "No se pudo listar");
+      return;
+    }
   }
   S.items = r.items; S.total = r.total;
   S.itemsPorId = new Map(S.items.map(it => [it.id, it]));
@@ -3123,7 +3434,25 @@ async function renderGaleria(vigente = () => S.vista === "galeria") {
       `<button class="btn sm ghost" data-accion="modo-etiquetar">${ic("x")} Salir</button>` +
       `</div></div>`
     : "";
+  /* F10: la galería era la única vista SIN encabezado (las otras nueve lo
+     tienen). Mismo patrón .greet, versión compacta, con el contador de la
+     sidebar — #bibliotecaResumen/#bibliotecaPeso usan esta misma fuente
+     (S.estado). El estilo .greet-compact lo pone css. */
+  const eBib = S.estado || {};
+  const nBib = (eBib.fotos || 0) + (eBib.videos || 0);
+  let gsubBib = nBib ? `${num(nBib)} archivo${nBib === 1 ? "" : "s"} en tu biblioteca` : "Tu biblioteca aún está vacía";
+  if (eBib.bytes_total != null && Number(eBib.bytes_total) >= 0) {
+    const bBib = Number(eBib.bytes_total);
+    const gbBib = bBib / (1024 * 1024 * 1024);
+    if (gbBib >= 0.05) gsubBib += ` · ${gbBib.toLocaleString("es-ES", { minimumFractionDigits: 1, maximumFractionDigits: 2 })} GB`;
+  }
+  const filtroActivo = !!(S.filtros.q || S.filtros.categoria || S.filtros.etiqueta || S.filtros.favorito
+    || S.filtros.video || S.filtros.imagen || S.filtros.album_id || S.filtros.persona_id || S.ctxNombre || S.modoEtiquetar);
+  if (filtroActivo && nBib && S.total !== nBib) gsubBib += ` · mostrando ${num(S.total)}`;
+  const encabezadoGaleria =
+    `<div class="greet greet-compact"><div class="gtext"><h1>Galería</h1><p class="gsub">${gsubBib}</p></div></div>`;
   $("#v-galeria").innerHTML =
+    encabezadoGaleria +
     pickBanner +
     etqBanner +
     `<div class="filtros">` +
@@ -3131,12 +3460,19 @@ async function renderGaleria(vigente = () => S.vista === "galeria") {
     `<button class="chip ${S.filtros.video ? "on" : ""}" data-accion="fil-video">${ic("film")} Vídeos</button>` +
     `<button class="chip ${S.filtros.imagen ? "on" : ""}" data-accion="fil-imagen">${ic("image")} Imágenes</button>` +
     chipCtx + ordenSel +
-    `<button class="chip ${S.modoSel ? "on" : ""}" data-accion="modo-sel" title="Modo selección">${ic("check")} Seleccionar</button>` +
-    `<button class="chip ${S.modoEtiquetar ? "on" : ""}" data-accion="modo-etiquetar" title="Etiqueta temáticas o personas y confirma archivos; los ya revisados se ocultan hasta que desactives el modo">${ic("sparkles")} Modo etiquetar</button>` +
+    /* F10: separador entre los controles de FILTRO y los de VISTA/selección;
+       F32: los dos chips de modo llevan aria-pressed (el CSS los unifica al
+       componente chip — Álbumes los espeja desde MODULES). */
+    `<span class="gt-sep" aria-hidden="true"></span>` +
+    `<button class="chip ${S.modoSel ? "on" : ""}" data-accion="modo-sel" aria-pressed="${S.modoSel ? "true" : "false"}" title="Modo selección — marca varias fotos a la vez">${ic("check")} Seleccionar</button>` +
+    `<button class="chip ${S.modoEtiquetar ? "on" : ""}" data-accion="modo-etiquetar" aria-pressed="${S.modoEtiquetar ? "true" : "false"}" title="Etiqueta temáticas o personas y confirma archivos; los ya revisados se ocultan hasta que desactives el modo">${ic("sparkles")} Etiquetar</button>` +
     `<button class="chip" data-accion="ir-indexar" title="Añadir carpeta o disco duro (paso 1)">${ic("upload")} Añadir carpeta</button>` +
-    `<button class="chip" data-accion="ir-indexar" title="Indexar o analizar con IA local (paso 2)">${ic("sparkles")} Analizar con IA</button>` +
     `</div>` +
-    (S.total > 0 ? sliderTamHtml("Tamaño de las miniaturas", true) : "") +
+    /* N4: «Analizar con IA» se muda a la fila de tamaños (en la fila de
+       filtros quedaba huérfana en fila 2 a 1084–1360 px); viaja como
+       extraIzq y `.galeria-tam > .chip{margin-right:auto}` la ancla a la
+       izquierda. Con la galería vacía lo cubre «Indexar carpeta» de vacio(). */
+    (S.total > 0 ? sliderTamHtml("Tamaño de las miniaturas", true, `<button class="chip" data-accion="ir-indexar" title="Indexar o analizar con IA local (paso 2)">${ic("sparkles")} Analizar con IA</button>`) : "") +
     cuerpoGaleria;
   pintaSel();
   if (enTematica) {
@@ -3151,6 +3487,7 @@ async function renderGaleria(vigente = () => S.vista === "galeria") {
     window.VisionAIScroll.actualizar($("#v-galeria"), true);
   }
   cablearSliderTam($("#v-galeria"));
+  if (secGaleria && secGaleria.setAttribute) secGaleria.setAttribute("aria-busy", "false");
 }
 
 async function cargarMas() {
@@ -3158,6 +3495,9 @@ async function cargarMas() {
   const solicitud = {};
   const turno = turnoVista, offset = S.items.length;
   paginaGaleria = solicitud;
+  /* F11/C4: la carga incremental también marca aria-busy en el contenedor */
+  const secCargando = $("#v-galeria");
+  if (secCargando && secCargando.setAttribute) secCargando.setAttribute("aria-busy", "true");
   try {
     const cursor = _cursorParaLista(S.items, S.filtros.orden);
     const r = await safe("listar", Object.assign({}, S.filtros, {
@@ -3254,6 +3594,8 @@ async function cargarMas() {
     }
   } finally {
     if (paginaGaleria === solicitud) paginaGaleria = null;
+    const secLibre = $("#v-galeria");
+    if (secLibre && secLibre.setAttribute) secLibre.setAttribute("aria-busy", "false");
   }
 }
 
@@ -3445,8 +3787,8 @@ function renderRight() {
   } else if (v === "duplicados") {
     cr.innerHTML =
       `<div class="card glass"><h3>Cómo se detectan</h3>` +
-      `<div class="how-row">${ic("copy")}<span><b>Exactos (SHA-256)</b>: archivos idénticos byte a byte. El botón «Papelera solo exactos» solo toca estos.</span></div>` +
-      `<div class="how-row">${ic("sparkles")}<span><b>Similares (DINOv2 + phash)</b>: candidatos parecidos que revisas tú; nunca entran en el borrado masivo.</span></div>` +
+      `<div class="how-row">${ic("copy")}<span><b title="Huella SHA-256: dos archivos con la misma huella son idénticos byte a byte">Exactos</b>: archivos idénticos byte a byte. El botón «Papelera solo exactos» solo toca estos.</span></div>` +
+      `<div class="how-row">${ic("sparkles")}<span><b title="Similitud visual con DINOv2 y huella perceptual phash">Similares</b>: candidatos parecidos que revisas tú; nunca entran en el borrado masivo.</span></div>` +
       `<div class="how-row">${ic("check")}<span><b>Tú eliges cuál conservar</b>: pulsa «Conservar esta» en cualquier foto o vídeo del grupo (o desde el visor) para fijar la copia protegida antes de papelar el resto.</span></div>` +
       `<div class="how-row">${ic("trash")}<span>Papelar = sale del catálogo, recuperable 30 días. El disco no se toca.</span></div></div>`;
   } else if (v === "indexar") {
@@ -3454,8 +3796,8 @@ function renderRight() {
       `<div class="card glass"><h3>Qué hace el indexado</h3>` +
       `<div class="how-row">${ic("scan")}<span><b>Escaneo</b> de la carpeta (imágenes y vídeos).</span></div>` +
       `<div class="how-row">${ic("eye")}<span><b>Calidad</b>: desenfoque, exposición, resolución.</span></div>` +
-      `<div class="how-row">${ic("sparkles")}<span><b>Clasificación</b> SigLIP 2 + etiquetas automáticas (si hay pesos).</span></div>` +
-      `<div class="how-row">${ic("user")}<span><b>Rostros</b> buffalo_l: detección y agrupación (si hay pesos).</span></div>` +
+      `<div class="how-row">${ic("sparkles")}<span><b title="Clasificación semántica con el modelo SigLIP 2">Clasificación</b> por temática + etiquetas automáticas (si hay pesos).</span></div>` +
+      `<div class="how-row">${ic("user")}<span><b title="Detección y agrupación de rostros con el modelo buffalo_l">Rostros</b>: detección y agrupación (si hay pesos).</span></div>` +
       `<div class="how-row">${ic("copy")}<span><b>Dedup</b> del lote y manifest para el informe.</span></div>` +
       `<div class="how-row">${ic("check")}<span><b>Resume</b>: los archivos ya analizados con el mismo hash no se repiten.</span></div></div>`;
   } else if (v === "papelera") {
@@ -3489,7 +3831,7 @@ function dbg(msg) {
 }
 function toggleSel(id) {
   if (S.sel.has(id)) S.sel.delete(id); else S.sel.add(id);
-  if (S.sel.size === 0 && S.modoSel) {
+  if (S.sel.size === 0 && S.modoSel && !S.mej.pickMode) {
     S.modoSel = false;
     $$(".ph").forEach(f => f.classList && f.classList.remove("modo-sel"));
   }
@@ -3502,7 +3844,19 @@ function pintaSel(idCambiado = null) {
     const f = document.querySelector(`.ph[data-id="${idCambiado}"]`);
     if (f && f.classList) f.classList.toggle("sel", S.sel.has(Number(idCambiado)));
   } else {
-    $$(".ph").forEach(f => f.classList.toggle("sel", S.sel.has(Number(f.dataset.id))));
+    $$(".ph").forEach(f => {
+      if (!f.classList) return;
+      f.classList.toggle("sel", S.sel.has(Number(f.dataset.id)));
+      f.classList.toggle("modo-sel", !!S.modoSel);
+    });
+  }
+  $$('[data-accion="modo-sel"]').forEach(b => {
+    if (b.classList) b.classList.toggle("on", !!S.modoSel);
+    if (typeof b.setAttribute === "function") b.setAttribute("aria-pressed", S.modoSel ? "true" : "false");
+  });
+  if (!S.mej.pickMode) {
+    const pickBanner = $("#v-galeria .mej-pick-banner");
+    if (pickBanner && typeof pickBanner.remove === "function") pickBanner.remove();
   }
   const bar = $("#selbar");
   const vistaConSel = S.vista === "galeria"
@@ -3529,22 +3883,11 @@ function pintaSel(idCambiado = null) {
   if (selMejTxt) {
     selMejTxt.textContent = S.mej.pickMode ? "Cargar en Mejorar IA" : "Mejorar IA";
   }
-  const btnNoPert = $("#btnSelNoPertenece");
-  if (btnNoPert) {
-    const enPersona = S.vista === "personas" && !!S.pers.abierta && S.sel.size > 0;
-    btnNoPert.hidden = !enPersona;
-    if (enPersona) {
-      btnNoPert.title = `Indicar que los archivos seleccionados NO pertenecen a «${S.pers.abierta.nombre}» (se puede deshacer con Ctrl+Z)`;
-    }
-  }
-  const btnCambPers = $("#btnSelCambiarPersona");
-  if (btnCambPers) {
-    const enPersona = S.vista === "personas" && !!S.pers.abierta && S.sel.size > 0;
-    btnCambPers.hidden = !enPersona;
-    if (enPersona) {
-      btnCambPers.title = `Cambiar los archivos seleccionados de «${S.pers.abierta.nombre}» a otra persona (se puede deshacer con Ctrl+Z)`;
-    }
-  }
+  const enPersonaAbierta = S.vista === "personas" && !!S.pers.abierta;
+  const btnCamP = $("#btnSelCambiarPersona");
+  if (btnCamP) btnCamP.hidden = !enPersonaAbierta;
+  const btnNoP = $("#btnSelNoPertenece");
+  if (btnNoP) btnNoP.hidden = !enPersonaAbierta;
   const btnAlbQuit = $("#btnAlbQuitarSel");
   if (btnAlbQuit) {
     btnAlbQuit.hidden = !(S.vista === "albumes" && S.alb.abierto && S.sel.size > 0);
@@ -3552,6 +3895,10 @@ function pintaSel(idCambiado = null) {
       btnAlbQuit.innerHTML = `${ic("minus")} Quitar del álbum (${num(S.sel.size)})`;
     }
   }
+  /* F33: la opción «Quitar del álbum» del menú ▾ promovido solo tiene sentido
+     con un álbum abierto (mismo criterio que el chip #btnAlbQuitarSel) */
+  const optAlbQuit = $("#optAlbQuitarSel");
+  if (optAlbQuit) optAlbQuit.hidden = !(S.vista === "albumes" && !!S.alb.abierto);
   const btnMejPick = $("#btnMejPickOk");
   if (btnMejPick) {
     btnMejPick.disabled = S.sel.size === 0;
@@ -3564,36 +3911,72 @@ function pintaSel(idCambiado = null) {
   }
 }
 
-/* ---- menú «Más acciones» de la barra de selección ---------------------------
-   Las acciones secundarias (etiquetar/quitar, álbum/tema, rostros) viven en un
-   menú agrupado para que la barra compacta quepa en una sola línea. Reutiliza
-   el patrón .dd/.dd-menu del dropdown de orden —el clic fuera ya lo cierra la
-   delegación global— y añade lo que un menú necesita: aria-expanded, Escape
-   con devolución del foco al disparador y flechas entre las opciones (las
-   ocultas, como «Quitar del tema» sin filtro, se saltan). Las opciones
-   conservan sus data-accion originales: manejarAccion no cambia de semántica. */
-function menuSelAbierto() {
-  const m = $("#selMenu");
-  return !!(m && !m.hidden);
+/* ---- menús de la barra de selección (F33: Persona/Álbum/Temática/Más) ------
+   Persona, Álbum y Temática se PROMOVIERON a primer nivel, cada uno con su
+   propio menú .dd (patrón del histórico #selMenu: .dd > button.mini + .dd-menu
+   con .dd-opt); «Más» conserva lo ocasional (mover/sacar de carpeta). Los
+   cuatro comparten esta infraestructura —reutiliza el patrón .dd/.dd-menu del
+   dropdown de orden, el clic fuera ya lo cierra la delegación global— y lo que
+   un menú necesita: aria-expanded, Escape con devolución del foco al disparador
+   y flechas entre las opciones (las ocultas, como «Quitar del álbum» sin
+   álbum abierto, se saltan). Abrir un menú cierra a los demás de la barra.
+   Las opciones conservan sus data-accion originales: manejarAccion no cambia
+   de semántica. */
+const MENUS_SELBAR = ["selMenu", "selMenuPersona", "selMenuAlbum", "selMenuTematica"];
+function _menuSelbarDe(btn) {
+  if (!btn) return $("#selMenu");
+  const ctrl = btn.getAttribute && btn.getAttribute("aria-controls");
+  if (ctrl) { const m = $("#" + ctrl); if (m) return m; }
+  return (btn.parentElement && btn.parentElement.querySelector(".dd-menu")) || $("#selMenu");
 }
-function abreMenuSel() {
-  const m = $("#selMenu");
+function _disparadorMenu(m) {
+  if (!m) return null;
+  if (m.parentElement) {
+    const d = m.parentElement.querySelector("[aria-expanded]");
+    if (d) return d;
+  }
+  if (m.id === "selMenu" || m === $("#selMenu")) return $("#btnSelMas");
+  if (m.id === "selMenuPersona" || m === $("#selMenuPersona")) return $("#btnSelMenuPersona");
+  if (m.id === "selMenuAlbum" || m === $("#selMenuAlbum")) return $("#btnSelMenuAlbum");
+  if (m.id === "selMenuTematica" || m === $("#selMenuTematica")) return $("#btnSelMenuTematica");
+  return null;
+}
+function _menuSelAbiertoEl() {
+  for (const id of MENUS_SELBAR) {
+    const m = $("#" + id);
+    if (m && !m.hidden) return m;
+  }
+  return null;
+}
+function menuSelAbierto() { return !!_menuSelAbiertoEl(); }
+function abreMenuSel(btn) {
+  const m = _menuSelbarDe(btn);
   if (!m) return;
+  /* nunca dos menús de la barra a la vez */
+  for (const id of MENUS_SELBAR) {
+    if (id === m.id) continue;
+    const otro = $("#" + id);
+    if (otro && !otro.hidden) {
+      otro.hidden = true;
+      const ot = _disparadorMenu(otro);
+      if (ot) ot.setAttribute("aria-expanded", "false");
+    }
+  }
   m.hidden = false;
-  const t = $("#btnSelMas");
+  const t = _disparadorMenu(m);
   if (t) t.setAttribute("aria-expanded", "true");
   const primero = $$(".dd-opt", m).find(b => !b.hidden);
   if (primero && primero.focus) primero.focus();
 }
 function cierraMenuSel(devolverFoco) {
-  const m = $("#selMenu");
-  if (!m || m.hidden) return;
+  const m = _menuSelAbiertoEl();
+  if (!m) return;
   m.hidden = true;
-  const t = $("#btnSelMas");
+  const t = _disparadorMenu(m);
   if (t) { t.setAttribute("aria-expanded", "false"); if (devolverFoco && t.focus) t.focus(); }
 }
 function moverFocoMenuSel(tecla) {
-  const m = $("#selMenu");
+  const m = _menuSelAbiertoEl();
   if (!m) return;
   const ops = $$(".dd-opt", m).filter(b => !b.hidden);
   if (!ops.length) return;
@@ -3604,6 +3987,81 @@ function moverFocoMenuSel(tecla) {
   else i = 0;                       /* Home (y defecto) */
   if (i < 0) i = 0;
   ops[i].focus();
+}
+/* Disparador genérico: «Más» (histórico) y los promovidos Persona/Álbum/
+   Temática comparten el comportamiento abrir/cerrar. */
+function _toggleMenuSelbar(btn) {
+  const m = _menuSelbarDe(btn);
+  if (!m) return;
+  if (!m.hidden) cierraMenuSel(false);
+  else abreMenuSel(btn);
+}
+
+/* ---- chip de alcance de la búsqueda (F23/C7) --------------------------------
+   «Global» siempre que la consulta viaje a la galería; «Personas» cuando #q
+   filtra en local vía el hook window.filtroPersonasLocal(q) que define
+   personas.js (si el hook aún no existe, se mantiene el alcance global con su
+   etiqueta). El placeholder acompaña al alcance; la búsqueda IA (que fija el
+   suyo al alternarla) no se pisa desde aquí. */
+function pintaAlcanceBuscar() {
+  const chip = $("#alcanceBuscar");
+  const inp = $("#q");
+  const local = S.vista === "personas" && typeof window.filtroPersonasLocal === "function";
+  if (chip) {
+    chip.textContent = local ? "Personas" : "Global";
+    chip.title = local
+      ? "La búsqueda filtra las personas de esta vista (no salta a la galería)"
+      : "Búsqueda global en toda la biblioteca (nombre, temática, persona)";
+  }
+  if (inp && !S.busquedaIA) {
+    inp.placeholder = local ? "Buscar personas…" : "Buscar por nombre, temática, persona…";
+  }
+}
+
+/* ---- atajos de teclado (F28): overlay «?» ----------------------------------
+   Reutiliza el patrón .scrim/.dlg de los diálogos: la cascada de Escape, la
+   trampa de foco Tab y el clic fuera ya lo gestionan. Se abre con «?» (fuera
+   de campos de texto) y con el botón discreto de la barra de título. La lista
+   es la REAL de los handlers de teclado (visor, selección, historial), no una
+   lista teórica. El estilo .atajos-grid/.atajo-fila lo pone css. */
+function abrirDlgAtajos() {
+  const scr = $("#scrim");
+  if (!scr || !scr.classList) return;
+  if (scr.classList.contains("on") && $("#dlgAtajos")) { cerrarDialogo(); return; }
+  _focoPrevioDlg = document.activeElement || null;
+  const kb = (t, title) => `<kbd class="kbd" title="${esc(title || t)}">${esc(t)}</kbd>`;
+  const fila = (teclas, desc) => `<div class="atajo-fila"><span class="atajo-teclas">${teclas}</span><span class="atajo-desc">${desc}</span></div>`;
+  scr.innerHTML =
+    `<div class="dialog" id="dlgAtajos" role="dialog" aria-modal="true" aria-label="Atajos de teclado">` +
+    `<div class="d-head"><div class="d-ic">${ic("keyboard")}</div>` +
+    `<div><h3>Atajos de teclado</h3><p>Lo que ya funciona en la app — estas teclas no estaban escritas en ningún sitio.</p></div></div>` +
+    `<div class="atajos-grid">` +
+    `<div class="atajo-grp"><b>Global</b>` +
+    fila(kb("Ctrl", "Ctrl") + "+" + kb("K", "K"), "Enfocar la búsqueda") +
+    fila(kb("Ctrl", "Ctrl") + "+" + kb("Z", "Z"), "Deshacer la última acción") +
+    fila(kb("?", "Interrogación"), "Abrir o cerrar esta ayuda") +
+    fila(kb("Esc", "Escape"), "Cerrar lo activo: diálogo, visor, menú «Más» o selección") +
+    fila(kb("Alt", "Alt") + "+" + kb("←", "Flecha izquierda") + " / " + kb("→", "Flecha derecha"), "Historial: atrás y adelante") +
+    fila(kb("Supr", "Suprimir"), "La selección a la papelera (recuperable 30 días)") +
+    `</div>` +
+    `<div class="atajo-grp"><b>Visor · vídeo</b>` +
+    fila(kb("Espacio", "Espacio") + " / " + kb("K", "K"), "Reproducir o pausar") +
+    fila(kb("J", "J") + " / " + kb("L", "L"), "Retroceder o avanzar 5 segundos") +
+    fila(kb("M", "M"), "Silenciar o activar el sonido") +
+    fila(kb("F", "F"), "Pantalla completa") +
+    fila(kb("←", "Flecha izquierda") + " / " + kb("→", "Flecha derecha"), "Foto anterior o siguiente (en Duplicados, el grupo)") +
+    `</div>` +
+    `<div class="atajo-grp"><b>Selección y tarjetas</b>` +
+    fila(kb("Shift", "Mayús") + "+" + kb("clic", "clic"), "Rango de selección (en Carpetas)") +
+    fila(kb("Enter", "Enter") + " / " + kb("Espacio", "Espacio"), "Activar la tarjeta enfocada") +
+    `</div>` +
+    `</div>` +
+    `<div class="row"><button class="btn ghost" id="dlgCancel">Cerrar</button></div>` +
+    `</div>`;
+  scr.classList.add("on");
+  const bx = $("#dlgCancel");
+  if (bx && typeof bx.onclick !== "function") bx.onclick = () => cerrarDialogo();
+  if (bx && typeof bx.focus === "function") bx.focus();
 }
 
 /* Selección de tarjetas de personas (dic 2026): barra propia que solo se
@@ -4087,7 +4545,10 @@ async function pollar() {
       }
       else if (t.tipo === "analizar_biblioteca") toast(`Biblioteca: ${num(r.sugeridos)} archivo(s) con sugerencias · ${num(r.rostros)} rostro(s) · ${num(r.errores)} error(es). Revisa las sugerencias en cada imagen.`, r.errores ? "alert" : "ok");
       /* alta rápida: sus propias estadísticas, nunca las del indexado */
-      else if (t.tipo === "anadir_carpeta") toast(`Añadidos: ${num(r.registrados)} · Ya estaban: ${num(r.existentes)}${r.errores ? ` · ${num(r.errores)} errores` : ""}. Visibles en la galería; el análisis lo inicias cuando quieras.`);
+      else if (t.tipo === "anadir_carpeta") {
+        const prefC = r.carpetas > 1 ? `${num(r.carpetas)} carpetas/discos · ` : "";
+        toast(`${prefC}Añadidos: ${num(r.registrados)} · Ya estaban: ${num(r.existentes)}${r.errores ? ` · ${num(r.errores)} errores` : ""}. Visibles en la galería; el análisis lo inicias cuando quieras.`);
+      }
       else if (r.total != null) toast(`Indexado: ${r.organizadas} organizadas · ${r.revision} en revisión · ${r.grupos} grupos de duplicados${r.errores ? ` · ${r.errores} errores` : ""}.`);
       else if (r.cambios != null) toast(`Corrección aplicada a ${r.cambios} elemento(s) · Ctrl+Z para deshacer.`);
       else if (r.personas != null) toast(`${r.personas} persona(s) anónima(s) creada(s) por agrupación.`);
@@ -4199,7 +4660,7 @@ async function manejarAccion(btn, ev = null) {
         if (S.vista === "albumes") refluirAlbum();
         if (S.vista === "personas") refluirPersona();
         if (S.vista === "papelera") refluirPapelera();
-      }, 230);
+      }, 250);
       return;
     }
     case "colapsar-right": {
@@ -4361,18 +4822,70 @@ async function manejarAccion(btn, ev = null) {
     case "ir-galeria": return go("galeria");
     case "ir-duplicados": return go("duplicados");
     case "ir-informe": return go("informe");
-    /* indexar */
+    /* indexar / añadir carpetas y discos (1 o múltiples) */
     case "indexar-explorar": {
       const r = await safe("elegir_carpeta");
-      if (r && r.ruta) { S.carpeta = r.ruta; const i = $("#inpCarpeta"); if (i) i.value = r.ruta; }
+      if (r && r.ruta) {
+        S.carpeta = r.ruta;
+        const i = $("#inpCarpeta");
+        if ($("#colaCarpetasWrap")) {
+          const agreg = _agregarRutasCola([r.ruta]);
+          if (i) i.value = "";
+          if (!agreg) toast("Esa carpeta ya estaba en la lista.");
+        } else if (i) {
+          i.value = r.ruta;
+        }
+      }
+      return;
+    }
+    case "carpeta-cola-add": {
+      const i = $("#inpCarpeta");
+      const rutas = _parsearRutasEntrada(i ? i.value : "");
+      if (!rutas.length) { toast("Escribe o examina una carpeta o disco primero.", "alert"); return; }
+      const n = _agregarRutasCola(rutas);
+      S.carpeta = rutas[rutas.length - 1];
+      if (i) { i.value = ""; if (i.focus) i.focus(); }
+      _pintaColaCarpetas();
+      if (!n) toast("Esas rutas ya estaban en la lista.");
+      return;
+    }
+    case "carpeta-cola-quitar": {
+      _quitarRutaCola(btn.dataset.r || "");
+      return;
+    }
+    case "carpeta-cola-limpiar": {
+      S.carpetasCola = [];
+      _pintaColaCarpetas();
+      return;
+    }
+    case "carpeta-unidad-toggle": {
+      const ruta = (btn.dataset.r || "").trim();
+      if (ruta) _toggleRutaCola(ruta);
+      return;
+    }
+    case "unidades-refrescar": {
+      const ur = await safe("listar_unidades");
+      if (ur && Array.isArray(ur.unidades)) {
+        S.unidades = ur.unidades;
+        const w = $("#discosDetectadosWrap");
+        if (w) w.outerHTML = _htmlDiscosDetectados();
+        _pintaColaCarpetas();
+      }
       return;
     }
     case "indexar-iniciar": {
-      const carp = ($("#inpCarpeta") || {}).value?.trim() || S.carpeta;
+      const rutas = _rutasActivasIndexar();
       const exp = !!($("#chkExport") || {}).checked;
-      if (!carp) { toast("Elige primero una carpeta.", "alert"); return; }
-      const r = await safe("indexar", carp, "", exp, "todas");
-      if (r) { arrancarPoll(); toast("Indexado iniciado."); }
+      if (!rutas.length) { toast("Elige primero una carpeta o disco.", "alert"); return; }
+      const payload = rutas.length === 1 ? rutas[0] : rutas;
+      const r = await safe("indexar", payload, "", exp, "todas");
+      if (r) {
+        S.carpetasCola = [];
+        const i = $("#inpCarpeta"); if (i) i.value = "";
+        _pintaColaCarpetas();
+        arrancarPoll();
+        toast(rutas.length > 1 ? `Indexado iniciado para ${num(rutas.length)} carpetas/discos.` : "Indexado iniciado.");
+      }
       return;
     }
     /* «Añadir carpeta» (tanda 2): alta rápida SIN análisis — registro no
@@ -4387,10 +4900,19 @@ async function manejarAccion(btn, ev = null) {
       return;
     }
     case "anadir-carpeta": {
-      const carp = ($("#inpCarpeta") || {}).value?.trim() || S.carpeta;
-      if (!carp) { toast("Elige primero una carpeta.", "alert"); return; }
-      const r = await safe("anadir_carpeta", carp);
-      if (r) { arrancarPoll(); toast("Añadiendo carpeta sin análisis…"); }
+      const rutas = _rutasActivasIndexar();
+      if (!rutas.length) { toast("Elige primero una carpeta o disco.", "alert"); return; }
+      const payload = rutas.length === 1 ? rutas[0] : rutas;
+      const r = await safe("anadir_carpeta", payload);
+      if (r) {
+        S.carpetasCola = [];
+        const i = $("#inpCarpeta"); if (i) i.value = "";
+        _pintaColaCarpetas();
+        arrancarPoll();
+        toast(rutas.length > 1
+          ? `Añadiendo ${num(rutas.length)} carpetas/discos sin análisis…`
+          : "Añadiendo carpeta sin análisis…");
+      }
       return;
     }
     case "analizar-biblioteca": {
@@ -4441,7 +4963,7 @@ async function manejarAccion(btn, ev = null) {
         if (S.vista !== "galeria") return go("galeria", S.filtros, null);
         return renderVista();
       }
-      toast(S.busquedaIA ? "Búsqueda semántica con IA local (SigLIP 2) activada." : "Búsqueda rápida por texto activada.");
+      toast(S.busquedaIA ? "Búsqueda semántica con IA local activada." : "Búsqueda rápida por texto activada.");
       return;
     }
     case "fil-limpiar-ctx":
@@ -4452,7 +4974,15 @@ async function manejarAccion(btn, ev = null) {
       S.filtros.etiqueta = null; S.filtros.album_id = null;
       S.filtros.persona_id = null; S.filtros.categoria = null;
       S.ctxNombre = null; return go("galeria", S.filtros, null);
-    case "modo-sel": S.modoSel = !S.modoSel; $$('.ph').forEach(f => f.classList.toggle("modo-sel", S.modoSel)); btn.classList.toggle("on", S.modoSel); return;
+    /* F32: el chip .on también sincroniza aria-pressed (el estado queda en el
+       árbol de accesibilidad, no solo en la clase) */
+    case "modo-sel": {
+      S.modoSel = !S.modoSel;
+      $$('.ph').forEach(f => f.classList.toggle("modo-sel", S.modoSel));
+      btn.classList.toggle("on", S.modoSel);
+      if (btn.setAttribute) btn.setAttribute("aria-pressed", S.modoSel ? "true" : "false");
+      return;
+    }
     case "cargar-mas": return cargarMas();
     /* selección: «Seleccionar todo» selecciona TODOS los archivos que coinciden
        con el filtro, el álbum abierto o la persona abierta */
@@ -4509,10 +5039,19 @@ async function manejarAccion(btn, ev = null) {
       // forzar repintado: sin él go() restaura el DOM cacheado (vacío) de Mejorar.
       return go("mejorar", null, null, true);
     }
-    case "sel-limpiar": S.sel.clear(); pintaSel(); return;
-    /* menú «Más acciones» de la barra: abre/cierra el menú agrupado */
-    case "sel-mas": {
-      if (menuSelAbierto()) cierraMenuSel(false); else abreMenuSel();
+    case "sel-limpiar":
+      S.sel.clear();
+      if (!S.mej.pickMode) S.modoSel = false;
+      pintaSel();
+      return;
+    /* F28: el chip «? Atajos» de la barra de título abre el diálogo de atajos
+       (la tecla ? lo abre igual; abrirDlgAtajos es conmutador) */
+    case "atajos": { abrirDlgAtajos(); return; }
+    /* menús de la barra de selección (F33): «Más» (histórico) y los promovidos
+       Persona/Álbum/Temática comparten abrir/cerrar — el disparador llega en
+       btn para localizar SU menú (cada uno vive dentro del .dd de la selbar) */
+    case "sel-mas": case "sel-menu-persona": case "sel-menu-album": case "sel-menu-tematica": {
+      _toggleMenuSelbar(btn);
       return;
     }
     case "album-add": return accionAlbumAdd();
@@ -4632,7 +5171,10 @@ async function manejarAccion(btn, ev = null) {
       const cont = _contEstiloActual(S.vista);
       (cont && cont.querySelectorAll ? cont : document).querySelectorAll('[data-accion="grid-perfecto-toggle"]').forEach(b => {
         b.classList.toggle("on", S.gridPerfecto);
-        b.textContent = S.gridPerfecto ? "Cuadrícula ✓" : "Cuadrícula";
+        b.setAttribute("aria-pressed", S.gridPerfecto ? "true" : "false");
+        const lbl = b.querySelector("span");
+        if (lbl) lbl.textContent = S.gridPerfecto ? "Cuadrícula" : "Masonry";
+        else b.innerHTML = `${ic("grid")}<span>${S.gridPerfecto ? "Cuadrícula" : "Masonry"}</span>`;
       });
       toast(S.gridPerfecto ? "Modo cuadrícula perfecta activado en esta vista." : "Modo proporción real (masonry) activado en esta vista.");
       return;
@@ -4640,6 +5182,8 @@ async function manejarAccion(btn, ev = null) {
     case "modo-etiquetar": {
       S.modoEtiquetar = !S.modoEtiquetar;
       if (!S.modoEtiquetar) S.etqMostrarTodas = false;
+      /* F32: aria-pressed del chip (renderGaleria lo vuelve a poner al pintar) */
+      if (btn.setAttribute) btn.setAttribute("aria-pressed", S.modoEtiquetar ? "true" : "false");
       return renderVista("galeria");
     }
     case "etq-mostrar-todas": {
@@ -4971,6 +5515,7 @@ async function manejarAccion(btn, ev = null) {
     }
     case "visor-caras-toggle": {
       S.visorMostrarCaras = !S.visorMostrarCaras;
+      S.visorCarasPreferencia = S.visorMostrarCaras;
       const vp = document.querySelector("#visor .vp");
       if (vp && vp._pintarCarasVideo) {
         vp._pintarCarasVideo();
@@ -5818,10 +6363,13 @@ async function manejarAccion(btn, ev = null) {
     }
     case "dups-todos": {
       const ids = (btn.dataset.ids || "").split(",").filter(Boolean).map(Number);
-      if (!ids.length) { toast("No hay copias exactas SHA-256 que papelar.", "alert"); return; }
+      if (!ids.length) { toast("No hay copias exactas que papelar.", "alert"); return; }
       const ok = await dlgConfirm({
         titulo: "Papelera solo coincidencias exactas",
-        texto: `Se moverán a la papelera <b>${num(ids.length)} copia${ids.length === 1 ? "" : "s"} exacta${ids.length === 1 ? "" : "s"} (SHA-256)</b> (recuperables 30 días). Las coincidencias visualmente similares (DINOv2) <b>no se tocarán</b> y tus originales en disco permanecen intactos.`,
+        /* F2: «idénticos byte a byte» en vez de «SHA-256» y «solo visuales» en
+           vez de «DINOv2» — los términos técnicos viven en los titles del
+           panel derecho (renderRight). */
+        texto: `Se moverán a la papelera <b>${num(ids.length)} copia${ids.length === 1 ? "" : "s"} exacta${ids.length === 1 ? "" : "s"}</b> —archivos idénticos byte a byte— (recuperables 30 días). Las coincidencias solo visuales <b>no se tocarán</b> y tus originales en disco permanecen intactos.`,
         ok: `Papelar ${num(ids.length)} exactos`, peligro: true,
       });
       if (!ok) return;
@@ -6082,6 +6630,7 @@ async function manejarAccion(btn, ev = null) {
     }
     /* visor */
     case "visor-cerrar": return cerrarVisor();
+    case "visor-ajuste-toggle": return typeof alternarAjusteVisor === "function" ? alternarAjusteVisor() : undefined;
     case "visor-ant": return visorPasar(-1);
     case "visor-sig": return visorPasar(1);
     /* «Fotos similares»: Limpia el contexto de navegación (S.navIds = null,
@@ -6545,7 +7094,7 @@ async function manejarAccion(btn, ev = null) {
       }
       return;
     }
-    case "ajuste-modo": return setModo(btn.dataset.v);
+    case "ajuste-modo": return setModo(btn.dataset.v || (S.modo === "claro" ? "oscuro" : "claro"));
     case "ajuste-catalogo": {
       const r = await safe("elegir_catalogo");
       if (r && r.ruta) {
@@ -7019,9 +7568,11 @@ function wireEventos() {
     if (navA) { ev.preventDefault(); await go(navA.dataset.vista); return; }
     if (btn) {
       ev.preventDefault();
-      /* una opción del menú «Más» cierra el menú antes de ejecutar su acción
-         (la delegación global de [data-accion] no cambia) */
-      if (btn.closest("#selMenu")) cierraMenuSel(false);
+      /* una opción de CUALQUIER menú de la barra (F33: Persona/Álbum/Temática/
+         Más) cierra su menú antes de ejecutar su acción — la delegación global
+         de [data-accion] no cambia */
+      const _menubar = btn.closest(".dd-menu");
+      if (_menubar && MENUS_SELBAR.indexOf(_menubar.id) >= 0) cierraMenuSel(false);
       try { await manejarAccion(btn, ev); } catch (e) { toast(String((e && e.message) || e), "alert"); }
       return;
     }
@@ -7050,16 +7601,41 @@ function wireEventos() {
       if (!document.body || !document.body.classList.contains("hg-chrome-glass")) return;
       if (ev.target && ev.target.closest && ev.target.closest("[data-accion],button,a,input")) return;
       ev.preventDefault();
-      api("ventana_arrastrar").catch(() => {});
+      // Esperar un desplazamiento real (>= 3 px con el botón pulsado) antes de iniciar
+      // WM_NCLBUTTONDOWN: así un clic simple o doble clic jamás entra en arrastre pegado.
+      const x0 = ev.screenX;
+      const y0 = ev.screenY;
+      let terminado = false;
+      const limpiar = () => {
+        if (terminado) return;
+        terminado = true;
+        window.removeEventListener("mousemove", alMover, true);
+        window.removeEventListener("mouseup", limpiar, true);
+        window.removeEventListener("blur", limpiar);
+      };
+      const alMover = mev => {
+        if (terminado) return;
+        if (!(mev.buttons & 1)) { limpiar(); return; }
+        if (Math.hypot(mev.screenX - x0, mev.screenY - y0) >= 3) {
+          limpiar();
+          api("ventana_arrastrar").catch(() => {});
+        }
+      };
+      window.addEventListener("mousemove", alMover, true);
+      window.addEventListener("mouseup", limpiar, true);
+      window.addEventListener("blur", limpiar);
     });
   }
 
-  /* menú «Más acciones»: si el foco sale de él (Tab, clic en otra parte),
-     se cierra — el menú no debe quedar abierto sin su contenido enfocable */
-  const menuSel = $("#selMenu");
-  if (menuSel) menuSel.addEventListener("focusout", ev => {
-    if (!menuSel.contains(ev.relatedTarget)) cierraMenuSel(false);
-  });
+  /* menús de la barra de selección (F33): si el foco sale de CUALQUIERA de
+     ellos (Tab, clic en otra parte), se cierra — un menú no debe quedar
+     abierto sin su contenido enfocable */
+  for (const _mid of MENUS_SELBAR) {
+    const menuSel = $("#" + _mid);
+    if (menuSel) menuSel.addEventListener("focusout", ev => {
+      if (!menuSel.contains(ev.relatedTarget)) cierraMenuSel(false);
+    });
+  }
 
   /* teclado */
   document.addEventListener("keydown", ev => {
@@ -7142,8 +7718,9 @@ function wireEventos() {
         cerrarVisor();
         return;
       }
-      /* menú «Más» de la barra de selección: Escape lo cierra y devuelve el
-         foco al disparador (después de diálogos y visor, que mandan) */
+      /* menú abierto de la barra de selección (F33: Persona/Álbum/Temática/Más):
+         Escape lo cierra y devuelve el foco al disparador (después de diálogos
+         y visor, que mandan) */
       if (menuSelAbierto()) { cierraMenuSel(true); return; }
       if (S.vista === "carpetas" && S.fm && (S.fm.selDirs.size || S.fm.sel.size || S.fm.modoSel) && typeof manejarAccionGestor === "function") {
         manejarAccionGestor("fm-sel-limpiar", { dataset: {} });
@@ -7161,6 +7738,15 @@ function wireEventos() {
       ejecutarDeshacer();
       return;
     }
+    /* F28: «?» abre el diálogo de atajos de teclado (conmutador). La guarda de
+       foco de este handler (campos de texto) ya garantiza que no dispara
+       mientras se escribe; en teclados ES sale con Shift+¡ y en US con
+       Shift+/ — ambos producen ev.key === "?". */
+    if (ev.key === "?" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      ev.preventDefault();
+      abrirDlgAtajos();
+      return;
+    }
     /* Enter/Espacio activan controles role=button no nativos: miniaturas (.ph),
        tarjetas de carpetas/álbumes/personas y filas con data-accion. */
     if (ev.key === "Enter" || ev.key === " ") {
@@ -7173,7 +7759,7 @@ function wireEventos() {
         if (rb) { ev.preventDefault(); rb.click(); return; }
       }
     }
-    /* menú «Más» de la barra de selección abierto: flechas/Home/End recorren
+    /* menú abierto de la barra de selección (F33): flechas/Home/End recorren
        sus opciones (las ocultas se saltan); Enter/Espacio ya las activan
        porque son <button> nativos con data-accion */
     if (menuSelAbierto() && ["ArrowDown", "ArrowUp", "Home", "End"].includes(ev.key)) {
@@ -7236,30 +7822,96 @@ function wireEventos() {
     }
   });
 
-  /* búsqueda global (debounce) */
+  /* búsqueda global (debounce) — F23: desde Personas, si el hook
+     window.filtroPersonasLocal(q) existe (lo define personas.js), #q filtra
+     las personas EN LOCAL sin saltar a la galería; el chip #alcanceBuscar
+     acompaña al alcance (pintaAlcanceBuscar lo sincroniza). */
   $("#q").addEventListener("input", ev => {
     clearTimeout(qT);
     const v = ev.target.value;
     qT = setTimeout(async () => {
+      if (S.vista === "personas" && typeof window.filtroPersonasLocal === "function") {
+        window.filtroPersonasLocal(v.trim());
+        pintaAlcanceBuscar();
+        return;
+      }
       S.filtros.q = v.trim();
       if (S.vista !== "galeria") await go("galeria", S.filtros, null);
       else await renderVista();
     }, 350);
   });
+  pintaAlcanceBuscar();   /* estado inicial del chip de alcance (F23/C7) */
 
-  /* modo claro/oscuro (el control vive en el popover de apariencia) */
-  $("#tglModo").addEventListener("click", () => {
-    const nuevo = S.modo === "claro" ? "oscuro" : "claro";
-    setModo(nuevo);
-    const lbl = $("#modoLbl");
-    if (lbl) lbl.textContent = nuevo === "claro" ? "Claro" : "Oscuro";
+  /* modo claro/oscuro: #tglModo es el botón ÚNICO del popover (data-accion
+     "ajuste-modo" sin data-v → alterna claro/oscuro). Este listener es el
+     respaldo de la hoja móvil (js/mobile.js lo pulsa con .click()): si el
+     clic cayó en el botón o un hijo — que llevan data-accion — sale sin
+     hacer nada y el handler global delega, sin conmutar dos veces. */
+  const tglModo = $("#tglModo");
+  if (tglModo) tglModo.addEventListener("click", ev => {
+    if (ev.target && ev.target.closest && ev.target.closest('[data-accion="ajuste-modo"]')) return;
+    setModo(S.modo === "claro" ? "oscuro" : "claro");
   });
-  /* popover de apariencia: abrir/cerrar con el disparador, clic fuera o Esc cierran */
+  /* popover de apariencia: abrir/cerrar con el disparador, clic fuera o Esc cierran.
+     F39/C22: cuelga dentro de .app (overflow:hidden) y se recorta cerca de los
+     bordes → al abrir se ancla con position:fixed usando el rect de
+     #btnApariencia (left/top/width; se ajusta si se sale por la derecha o por
+     abajo). Al cerrar vuelve a position:static — el CSS deja la variante
+     preparada. */
   (function () {
     const btn = $("#btnApariencia");
     const pop = $("#popApariencia");
     if (!btn || !pop || typeof btn.addEventListener !== "function") return;
-    const setExp = v => { pop.hidden = !v; btn.setAttribute("aria-expanded", v ? "true" : "false"); };
+    const _anclarPop = () => {
+      if (typeof btn.getBoundingClientRect !== "function") return;
+      const r = btn.getBoundingClientRect();
+      pop.style.position = "fixed";
+      pop.style.top = (r.bottom + 8) + "px";
+      pop.style.width = Math.max(240, r.width) + "px";
+      const ancho = pop.offsetWidth || 260, alto = pop.offsetHeight || 220;
+      /* Alineado a la DERECHA del botón (eco del fallback CSS right:0): un menú
+         de 240 px anclado por la izquierda a un botón de ~86 px «colgaba» hacia
+         un lado (se veía ladeado). Se ajusta si se sale de la ventana. */
+      pop.style.left = Math.max(8, Math.min(r.right - ancho, window.innerWidth - ancho - 8)) + "px";
+      if (r.bottom + 8 + alto > window.innerHeight - 8) pop.style.top = Math.max(8, r.top - alto - 8) + "px";
+    };
+    const _desanclarPop = () => { pop.style.position = ""; pop.style.top = ""; pop.style.left = ""; pop.style.width = ""; };
+    /* Re-anclaje dirigido por eventos (sin bucle rAF infinito a 60–144 Hz):
+       recalcula solo al abrir, al redimensionar la ventana o si el .topbar
+       cambia de geometría. */
+    let _anclarRaf = 0, _topbarRO = null;
+    const _reAnclar = () => {
+      if (pop.hidden) return;
+      if (_anclarRaf) return;
+      _anclarRaf = requestAnimationFrame(() => { _anclarRaf = 0; if (!pop.hidden) _anclarPop(); });
+    };
+    /* Portal: en varios temas el .glass del topbar lleva backdrop-filter, y
+       un backdrop-filter/transform en un ancestro crea un CONTAINING BLOCK
+       para position:fixed — el menú se anclaba a ese ancestro en vez del
+       viewport (en Aurora salía 113,5 px desplazado). Al abrir cuelga de
+       <body> (CB = viewport) y al cerrar vuelve a su sitio original. */
+    const _padreOrg = pop.parentElement, _sigOrg = pop.nextElementSibling;
+    const setExp = v => {
+      pop.hidden = !v;
+      btn.setAttribute("aria-expanded", v ? "true" : "false");
+      if (v) {
+        if (pop.parentElement !== document.body) document.body.appendChild(pop);
+        _anclarPop();
+        _reAnclar();
+        window.addEventListener("resize", _reAnclar);
+        const topbar = $(".topbar");
+        if (topbar && typeof ResizeObserver === "function" && !_topbarRO) {
+          _topbarRO = new ResizeObserver(_reAnclar);
+          _topbarRO.observe(topbar);
+        }
+      } else {
+        if (_anclarRaf) { cancelAnimationFrame(_anclarRaf); _anclarRaf = 0; }
+        window.removeEventListener("resize", _reAnclar);
+        if (_topbarRO) { _topbarRO.disconnect(); _topbarRO = null; }
+        _desanclarPop();
+        if (pop.parentElement !== _padreOrg) _padreOrg.insertBefore(pop, _sigOrg);
+      }
+    };
     btn.addEventListener("click", e => { if (e && e.stopPropagation) e.stopPropagation(); setExp(pop.hidden); });
     document.addEventListener("click", e => {
       if (!pop.hidden && pop.contains && !pop.contains(e.target) && e.target !== btn && !(btn.contains && btn.contains(e.target))) setExp(false);
@@ -7274,7 +7926,7 @@ function wireEventos() {
   })();
   window.addEventListener("error", e => dbg("ERR " + ((e && e.message) || e)));
   window.addEventListener("unhandledrejection", e => dbg("REJ " + ((e && e.reason && e.reason.message) || e.reason)));
-  dbg("boot build=20261225c");
+  dbg("boot build=20261226k");
   $("#progCancel").addEventListener("click", async () => { const r = await safe("cancelar"); if (r) toast("Cancelando…"); });
   const progTgl = $("#progToggle");
   if (progTgl) progTgl.addEventListener("click", () => _setProgColapsado(!_progColapsado(), true));
@@ -7414,13 +8066,14 @@ async function boot() {
   S.carpeta = est.ajustes.ultima_carpeta || "";
   S.etiquetas = est.ajustes.etiquetas || "";
   pintaNav();
-  await sincronizarHyperGlassNativo();
+  const promHg = sincronizarHyperGlassNativo();
   revelarApp();
   pintarTituloBarra();
   /* Arranque prioritario: pintar la primera página de la galería y sus
-     miniaturas ANTES de consultar facetas (y solo pedir facetas si el panel
-     derecho está abierto), eliminando bloqueos del hilo UI al abrir la app. */
+     miniaturas EN PARALELO con HyperGlass y ANTES de consultar facetas
+     (y solo pedir facetas si el panel derecho está abierto). */
   if (turnoVista === turnoInicial) await go("galeria");
+  await promHg;
   sincronizarLensHyperGlass(false);
   const rightAbierto = !(document.body && document.body.classList && document.body.classList.contains("right-colapsada"));
   if (rightAbierto) {
@@ -7501,6 +8154,8 @@ function sondearBridge() {
 }
 if (typeof window !== "undefined") window.boot = boot;
 
-if (document.readyState === "complete") sondearBridge();
-else window.addEventListener("load", sondearBridge);
+if (document.readyState !== "loading") sondearBridge();
+else document.addEventListener("DOMContentLoaded", sondearBridge);
+window.addEventListener("load", sondearBridge);
+window.addEventListener("pywebviewready", sondearBridge);
 document.addEventListener("pywebviewready", sondearBridge);

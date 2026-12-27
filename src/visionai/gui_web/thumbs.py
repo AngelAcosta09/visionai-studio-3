@@ -292,8 +292,26 @@ def _recortar_rostro(img, face_bbox: tuple[int, int, int, int]):
     return img.crop((rx1, ry1, rx2, ry2))
 
 
+_MAX_PIXELS_SEGURO = 300_000_000
+_MAX_LADO_VISOR = 16384
+
+
+def es_proporcion_extrema(ancho, alto, umbral: float = 3.0) -> bool:
+    """True si la relación largo/corto supera `umbral` (capturas largas o panorámicas)."""
+    try:
+        w = int(ancho or 0)
+        h = int(alto or 0)
+    except (TypeError, ValueError):
+        return False
+    if w <= 0 or h <= 0:
+        return False
+    return max(h / w, w / h) >= float(umbral)
+
+
 def generar_bytes(ruta, tam: int = 320, *, es_video: bool = False,
-                  face_bbox: tuple[int, int, int, int] | None = None) -> bytes | None:
+                  face_bbox: tuple[int, int, int, int] | None = None,
+                  recortar_extremo: bool = False,
+                  preservar_ancho: bool = False) -> bytes | None:
     """JPEG de la miniatura; None si el archivo no se puede leer."""
     ruta = Path(ruta)
     if not ruta.exists():
@@ -305,18 +323,20 @@ def generar_bytes(ruta, tam: int = 320, *, es_video: bool = False,
             if img is None:
                 return None
         else:
-            # Camino rápido nativo en Rust solo para miniaturas completas (sin recorte facial)
-            if face_bbox is None:
+            # Camino rápido nativo en Rust solo para miniaturas estándar (sin recorte facial ni relación extrema)
+            if face_bbox is None and not recortar_extremo and not preservar_ancho:
                 from ..engines import rust_bridge
                 if rust_bridge.rust_disponible():
                     raw_rs = rust_bridge.thumb_bytes_fast(ruta, int(tam), 78)
                     if raw_rs and raw_rs.startswith(_JPEG_START):
                         return raw_rs
             from PIL import Image, ImageOps
+            # Permitir capturas muy largas/panorámicas sin disparar DecompressionBombError
+            if Image.MAX_IMAGE_PIXELS is not None and Image.MAX_IMAGE_PIXELS < _MAX_PIXELS_SEGURO:
+                Image.MAX_IMAGE_PIXELS = _MAX_PIXELS_SEGURO
             img = Image.open(ruta)
-            # JPEG de cámara: decodificación «draft» solo cuando no hay recorte facial
-            # (el recorte usa coordenadas exactas sobre la imagen orientada).
-            if face_bbox is None and hasattr(img, "draft"):
+            # JPEG de cámara: decodificación «draft» solo cuando no hay recorte facial ni relación extrema
+            if face_bbox is None and not recortar_extremo and not preservar_ancho and hasattr(img, "draft"):
                 try:
                     img.draft("YCbCr", (tam * 4, tam * 4))
                 except Exception:
@@ -325,23 +345,56 @@ def generar_bytes(ruta, tam: int = 320, *, es_video: bool = False,
         if face_bbox is not None:
             img = _recortar_rostro(img, face_bbox)
         img = img.convert("RGB")
-        img.thumbnail((tam, tam))
+        iw, ih = img.size
+        if face_bbox is None and recortar_extremo and iw > 0 and ih > 0:
+            # En miniaturas de galería para fotos muy largas, recortar el inicio superior
+            # (o centro en panorámicas) para evitar tiras borrosas de 12 px de ancho.
+            if ih > iw * 2.8:
+                alto_rec = min(ih, max(iw, int(round(iw * 2.6))))
+                img = img.crop((0, 0, iw, alto_rec))
+            elif iw > ih * 2.8:
+                ancho_rec = min(iw, max(ih, int(round(ih * 2.8))))
+                x0 = max(0, (iw - ancho_rec) // 2)
+                img = img.crop((x0, 0, x0 + ancho_rec, ih))
+            img.thumbnail((tam, tam))
+        elif face_bbox is None and preservar_ancho and iw > 0 and ih > 0 and max(ih / iw, iw / ih) >= 2.2:
+            # En el visor de fotos muy largas/panorámicas, conservar legible el lado corto
+            # (en vez de aplastar el lado largo a 1280 px y dejar el ancho en 46 px).
+            from PIL import Image
+            lado_corto = min(iw, ih)
+            lado_largo = max(iw, ih)
+            escala = min(1.0, float(tam) / float(lado_corto), float(_MAX_LADO_VISOR) / float(lado_largo))
+            if escala < 1.0:
+                nw = max(1, int(round(iw * escala)))
+                nh = max(1, int(round(ih * escala)))
+                img = img.resize((nw, nh), Image.Resampling.LANCZOS)
+        else:
+            img.thumbnail((tam, tam))
         buf = io.BytesIO()
-        img.save(buf, "JPEG", quality=78)
+        img.save(buf, "JPEG", quality=85 if preservar_ancho else 78)
         return buf.getvalue()
     except Exception:
         return None
 
 
-def _sufijo_face(face_bbox: tuple[int, int, int, int] | None) -> str:
-    if not face_bbox or len(face_bbox) != 4:
-        return ""
-    return f"|face={int(face_bbox[0])},{int(face_bbox[1])},{int(face_bbox[2])},{int(face_bbox[3])}"
+def _sufijo_face(face_bbox: tuple[int, int, int, int] | None,
+                 recortar_extremo: bool = False,
+                 preservar_ancho: bool = False) -> str:
+    suf = ""
+    if face_bbox and len(face_bbox) == 4:
+        suf += f"|face={int(face_bbox[0])},{int(face_bbox[1])},{int(face_bbox[2])},{int(face_bbox[3])}"
+    if recortar_extremo:
+        suf += "|ext"
+    if preservar_ancho:
+        suf += "|pa"
+    return suf
 
 
 def obtener_bytes(ruta, file_id: int, mtime: float | None, tam: int, cache_dir,
                   es_video: bool = False,
-                  face_bbox: tuple[int, int, int, int] | None = None) -> bytes | None:
+                  face_bbox: tuple[int, int, int, int] | None = None,
+                  recortar_extremo: bool = False,
+                  preservar_ancho: bool = False) -> bytes | None:
     """JPEG con caché en disco (bytes crudos); None si no se puede generar.
 
     Fase 3.1: el servidor de medios sirve esto por HTTP (`/thumb/…`) sin
@@ -355,7 +408,8 @@ def obtener_bytes(ruta, file_id: int, mtime: float | None, tam: int, cache_dir,
     # mayúsculas compartirían entrada (mismo fid homónimo entre catálogos,
     # mismo mtime y tamaño). abspath sólo normaliza separadores y absolutos.
     source_key = os.path.abspath(ruta)
-    p = ruta_cache(directory, file_id, mtime, tam, origen=f"{int(es_video)}|{source_key}{_sufijo_face(face_bbox)}")
+    p = ruta_cache(directory, file_id, mtime, tam,
+                   origen=f"{int(es_video)}|{source_key}{_sufijo_face(face_bbox, recortar_extremo, preservar_ancho)}")
     raw = None
     try:
         now = time.time()
@@ -366,7 +420,8 @@ def obtener_bytes(ruta, file_id: int, mtime: float | None, tam: int, cache_dir,
     except OSError:
         pass  # el caché es prescindible; no perder una miniatura legible
     if raw is None:
-        raw = generar_bytes(ruta, tam, es_video=es_video, face_bbox=face_bbox)
+        raw = generar_bytes(ruta, tam, es_video=es_video, face_bbox=face_bbox,
+                            recortar_extremo=recortar_extremo, preservar_ancho=preservar_ancho)
         if raw is None:
             return None
         try:
@@ -379,7 +434,9 @@ def obtener_bytes(ruta, file_id: int, mtime: float | None, tam: int, cache_dir,
 
 def obtener_bytes_cache(ruta, file_id: int, mtime: float | None, tam: int, cache_dir,
                         es_video: bool = False,
-                        face_bbox: tuple[int, int, int, int] | None = None) -> bytes | None:
+                        face_bbox: tuple[int, int, int, int] | None = None,
+                        recortar_extremo: bool = False,
+                        preservar_ancho: bool = False) -> bytes | None:
     """JPEG SOLO de la caché en disco; None si no hay entrada vigente.
 
     Fase 4.1: a diferencia de obtener_bytes(), NUNCA genera. Para un vídeo
@@ -389,7 +446,8 @@ def obtener_bytes_cache(ruta, file_id: int, mtime: float | None, tam: int, cache
     """
     directory = Path(os.path.abspath(cache_dir)) / _CACHE_VERSION
     source_key = os.path.abspath(ruta)
-    p = ruta_cache(directory, file_id, mtime, tam, origen=f"{int(es_video)}|{source_key}{_sufijo_face(face_bbox)}")
+    p = ruta_cache(directory, file_id, mtime, tam,
+                   origen=f"{int(es_video)}|{source_key}{_sufijo_face(face_bbox, recortar_extremo, preservar_ancho)}")
     try:
         now = time.time()
         if _safe_directory(directory):
@@ -400,9 +458,12 @@ def obtener_bytes_cache(ruta, file_id: int, mtime: float | None, tam: int, cache
 
 
 def data_uri(ruta, file_id: int, mtime: float | None, tam: int, cache_dir,
-             es_video: bool = False) -> str | None:
+             es_video: bool = False,
+             recortar_extremo: bool = False,
+             preservar_ancho: bool = False) -> str | None:
     """Data-URI JPEG con caché en disco; None si no se puede generar."""
-    raw = obtener_bytes(ruta, file_id, mtime, tam, cache_dir, es_video=es_video)
+    raw = obtener_bytes(ruta, file_id, mtime, tam, cache_dir, es_video=es_video,
+                        recortar_extremo=recortar_extremo, preservar_ancho=preservar_ancho)
     if raw is None:
         return None
     return "data:image/jpeg;base64," + base64.b64encode(raw).decode("ascii")

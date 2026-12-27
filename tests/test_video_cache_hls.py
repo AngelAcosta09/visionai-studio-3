@@ -205,7 +205,6 @@ def test_ruta_hls_sirve_playlist_y_segmentos_con_sus_headers(tmp_path):
         assert code(base + f"{t}/hls/index.m3u8")[0] == 404
         assert code(base + f"{p}/hls/index.m3u8")[0] == 404
         # sin playlist generada → 404 (aún no se transcodifica)
-        otro = cache / video_cache.nombre_hls(99999, "zzz")
         assert code(base + f"{v}/hls/seg_0001.ts")[0] == 404
     finally:
         srv.stop()
