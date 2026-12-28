@@ -4,8 +4,8 @@ Porteo de Saturn (gestor local de fotos/vídeos, hoy `visionai_v3` en Python/SQL
 macOS 14+ nativo para **MacBook Air M1 8 GB**, según la guía maestra:
 [`docs/SATURN_MACOS_SWIFT_BLUEPRINT.md`](../docs/SATURN_MACOS_SWIFT_BLUEPRINT.md).
 
-**Estado:** M0 y M1 **verdes en el MacBook Air M1** (28-dic-2026): `swift build` limpio y
-37/37 tests del runner nativo. Siguiente hito: M2 (`SaturnMedia`).
+**Estado:** M0, M1, M2, M3 y M4 **verdes en el MacBook Air M1** (28-dic-2026): `swift build` limpio (0 errores, 0 warnings) y
+64/64 tests del runner nativo. Siguiente hito: M5 (Álbumes, Personas, Carpetas y Papelera).
 
 ## Requisitos (en el MacBook Air)
 - macOS 14 Sonoma o posterior, Apple Silicon (arm64).
@@ -43,9 +43,9 @@ incluye XCTest ni el módulo Testing (decisión aprobada el 28-dic-2026).
 ## Hitos (§7)
 - [x] **M0** — Paquete base, `HardwareProfile`, 10 paletas §5 y tests WCAG AA. ✓ Verde en el Mac (28-dic-2026).
 - [x] **M1** — SaturnStorage escrito (27-dic-2026): DDL §4 literal sobre GRDB, CRUD/filtros/paginación, papelera reversible, pila de deshacer (`corrections`), FTS5 trigram con fallback LIKE y tests (incl. rendimiento con 20.000 filas). ✓ Verde en el Mac (28-dic-2026): 37/37 tests.
-- [ ] M2 — SaturnMedia: escáner, FSEvents, miniaturas
-- [ ] M3 — Galería NSCollectionView a 60/120 FPS + shell
-- [ ] M4 — Visor nativo + vídeo AVFoundation/VideoToolbox
+- [x] **M2** — SaturnMedia: escáner incremental, bookmarks security-scoped, FSEvents nativo y caché de miniaturas ImageIO/AVFoundation con gate de RAM (+17,8 MB en 500 miniaturas < +120 MB). ✓ Verde en el Mac (28-dic-2026).
+- [x] **M3** — Shell nativo (9 secciones, Cmd+K/Cmd+Z, botones laterales ratón) + Galería `NSCollectionView` virtualizada (Masonry + Cuadrícula 1:1, índice espacial por bandas Y para 50.000 ítems, selección múltiple/rubber-band y barra flotante). ✓ Compila limpio y 56/56 tests en verde.
+- [x] **M4** — Visor nativo de fotos (zoom/pan acotado, predecodificación de vecinos ←/→) + reproductor `AVPlayer`/`AVPlayerLayer` VideoToolbox con seek coalescido y barra tematizada + `FaceOverlayView` oculto por defecto con enfoque temporal de minutos y dibujo manual. ✓ Compila limpio y 64/64 tests en verde.
 - [ ] M5 — Álbumes, Personas, Carpetas en disco y Papelera
 - [ ] M6 — SaturnAI perfil Ligero (Vision + CoreML + Accelerate)
 - [ ] M7 — Mejora IA ligera + cliente remoto RTX 5070 Ti

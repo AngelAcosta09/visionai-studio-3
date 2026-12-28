@@ -1,0 +1,366 @@
+import AppKit
+import SwiftUI
+
+// Hito M3 (§7): galería virtualizada sobre `NSCollectionView` (trampa §8.2 exige
+// AppKit aquí; LazyVGrid colapsa con 50.000 ítems). La selección por arrastre
+// (rubber band) y Cmd/Shift-clic son NATIVAS de NSCollectionView cuando
+// `isSelectable = true` y `allowsMultipleSelection = true`.
+
+/// Ítem ligero que viaja a la galería (§8.5 trampa 5: SQLite/FileManager nunca en
+/// `@MainActor`; el catálogo entrega estos structs ya resueltos desde segundo plano).
+struct GalleryItem: Identifiable, Sendable, Hashable {
+    let id: String
+    /// Alto/ancho real del medio; valores <= 0 o infinitos se tratan como cuadrado.
+    let aspect: CGFloat
+    /// true cuando el elemento es un vídeo (muestra insignia de duración/vídeo en celda).
+    let isVideo: Bool
+    /// Duración formateada opcional para la insignia de vídeo (p.ej. "0:42").
+    let durationLabel: String?
+
+    init(id: String, aspect: CGFloat, isVideo: Bool = false, durationLabel: String? = nil) {
+        self.id = id
+        self.aspect = aspect
+        self.isVideo = isVideo
+        self.durationLabel = durationLabel
+    }
+}
+
+/// Puente `@unchecked Sendable` para transportar miniaturas decodificadas fuera del
+/// main actor. Seguridad: la imagen se construye completa e inmutable ANTES de cruzar
+/// de isolación y viaja con transferencia de propiedad única hacia el ítem que la muestra.
+final class ThumbnailBox: @unchecked Sendable {
+    let image: NSImage?
+
+    init(image: NSImage?) {
+        self.image = image
+    }
+}
+
+/// Carga asíncrona de miniaturas. El loader debe hacer su trabajo (disco, ImageIO,
+/// AVFoundation) en segundo plano y devolver la caja; el coordinador solo la consume
+/// en el main actor (§8.5). `nil` ⇒ placeholders neutros.
+typealias GalleryThumbnailLoader = @Sendable (GalleryItem) async -> ThumbnailBox?
+
+/// Subclase mínima de `NSCollectionView` para activar el visor (M4) con Return/Espacio
+/// sobre la selección actual sin romper el manejo nativo de teclado de AppKit.
+final class SaturnCollectionView: NSCollectionView {
+    var onActivateSelected: (() -> Void)?
+
+    override func keyDown(with event: NSEvent) {
+        // 36 = Return, 76 = Enter numérico, 49 = Espacio
+        if event.keyCode == 36 || event.keyCode == 76 || event.keyCode == 49,
+           !selectionIndexPaths.isEmpty,
+           let onActivateSelected {
+            onActivateSelected()
+            return
+        }
+        super.keyDown(with: event)
+    }
+}
+
+// MARK: - Vista puente SwiftUI ⇄ AppKit
+
+struct VirtualGalleryView: NSViewRepresentable {
+    var items: [GalleryItem]
+    var mode: GalleryGridMode
+    /// Ancho de celda objetivo: lo fijan los presets del SizeControlBar o el slider fino.
+    var tileWidth: CGFloat
+    var itemSpacing: CGFloat = 8
+    /// IDs seleccionados; la barra flotante inferior (§7 M3) observa y limpia este estado.
+    var selection: Binding<[String]>
+    var thumbnailLoader: GalleryThumbnailLoader?
+    /// Invocado al hacer doble clic o pulsar Return/Espacio sobre un ítem (abre visor M4).
+    var onActivateItem: ((GalleryItem, Int) -> Void)?
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(view: self)
+    }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let collectionView = SaturnCollectionView()
+        collectionView.isSelectable = true
+        collectionView.allowsMultipleSelection = true
+        collectionView.allowsEmptySelection = true
+        // Fondo transparente: el tema (incluido HyperGlass con NSVisualEffectView)
+        // pinta detrás desde el Shell.
+        collectionView.backgroundColors = [.clear]
+        collectionView.register(
+            GalleryItemView.self, forItemWithIdentifier: GalleryItemView.reuseIdentifier)
+        collectionView.dataSource = context.coordinator
+        collectionView.delegate = context.coordinator
+        collectionView.onActivateSelected = { [weak coordinator = context.coordinator] in
+            coordinator?.activateFirstSelected()
+        }
+        context.coordinator.attach(collectionView: collectionView)
+
+        let scrollView = NSScrollView()
+        scrollView.documentView = collectionView
+        scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
+        scrollView.drawsBackground = false
+        return scrollView
+    }
+
+    func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        guard let collectionView = scrollView.documentView as? NSCollectionView else { return }
+        context.coordinator.update(view: self, collectionView: collectionView)
+    }
+
+    // MARK: Coordinator
+
+    @MainActor
+    final class Coordinator: NSObject, NSCollectionViewDataSource, NSCollectionViewDelegate {
+        private var view: VirtualGalleryView
+        private weak var collectionView: NSCollectionView?
+        private var masonryLayout: SaturnMasonryLayout?
+
+        private var lastDataSignature: DataSignature?
+        private var lastLayoutSignature: LayoutParamsSignature?
+        private var isSyncingSelection = false
+
+        init(view: VirtualGalleryView) {
+            self.view = view
+        }
+
+        struct DataSignature: Equatable {
+            var count: Int
+            var firstID: String?
+            var lastID: String?
+        }
+
+        struct LayoutParamsSignature: Equatable {
+            var mode: GalleryGridMode
+            var tileWidth: CGFloat
+            var spacing: CGFloat
+        }
+
+        func attach(collectionView: NSCollectionView) {
+            self.collectionView = collectionView
+            let layout = makeConfiguredLayout()
+            self.masonryLayout = layout
+            collectionView.collectionViewLayout = layout
+            applyUpdates(collectionView: collectionView, forceReload: true)
+        }
+
+        func update(view: VirtualGalleryView, collectionView: NSCollectionView) {
+            self.view = view
+            self.collectionView = collectionView
+            applyUpdates(collectionView: collectionView, forceReload: false)
+            syncSelectionFromBinding(collectionView: collectionView)
+        }
+
+        func activateFirstSelected() {
+            guard let collectionView,
+                  let first = collectionView.selectionIndexPaths.sorted().first,
+                  view.items.indices.contains(first.item)
+            else { return }
+            view.onActivateItem?(view.items[first.item], first.item)
+        }
+
+        // MARK: Recarga diferenciada (datos vs parámetros de layout)
+
+        private func makeConfiguredLayout() -> SaturnMasonryLayout {
+            let layout = SaturnMasonryLayout()
+            layout.mode = view.mode
+            layout.tileWidth = max(24, view.tileWidth)
+            layout.itemSpacing = view.itemSpacing
+            layout.itemCount = view.items.count
+            layout.aspectProvider = { [weak self] index in
+                guard let self else { return 1 }
+                let items = self.view.items
+                guard items.indices.contains(index) else { return 1 }
+                return items[index].aspect
+            }
+            return layout
+        }
+
+        private func applyUpdates(collectionView: NSCollectionView, forceReload: Bool) {
+            let dataSig = DataSignature(
+                count: view.items.count,
+                firstID: view.items.first?.id,
+                lastID: view.items.last?.id)
+            let layoutSig = LayoutParamsSignature(
+                mode: view.mode,
+                tileWidth: view.tileWidth,
+                spacing: view.itemSpacing)
+
+            let dataChanged = forceReload || dataSig != lastDataSignature
+            let layoutChanged = forceReload || layoutSig != lastLayoutSignature
+
+            guard dataChanged || layoutChanged else { return }
+            lastDataSignature = dataSig
+            lastLayoutSignature = layoutSig
+
+            let layout = masonryLayout ?? makeConfiguredLayout()
+            self.masonryLayout = layout
+            layout.mode = view.mode
+            layout.tileWidth = max(24, view.tileWidth)
+            layout.itemSpacing = view.itemSpacing
+            layout.itemCount = view.items.count
+            if collectionView.collectionViewLayout !== layout {
+                collectionView.collectionViewLayout = layout
+            }
+
+            if dataChanged {
+                collectionView.reloadData()
+                syncSelectionFromBinding(collectionView: collectionView)
+            } else {
+                // Solo cambió modo/tamaño/espaciado (p.ej. arrastre del slider): invalidar el
+                // layout existente evita reconstruir ni recargar todas las celdas en cada tick.
+                layout.invalidateLayout()
+            }
+        }
+
+        /// Sincroniza la selección desde SwiftUI → AppKit (p.ej. al pulsar «Limpiar» en la
+        /// barra flotante). Evita trabajo O(n) cuando los IDs ya coinciden.
+        private func syncSelectionFromBinding(collectionView: NSCollectionView) {
+            let wanted = view.selection.wrappedValue
+            let currentIDs = selectedIDs(in: collectionView)
+            guard currentIDs != wanted else { return }
+
+            isSyncingSelection = true
+            defer { isSyncingSelection = false }
+
+            if wanted.isEmpty {
+                collectionView.deselectAll(nil)
+                return
+            }
+
+            let wantedSet = Set(wanted)
+            var paths = Set<IndexPath>()
+            for (offset, item) in view.items.enumerated() where wantedSet.contains(item.id) {
+                paths.insert(IndexPath(item: offset, section: 0))
+            }
+            collectionView.deselectAll(nil)
+            if !paths.isEmpty {
+                collectionView.selectItems(at: paths, scrollPosition: [])
+            }
+        }
+
+        private func selectedIDs(in collectionView: NSCollectionView) -> [String] {
+            let items = view.items
+            return collectionView.selectionIndexPaths
+                .sorted()
+                .compactMap { path -> String? in
+                    guard items.indices.contains(path.item) else { return nil }
+                    return items[path.item].id
+                }
+        }
+
+        // MARK: NSCollectionViewDataSource
+
+        func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int {
+            section == 0 ? view.items.count : 0
+        }
+
+        func collectionView(
+            _ collectionView: NSCollectionView, itemForRepresentedObjectAt indexPath: IndexPath
+        ) -> NSCollectionViewItem {
+            let item = collectionView.makeItem(
+                withIdentifier: GalleryItemView.reuseIdentifier, for: indexPath) as! GalleryItemView
+            let model = view.items.indices.contains(indexPath.item) ? view.items[indexPath.item] : nil
+            item.onDoubleClick = { [weak self] in
+                guard let self, let model else { return }
+                let idx = self.view.items.indices.contains(indexPath.item) && self.view.items[indexPath.item].id == model.id
+                    ? indexPath.item
+                    : (self.view.items.firstIndex(where: { $0.id == model.id }) ?? indexPath.item)
+                self.view.onActivateItem?(model, idx)
+            }
+            item.configure(with: model, loader: view.thumbnailLoader)
+            return item
+        }
+
+        // MARK: NSCollectionViewDelegate
+
+        func collectionViewSelectionDidChange(_ notification: Notification) {
+            guard !isSyncingSelection, let collectionView else { return }
+            let ids = selectedIDs(in: collectionView)
+            if view.selection.wrappedValue != ids {
+                view.selection.wrappedValue = ids
+            }
+        }
+    }
+}
+
+// MARK: - Celda
+
+/// Celda de la galería: miniatura con esquinas redondeadas, insignia de vídeo y anillo de selección.
+final class GalleryItemView: NSCollectionViewItem {
+    static let reuseIdentifier = NSUserInterfaceItemIdentifier("SaturnGalleryItem")
+
+    private let thumbnailView = NSImageView()
+    private let videoBadge = NSTextField(labelWithString: "")
+    private var currentItemID: String?
+    private var loadTask: Task<Void, Never>?
+    var onDoubleClick: (() -> Void)?
+
+    override func loadView() {
+        // Celda programática sin NIB: evitar `super.loadView()` ahorra la búsqueda de nib por celda.
+        let container = DoubleClickItemContainerView()
+        container.onDoubleClick = { [weak self] in self?.onDoubleClick?() }
+        container.wantsLayer = true
+        container.layer?.cornerRadius = 6
+        container.layer?.masksToBounds = true
+        self.view = container
+
+        thumbnailView.frame = container.bounds
+        thumbnailView.autoresizingMask = [.width, .height]
+        thumbnailView.imageScaling = .scaleProportionallyUpOrDown
+        thumbnailView.animates = false
+        container.addSubview(thumbnailView)
+
+        videoBadge.isHidden = true
+        videoBadge.font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
+        videoBadge.textColor = .white
+        videoBadge.wantsLayer = true
+        videoBadge.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.68).cgColor
+        videoBadge.layer?.cornerRadius = 4
+        videoBadge.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(videoBadge)
+        NSLayoutConstraint.activate([
+            videoBadge.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -6),
+            videoBadge.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -6),
+        ])
+    }
+
+    func configure(with model: GalleryItem?, loader: GalleryThumbnailLoader?) {
+        loadTask?.cancel()
+        currentItemID = model?.id
+        thumbnailView.image = nil
+        if let model, model.isVideo {
+            videoBadge.stringValue = " \(model.durationLabel ?? "VÍDEO") "
+            videoBadge.isHidden = false
+        } else {
+            videoBadge.isHidden = true
+        }
+        updateSelectionRing()
+
+        guard let model, let loader else { return }
+        loadTask = Task {
+            let box = await loader(model)
+            guard !Task.isCancelled, currentItemID == model.id else { return }
+            thumbnailView.image = box?.image
+        }
+    }
+
+    override var isSelected: Bool {
+        didSet { updateSelectionRing() }
+    }
+
+    private func updateSelectionRing() {
+        view.layer?.borderWidth = isSelected ? 2 : 0
+        view.layer?.borderColor = NSColor.controlAccentColor.cgColor
+    }
+}
+
+/// Contenedor ligero que detecta doble clic sin interferir con la selección/arrastre de `NSCollectionView`.
+private final class DoubleClickItemContainerView: NSView {
+    var onDoubleClick: (() -> Void)?
+
+    override func mouseDown(with event: NSEvent) {
+        super.mouseDown(with: event)
+        if event.clickCount == 2 {
+            onDoubleClick?()
+        }
+    }
+}

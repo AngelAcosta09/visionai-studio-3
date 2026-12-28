@@ -8,7 +8,7 @@ __pycache__/
 # Datos pesados o del usuario (nunca al repo)
 models/
 salida/
-gallery/
+/gallery/
 backups/
 
 # Logs y temporales

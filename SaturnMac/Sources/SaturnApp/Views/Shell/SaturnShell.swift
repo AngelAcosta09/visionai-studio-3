@@ -1,25 +1,23 @@
 import AppKit
+import ImageIO
 import SwiftUI
+import UniformTypeIdentifiers
+import SaturnCore
 import SaturnDesign
+import SaturnMedia
 
-// Hito M3 (§7): shell nativo de macOS. Sidebar colapsable con las 9 secciones oficiales,
-// barra superior con búsqueda (Cmd+K), selector de tema/modo, botón deshacer (Cmd+Z) e
-// historial de navegación por botones y botones laterales del ratón.
-//
-// Botones laterales del ratón: `otherMouseDown` llega como NSEvent con buttonNumber 3 =
-// Atrás y 4 = Adelante (mapeo verificado contra tao #1434, probado en macOS 27 arm64, y la
-// referencia de Apple en game-porting-toolkit). Nota: algunos drivers (p. ej. Logi Options+)
-// envían estos botones como gestos de swipe en vez de eventos; la aceptación final se hace
-// con ratón físico.
+// Hito M3/M4 (§7): shell nativo de macOS. Sidebar colapsable con las 9 secciones oficiales,
+// barra superior con búsqueda (Cmd+K), apertura directa en visor (Cmd+O), selector de tema/modo,
+// botón deshacer (Cmd+Z), historial de navegación por botones laterales del ratón y visor
+// nativo de fotos/vídeos (`MediaViewerSheet`, M4).
 
-/// Puente de color compartido por todas las vistas del Shell de este módulo (era privado
-/// en la demo M0).
+/// Puente de color compartido por todas las vistas del Shell y el Visor de este módulo.
 extension RGB {
     var color: Color { Color(red: r, green: g, blue: b) }
 }
 
 struct SaturnShell: View {
-    /// Hook de deshacer (§7): el cableado real llega con la integración del catálogo;
+    /// Hook de deshacer (§7): el cableado real con `CatalogDB.undoLastCorrection` llega con M5;
     /// mientras tanto se queda en nil y el botón aparece deshabilitado.
     var onUndo: (() -> Void)? = nil
 
@@ -36,6 +34,11 @@ struct SaturnShell: View {
     @State private var galleryTileWidth: CGFloat = GalleryTilePreset.m.targetWidth
     @State private var selection: [String] = []
 
+    // Estado del visor nativo a pantalla completa (§7 M4).
+    @State private var viewerItems: [ViewerItemDetail] = []
+    @State private var viewerInitialIndex: Int = 0
+    @State private var isViewerPresented = false
+
     private var palette: ThemePalette { ThemeSelection(kind: kind, mode: mode).palette }
     private var currentSection: SidebarSection { history[historyIndex] }
     private var canGoBack: Bool { historyIndex > 0 }
@@ -43,21 +46,41 @@ struct SaturnShell: View {
 
     var body: some View {
         let p = palette
-        NavigationSplitView {
-            sidebar
-        } detail: {
-            VStack(spacing: 0) {
-                topBar(p)
-                Rectangle()
-                    .fill(p.mu.color.opacity(0.25))
-                    .frame(height: 1)
-                contentArea(p)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(themedBackground(p, hyperGlassVeil: 0.6))
+        ZStack {
+            NavigationSplitView {
+                sidebar
+            } detail: {
+                VStack(spacing: 0) {
+                    topBar(p)
+                    Rectangle()
+                        .fill(p.mu.color.opacity(0.25))
+                        .frame(height: 1)
+                    contentArea(p)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(themedBackground(p, hyperGlassVeil: 0.6))
+                }
+            }
+
+            if isViewerPresented, !viewerItems.isEmpty {
+                MediaViewerSheet(
+                    items: $viewerItems,
+                    initialIndex: viewerInitialIndex,
+                    palette: p,
+                    fallbackPhotoProvider: { detail in
+                        DemoGallerySource.syntheticImage(
+                            forID: detail.id, pixelSize: 960, aspect: detail.aspect)
+                    },
+                    onMoveToTrash: { detail in
+                        removeFromViewer(detail)
+                    },
+                    onClose: {
+                        isViewerPresented = false
+                    }
+                )
+                .transition(.opacity)
+                .zIndex(10)
             }
         }
-        // Monitor de tamaño cero siempre montado: los botones laterales del ratón
-        // navegan el historial sea cual sea la vista o el tema activos.
         .background {
             MouseNavigationMonitor(onSideButton: handleSideButton)
                 .frame(width: 0, height: 0)
@@ -92,7 +115,7 @@ struct SaturnShell: View {
         )
     }
 
-    // MARK: - Barra superior (§7 M3: búsqueda, apariencia, deshacer)
+    // MARK: - Barra superior (§7 M3/M4: búsqueda, abrir en visor, apariencia, deshacer)
 
     private func topBar(_ p: ThemePalette) -> some View {
         ZStack {
@@ -104,6 +127,18 @@ struct SaturnShell: View {
                 searchField(p)
 
                 Spacer(minLength: 12)
+
+                Button(action: openLocalMediaPanel) {
+                    Label("Abrir archivo", systemImage: "play.rectangle")
+                        .font(.system(size: 12, weight: .medium))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(p.tx.color)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(Capsule().fill(p.mu.color.opacity(0.14)))
+                .help("Abrir fotos o vídeos reales en el visor (Cmd+O)")
+                .keyboardShortcut("o", modifiers: .command)
 
                 Button(action: { onUndo?() }) {
                     Image(systemName: "arrow.uturn.backward")
@@ -176,21 +211,114 @@ struct SaturnShell: View {
         .foregroundStyle(p.tx.color)
     }
 
-    // MARK: - Área de contenido y navegación
+    // MARK: - Área de contenido y apertura del visor M4
 
     @ViewBuilder
     private func contentArea(_ p: ThemePalette) -> some View {
         switch currentSection {
         case .gallery:
             GalleryScreen(
-                palette: p, mode: $galleryMode, tileWidth: $galleryTileWidth, selection: $selection)
+                palette: p,
+                mode: $galleryMode,
+                tileWidth: $galleryTileWidth,
+                selection: $selection,
+                searchText: searchText,
+                onOpenInViewer: { items, index in
+                    openGalleryItemsInViewer(items: items, startIndex: index)
+                })
         default:
             SectionPlaceholder(section: currentSection, palette: p)
         }
     }
 
-    /// Fondo del área de contenido y de la barra superior: color sólido del tema salvo en
-    /// HyperGlass (§5), donde el desenfoque NSVisualEffectView asoma a través del velo.
+    /// Abre una ventana deslizante razonable alrededor del ítem elegido para el visor M4
+    /// (evita materializar 50.000 `ViewerItemDetail` en memoria al abrir desde la demo).
+    private func openGalleryItemsInViewer(items: [GalleryItem], startIndex: Int) {
+        guard items.indices.contains(startIndex) else { return }
+        let windowRadius = 100
+        let lower = max(0, startIndex - windowRadius)
+        let upper = min(items.count - 1, startIndex + windowRadius)
+        let slice = Array(items[lower...upper])
+        viewerItems = slice.enumerated().map { offset, item in
+            DemoGallerySource.viewerDetail(for: item, index: offset, total: slice.count)
+        }
+        viewerInitialIndex = startIndex - lower
+        isViewerPresented = true
+    }
+
+    /// Abre un `NSOpenPanel` nativo para inspeccionar fotos/vídeos reales (.MOV HEVC, .MP4,
+    /// .HEIC, .JPG, etc.) directamente en `MediaViewerSheet` (aceptación M4 en dispositivo).
+    private func openLocalMediaPanel() {
+        let panel = NSOpenPanel()
+        panel.title = "Abrir fotos o vídeos en Saturn"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = [.image, .movie, .video, .audiovisualContent]
+        guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
+
+        let urls = panel.urls
+        Task.detached(priority: .userInitiated) {
+            let built: [ViewerItemDetail] = urls.compactMap { url in
+                Self.buildLocalViewerDetail(for: url)
+            }
+            await MainActor.run {
+                guard !built.isEmpty else { return }
+                viewerItems = built
+                viewerInitialIndex = 0
+                isViewerPresented = true
+            }
+        }
+    }
+
+    /// Extrae metadatos ligeros (cabecera ImageIO / tamaño) fuera del main actor (§8.5).
+    private nonisolated static func buildLocalViewerDetail(for url: URL) -> ViewerItemDetail? {
+        let std = url.standardizedFileURL
+        let ext = "." + std.pathExtension.lowercased()
+        let isVideoFlag = MediaExtensions.isVideo(ext: ext) ?? 0
+        let kind: ViewerMediaKind = isVideoFlag == 1 ? .video : .photo
+        let sizeBytes = (try? std.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+
+        var width: Int?
+        var height: Int?
+        var aspect: CGFloat = 1
+        if kind == .photo {
+            autoreleasepool {
+                if let src = CGImageSourceCreateWithURL(std as CFURL, nil),
+                   let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] {
+                    let w = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue
+                    let h = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue
+                    width = w
+                    height = h
+                    if let w, let h, w > 0, h > 0 {
+                        aspect = CGFloat(h) / CGFloat(w)
+                    }
+                }
+            }
+        }
+
+        return ViewerItemDetail(
+            id: std.path,
+            title: std.lastPathComponent,
+            path: std.path,
+            url: std,
+            kind: kind,
+            width: width,
+            height: height,
+            sizeBytes: sizeBytes,
+            aspect: aspect
+        )
+    }
+
+    private func removeFromViewer(_ detail: ViewerItemDetail) {
+        viewerItems.removeAll { $0.id == detail.id }
+        if viewerItems.isEmpty {
+            isViewerPresented = false
+        } else {
+            viewerInitialIndex = min(viewerInitialIndex, viewerItems.count - 1)
+        }
+    }
+
     @ViewBuilder
     private func themedBackground(_ p: ThemePalette, hyperGlassVeil: Double) -> some View {
         if kind == .hyperGlass {
@@ -203,8 +331,9 @@ struct SaturnShell: View {
         }
     }
 
-    /// Botones laterales del ratón: 3 = Atrás, 4 = Adelante (verificado, ver cabecera).
+    /// Botones laterales del ratón: 3 = Atrás, 4 = Adelante (deshabilitados si el visor está encima).
     private func handleSideButton(_ buttonNumber: Int) {
+        guard !isViewerPresented else { return }
         switch buttonNumber {
         case 3 where canGoBack: historyIndex -= 1
         case 4 where canGoForward: historyIndex += 1
@@ -240,9 +369,6 @@ private struct SectionPlaceholder: View {
 
 // MARK: - Soporte HyperGlass y ratón (§7 M3)
 
-/// Glass para el tema HyperGlass (§5/§7). La ventana sigue opaca en este hito; cuando sea
-/// translúcida (pase visual de rendimiento, M8) el desenfoque mostrará el escritorio detrás.
-/// Mientras tanto degrada con elegancia: vibrancy sutil del material bajo el velo del tema.
 struct HyperGlassBackground: NSViewRepresentable {
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
@@ -261,9 +387,6 @@ struct HyperGlassBackground: NSViewRepresentable {
     }
 }
 
-/// Monitor de tamaño cero siempre montado en el shell (vía `.background`): captura los
-/// botones laterales del ratón aunque el foco esté en otra vista. Los monitores locales de
-/// NSEvent corren en el main thread, así que mutan el historial @State directamente.
 struct MouseNavigationMonitor: NSViewRepresentable {
     var onSideButton: ((Int) -> Void)?
 
@@ -295,11 +418,10 @@ struct MouseNavigationMonitor: NSViewRepresentable {
         func start() {
             guard monitor == nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .otherMouseDown) { [weak self] event in
-                // 3 = Atrás, 4 = Adelante (mapeo verificado; ver cabecera del fichero).
                 guard let handler = self?.handler else { return event }
                 guard event.buttonNumber == 3 || event.buttonNumber == 4 else { return event }
                 handler(event.buttonNumber)
-                return nil // se traga: el botón ya quedó consumido por la navegación.
+                return nil
             }
         }
 

@@ -1,23 +1,22 @@
 import AppKit
 import CoreGraphics
 import SwiftUI
+import SaturnCore
 import SaturnDesign
 
-// Hito M3 (§7): sección «Galería» — NSCollectionView virtualizada (Lote A de M3) con su barra
-// de tamaño independiente y la barra flotante inferior de selección. La fuente de datos es
-// DEMO por ahora: generador determinista, sin SQLite. El target SaturnApp solo depende de
-// SaturnCore + SaturnDesign (§3); el cableado del catálogo real llegará al enlazar
-// SaturnStorage/SaturnMedia (se añade esa dependencia en su momento).
+// Hito M3/M4 (§7): sección «Galería» — NSCollectionView virtualizada (M3) con barra de tamaño
+// independiente, barra flotante inferior de selección y apertura directa del visor nativo (M4)
+// mediante doble clic, Return/Espacio o el botón «Abrir visor».
 
 /// Generador demo determinista para la aceptación de la galería (§7 M3: 50k ítems a 60 FPS).
 enum DemoGallerySource {
-    /// Contado con el que se hace la aceptación manual en Mac.
+    /// Conteo con el que se hace la aceptación manual en Mac.
     static let acceptanceCount = 50_000
 
     // LCG sembrado: misma disposición en cada ejecución (capturas y medidas reproducibles).
     private static func nextRand(_ state: inout UInt64) -> Double {
         state = state &* 2862933555777941757 &+ 3037000493
-        return Double(state >> 40) / 16_777_216.0 // [0, 1) con ~24 bits de entropía por tiro
+        return Double(state >> 40) / 16_777_216.0
     }
 
     static func items(count: Int = acceptanceCount, seed: UInt64 = 0x5EEDA1) -> [GalleryItem] {
@@ -25,7 +24,6 @@ enum DemoGallerySource {
         var result = [GalleryItem]()
         result.reserveCapacity(count)
         for index in 0..<count {
-            // Aspect (alto/ancho) del modelo de galería: banda normal y, cada 23, panorama.
             let aspect: CGFloat
             if index % 23 == 0 {
                 aspect = 1.6 + CGFloat(nextRand(&state)) * 0.9
@@ -37,14 +35,41 @@ enum DemoGallerySource {
         return result
     }
 
-    /// Loader de miniaturas sintéticas (64×64) generado fuera del main actor (§8.5): color
-    /// determinista por id, da densidad visual a la aceptación de FPS sin archivos reales.
+    /// Loader de miniaturas sintéticas (64×64) generado fuera del main actor (§8.5).
     static let demoThumbnailLoader: GalleryThumbnailLoader = { item in
-        ThumbnailBox(image: syntheticImage(forID: item.id))
+        ThumbnailBox(image: syntheticImage(forID: item.id, pixelSize: 64))
     }
 
-    // HSV→RGB con saturación/brillo fijos; math pura (sin inicializadores NSColor cuya
-    // opcionalidad habría que verificar contra el SDK). Devuelve componentes en [0, 1].
+    /// Construye un `ViewerItemDetail` ligero a partir de un `GalleryItem` demo para probar M4.
+    static func viewerDetail(for item: GalleryItem, index: Int, total: Int) -> ViewerItemDetail {
+        let width = 1200
+        let height = max(200, Int((CGFloat(width) * item.aspect).rounded()))
+        var similars: [ViewerSimilarItem] = []
+        if index + 1 < total {
+            similars.append(ViewerSimilarItem(
+                id: "demo-\(index + 1)", title: "demo-\(index + 1).jpg", similarity: 0.94, targetIndex: index + 1))
+        }
+        if index - 1 >= 0 {
+            similars.append(ViewerSimilarItem(
+                id: "demo-\(index - 1)", title: "demo-\(index - 1).jpg", similarity: 0.88, targetIndex: index - 1))
+        }
+        return ViewerItemDetail(
+            id: item.id,
+            title: "\(item.id).jpg",
+            path: nil,
+            url: nil,
+            kind: item.isVideo ? .video : .photo,
+            width: width,
+            height: height,
+            sizeBytes: width * height / 3,
+            aspect: item.aspect,
+            favorite: false,
+            tematica: nil,
+            faces: [],
+            similarItems: similars
+        )
+    }
+
     private static func rgbComponents(hueDegrees: Double) -> (CGFloat, CGFloat, CGFloat) {
         let saturation = 0.35
         let brightness = 0.78
@@ -65,27 +90,28 @@ enum DemoGallerySource {
         }
     }
 
-    /// Fold djb2 del id → matiz. El `hashValue` de Swift NO es estable entre lanzamientos;
-    /// este sí, y mantiene las miniaturas demo idénticas en cada ejecución.
     private static func stableHue(_ id: String) -> Double {
         var hash: UInt64 = 5381
         for byte in id.utf8 {
             hash = (hash << 5) &+ hash &+ UInt64(byte)
         }
-        return Double(hash % 360) / 360.0 * 360.0 // grados [0, 360)
+        return Double(hash % 360)
     }
 
-    private static func syntheticImage(forID id: String) -> NSImage? {
+    static func syntheticImage(forID id: String, pixelSize: Int = 64, aspect: CGFloat = 1) -> NSImage? {
+        let w = max(32, pixelSize)
+        let safeAspect = aspect.isFinite && aspect > 0 ? min(max(aspect, 0.25), 4.0) : 1.0
+        let h = max(32, Int((CGFloat(w) * safeAspect).rounded()))
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(
-                  data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 0,
+                  data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
                   space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else { return nil }
         let (r, g, b) = rgbComponents(hueDegrees: stableHue(id))
         context.setFillColor(red: r, green: g, blue: b, alpha: 1)
-        context.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+        context.fill(CGRect(x: 0, y: 0, width: w, height: h))
         guard let cgImage = context.makeImage() else { return nil }
-        return NSImage(cgImage: cgImage, size: NSSize(width: 64, height: 64))
+        return NSImage(cgImage: cgImage, size: NSSize(width: w, height: h))
     }
 }
 
@@ -94,14 +120,23 @@ struct GalleryScreen: View {
     let palette: ThemePalette
     @Binding var mode: GalleryGridMode
     @Binding var tileWidth: CGFloat
-    /// IDs seleccionados; la vista virtual escribe la selección de forma nativa (arrastre + Cmd/Shift).
+    /// IDs seleccionados; la vista virtual sincroniza selección bidireccionalmente con AppKit.
     @Binding var selection: [String]
+    var searchText: String = ""
+    var onOpenInViewer: (([GalleryItem], Int) -> Void)? = nil
 
     // Datos demo generados una sola vez por proceso (static let): cambiar de sección no
     // los recalcula ni recarga la colección.
     private static let demoItems = DemoGallerySource.items()
 
+    private var visibleItems: [GalleryItem] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return Self.demoItems }
+        return Self.demoItems.filter { $0.id.localizedCaseInsensitiveContains(query) }
+    }
+
     var body: some View {
+        let items = visibleItems
         VStack(spacing: 0) {
             SizeControlBar(mode: $mode, tileWidth: $tileWidth)
                 .padding(.horizontal, 14)
@@ -110,28 +145,44 @@ struct GalleryScreen: View {
                 .fill(palette.mu.color.opacity(0.25))
                 .frame(height: 1)
             VirtualGalleryView(
-                items: Self.demoItems,
+                items: items,
                 mode: mode,
                 tileWidth: tileWidth,
                 selection: $selection,
-                thumbnailLoader: DemoGallerySource.demoThumbnailLoader)
+                thumbnailLoader: DemoGallerySource.demoThumbnailLoader,
+                onActivateItem: { _, index in
+                    onOpenInViewer?(items, index)
+                })
         }
         .overlay(alignment: .bottom) {
             if !selection.isEmpty {
-                floatingBar
+                floatingBar(items: items)
             }
         }
         .animation(.snappy, value: selection.count)
     }
 
-    /// Barra flotante inferior (§7 M3): recuento de selección y acción limpiar. Las acciones
-    /// reales (favorito, papelera…) se cablean con el catálogo en sus hitos.
-    private var floatingBar: some View {
+    /// Barra flotante inferior (§7 M3/M4): recuento de selección, abrir visor y limpiar.
+    private func floatingBar(items: [GalleryItem]) -> some View {
         HStack(spacing: 10) {
             Text("\(selection.count) seleccionados")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(palette.tx.color)
                 .monospacedDigit()
+
+            if let firstSelected = selection.first,
+               let idx = items.firstIndex(where: { $0.id == firstSelected }) {
+                Button(action: { onOpenInViewer?(items, idx) }) {
+                    Label("Abrir visor", systemImage: "eye")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(palette.tx.color)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(palette.mu.color.opacity(0.22)))
+                }
+                .buttonStyle(.plain)
+            }
+
             Button(action: { selection = [] }) {
                 Text("Limpiar")
                     .font(.system(size: 12, weight: .semibold))
