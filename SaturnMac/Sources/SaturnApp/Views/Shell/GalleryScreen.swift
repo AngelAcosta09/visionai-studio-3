@@ -35,9 +35,10 @@ enum DemoGallerySource {
         return result
     }
 
-    /// Loader de miniaturas sintéticas (64×64) generado fuera del main actor (§8.5).
+    /// Loader de miniaturas sintéticas generado fuera del main actor (§8.5): respeta el
+    /// aspecto del ítem para dar densidad visual real a la aceptación de FPS.
     static let demoThumbnailLoader: GalleryThumbnailLoader = { item in
-        ThumbnailBox(image: syntheticImage(forID: item.id, pixelSize: 64))
+        ThumbnailBox(image: syntheticImage(forID: item.id, pixelSize: 96, aspect: item.aspect))
     }
 
     /// Construye un `ViewerItemDetail` ligero a partir de un `GalleryItem` demo para probar M4.
@@ -90,11 +91,17 @@ enum DemoGallerySource {
         }
     }
 
+    /// Mezcla FNV-1a + avalancha para que ítems contiguos (`demo-0`, `demo-1`, `demo-2`…)
+    /// obtengan matices bien diferenciados en la galería demo (djb2 dejaba vecinos casi iguales).
     private static func stableHue(_ id: String) -> Double {
-        var hash: UInt64 = 5381
+        var hash: UInt64 = 0xcbf29ce484222325
         for byte in id.utf8 {
-            hash = (hash << 5) &+ hash &+ UInt64(byte)
+            hash ^= UInt64(byte)
+            hash = hash &* 0x100000001b3
         }
+        hash ^= hash >> 33
+        hash = hash &* 0xff51afd7ed558ccd
+        hash ^= hash >> 33
         return Double(hash % 360)
     }
 

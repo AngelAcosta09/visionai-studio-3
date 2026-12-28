@@ -118,42 +118,42 @@ struct SaturnShell: View {
     // MARK: - Barra superior (§7 M3/M4: búsqueda, abrir en visor, apariencia, deshacer)
 
     private func topBar(_ p: ThemePalette) -> some View {
-        ZStack {
-            themedBackground(p, hyperGlassVeil: 0.28)
-            HStack(spacing: 10) {
-                navButton(p, "chevron.left", "Atrás", enabled: canGoBack) { historyIndex -= 1 }
-                navButton(p, "chevron.right", "Adelante", enabled: canGoForward) { historyIndex += 1 }
+        HStack(spacing: 10) {
+            navButton(p, "chevron.left", "Atrás", enabled: canGoBack) { historyIndex -= 1 }
+            navButton(p, "chevron.right", "Adelante", enabled: canGoForward) { historyIndex += 1 }
 
-                searchField(p)
+            searchField(p)
 
-                Spacer(minLength: 12)
+            Spacer(minLength: 12)
 
-                Button(action: openLocalMediaPanel) {
-                    Label("Abrir archivo", systemImage: "play.rectangle")
-                        .font(.system(size: 12, weight: .medium))
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(p.tx.color)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 5)
-                .background(Capsule().fill(p.mu.color.opacity(0.14)))
-                .help("Abrir fotos o vídeos reales en el visor (Cmd+O)")
-                .keyboardShortcut("o", modifiers: .command)
-
-                Button(action: { onUndo?() }) {
-                    Image(systemName: "arrow.uturn.backward")
-                        .font(.system(size: 13, weight: .medium))
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(p.tx.color)
-                .disabled(onUndo == nil)
-                .help("Deshacer (Cmd+Z)")
-                .keyboardShortcut("z", modifiers: .command)
-
-                appearanceMenu(p)
+            Button(action: openLocalMediaPanel) {
+                Label("Abrir archivo", systemImage: "play.rectangle")
+                    .font(.system(size: 12, weight: .medium))
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
+            .buttonStyle(.plain)
+            .foregroundStyle(p.tx.color)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(Capsule().fill(p.mu.color.opacity(0.14)))
+            .help("Abrir fotos o vídeos reales en el visor (Cmd+O)")
+            .keyboardShortcut("o", modifiers: .command)
+
+            Button(action: { onUndo?() }) {
+                Image(systemName: "arrow.uturn.backward")
+                    .font(.system(size: 13, weight: .medium))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(p.tx.color)
+            .disabled(onUndo == nil)
+            .help("Deshacer (Cmd+Z)")
+            .keyboardShortcut("z", modifiers: .command)
+
+            appearanceMenu(p)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background {
+            themedBackground(p, hyperGlassVeil: 0.28)
         }
     }
 

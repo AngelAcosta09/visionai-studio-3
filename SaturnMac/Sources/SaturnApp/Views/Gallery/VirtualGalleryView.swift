@@ -100,6 +100,8 @@ struct VirtualGalleryView: NSViewRepresentable {
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
         scrollView.drawsBackground = false
+        scrollView.automaticallyAdjustsContentInsets = false
+        scrollView.contentInsets = NSEdgeInsets(top: 10, left: 12, bottom: 16, right: 12)
         return scrollView
     }
 
@@ -290,11 +292,12 @@ struct VirtualGalleryView: NSViewRepresentable {
 
 // MARK: - Celda
 
-/// Celda de la galería: miniatura con esquinas redondeadas, insignia de vídeo y anillo de selección.
+/// Celda de la galería: miniatura con recorte aspect-fill (`resizeAspectFill`),
+/// esquinas redondeadas, insignia de vídeo y anillo de selección.
 final class GalleryItemView: NSCollectionViewItem {
     static let reuseIdentifier = NSUserInterfaceItemIdentifier("SaturnGalleryItem")
 
-    private let thumbnailView = NSImageView()
+    private let imageHostView = AspectFillImageView()
     private let videoBadge = NSTextField(labelWithString: "")
     private var currentItemID: String?
     private var loadTask: Task<Void, Never>?
@@ -307,13 +310,12 @@ final class GalleryItemView: NSCollectionViewItem {
         container.wantsLayer = true
         container.layer?.cornerRadius = 6
         container.layer?.masksToBounds = true
+        container.layer?.backgroundColor = NSColor.gray.withAlphaComponent(0.14).cgColor
         self.view = container
 
-        thumbnailView.frame = container.bounds
-        thumbnailView.autoresizingMask = [.width, .height]
-        thumbnailView.imageScaling = .scaleProportionallyUpOrDown
-        thumbnailView.animates = false
-        container.addSubview(thumbnailView)
+        imageHostView.frame = container.bounds
+        imageHostView.autoresizingMask = [.width, .height]
+        container.addSubview(imageHostView)
 
         videoBadge.isHidden = true
         videoBadge.font = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
@@ -332,7 +334,7 @@ final class GalleryItemView: NSCollectionViewItem {
     func configure(with model: GalleryItem?, loader: GalleryThumbnailLoader?) {
         loadTask?.cancel()
         currentItemID = model?.id
-        thumbnailView.image = nil
+        imageHostView.image = nil
         if let model, model.isVideo {
             videoBadge.stringValue = " \(model.durationLabel ?? "VÍDEO") "
             videoBadge.isHidden = false
@@ -345,7 +347,7 @@ final class GalleryItemView: NSCollectionViewItem {
         loadTask = Task {
             let box = await loader(model)
             guard !Task.isCancelled, currentItemID == model.id else { return }
-            thumbnailView.image = box?.image
+            imageHostView.image = box?.image
         }
     }
 
@@ -354,8 +356,33 @@ final class GalleryItemView: NSCollectionViewItem {
     }
 
     private func updateSelectionRing() {
-        view.layer?.borderWidth = isSelected ? 2 : 0
+        view.layer?.borderWidth = isSelected ? 2.5 : 0
         view.layer?.borderColor = NSColor.controlAccentColor.cgColor
+    }
+}
+
+/// Vista de miniatura respaldada por `CALayer` con `contentsGravity = .resizeAspectFill`:
+/// llena al 100 % tanto celdas Masonry como Cuadrícula 1:1 sin bandas ni huecos internos.
+private final class AspectFillImageView: NSView {
+    var image: NSImage? {
+        didSet {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layer?.contents = image
+            CATransaction.commit()
+        }
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.contentsGravity = .resizeAspectFill
+        layer?.masksToBounds = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) no soportado")
     }
 }
 
