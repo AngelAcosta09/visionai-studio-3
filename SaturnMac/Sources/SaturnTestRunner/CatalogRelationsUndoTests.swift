@@ -119,7 +119,7 @@ enum CatalogRelationsUndoTests {
     static func testTematicaOverrideOrderingAndRemoval() throws {
         let catalog = try makeCatalog()
         let f1 = try catalog.insertFile(FileDraft(path: "/Fotos/uno.jpg", mtime: 10))
-        let f2 = try catalog.insertFile(FileDraft(path: "/Fotos/dos.jpg", mtime: 20))
+        _ = try catalog.insertFile(FileDraft(path: "/Fotos/dos.jpg", mtime: 20))
         let f3 = try catalog.insertFile(FileDraft(path: "/Fotos/tres.jpg", mtime: 30))
         let f4 = try catalog.insertFile(FileDraft(path: "/Fotos/cuatro.jpg", mtime: 40))
 

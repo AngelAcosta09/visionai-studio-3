@@ -280,7 +280,7 @@ struct MouseNavigationMonitor: NSViewRepresentable {
         context.coordinator.handler = onSideButton
     }
 
-    func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
+    static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
         coordinator.stop()
     }
 

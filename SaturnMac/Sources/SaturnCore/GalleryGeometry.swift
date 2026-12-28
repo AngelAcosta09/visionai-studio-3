@@ -125,3 +125,56 @@ public enum MasonryPlanner {
         }
     }
 }
+
+/// Índice espacial por franjas verticales (Y-bucketing) para resolver `layoutAttributesForElements(in:)`
+/// en O(visibles) en vez de O(N) con 50.000+ ítems (§7 M3: gate 60/120 FPS en M1 8 GB).
+public struct MasonrySpatialIndex: Sendable {
+    public let bandHeight: CGFloat
+    private let frames: [CGRect]
+    private let bands: [[Int]]
+
+    public init(frames: [CGRect], bandHeight: CGFloat = 1024) {
+        let safeBand = max(64, bandHeight)
+        self.bandHeight = safeBand
+        self.frames = frames
+        guard !frames.isEmpty else {
+            self.bands = []
+            return
+        }
+        var maxY: CGFloat = 0
+        for frame in frames where frame.maxY > maxY {
+            maxY = frame.maxY
+        }
+        let bandCount = max(1, Int(floor(maxY / safeBand)) + 1)
+        var storage = Array(repeating: [Int](), count: bandCount)
+        for (index, frame) in frames.enumerated() {
+            let startBand = max(0, min(bandCount - 1, Int(floor(frame.minY / safeBand))))
+            let endBand = max(startBand, min(bandCount - 1, Int(floor(frame.maxY / safeBand))))
+            for b in startBand...endBand {
+                storage[b].append(index)
+            }
+        }
+        self.bands = storage
+    }
+
+    /// Devuelve en orden ascendente los índices cuyos frames intersectan `rect`, sin duplicados.
+    public func indices(intersecting rect: CGRect) -> [Int] {
+        guard !bands.isEmpty, !rect.isNull, !rect.isEmpty else { return [] }
+        let startBand = max(0, min(bands.count - 1, Int(floor(rect.minY / bandHeight))))
+        let endBand = max(startBand, min(bands.count - 1, Int(floor(rect.maxY / bandHeight))))
+        if startBand == endBand {
+            return bands[startBand].filter { frames[$0].intersects(rect) }
+        }
+        var seen = Set<Int>()
+        var result: [Int] = []
+        for b in startBand...endBand {
+            for idx in bands[b] where frames[idx].intersects(rect) {
+                if seen.insert(idx).inserted {
+                    result.append(idx)
+                }
+            }
+        }
+        result.sort()
+        return result
+    }
+}

@@ -155,6 +155,31 @@ enum GalleryGeometryTests {
             try XCTAssertEqual(a, b, "modo \(mode.rawValue)")
         }
     }
+
+    // Índice espacial por franjas Y: resultados idénticos al barrido lineal incluso con ítems altos
+    // que cruzan varias bandas, sobre un plano realista de 50.000 ítems (§7 M3 gate 60 FPS).
+    static func testSpatialIndexMatchesLinearScanAtScale() throws {
+        var aspects: [CGFloat] = []
+        aspects.reserveCapacity(50_000)
+        for i in 0..<50_000 {
+            aspects.append(i % 23 == 0 ? 3.5 : (0.6 + CGFloat(i % 7) * 0.2))
+        }
+        let plan = MasonryPlanner.plan(
+            aspects: aspects, width: 1200, mode: .masonry, tileWidth: 160, spacing: 8)
+        let index = MasonrySpatialIndex(frames: plan.frames, bandHeight: 1024)
+
+        let probeRects: [CGRect] = [
+            CGRect(x: 0, y: 0, width: 1200, height: 900),
+            CGRect(x: 0, y: plan.contentHeight * 0.5, width: 1200, height: 900),
+            CGRect(x: 0, y: max(0, plan.contentHeight - 1200), width: 1200, height: 1200),
+            CGRect(x: 0, y: 1000, width: 1200, height: 1200), // cruza frontera de banda 1024
+        ]
+        for rect in probeRects {
+            let expected = plan.frames.enumerated().compactMap { $0.element.intersects(rect) ? $0.offset : nil }
+            let actual = index.indices(intersecting: rect)
+            try XCTAssertEqual(actual, expected, "consulta espacial difiere del barrido lineal en \(rect)")
+        }
+    }
 }
 
 extension GalleryGeometryTests {
@@ -169,6 +194,7 @@ extension GalleryGeometryTests {
             ("testMasonryGreedyPlacement", GalleryGeometryTests.testMasonryGreedyPlacement),
             ("testMasonryAspectFloorAndSanitization", GalleryGeometryTests.testMasonryAspectFloorAndSanitization),
             ("testPlanDeterministic", GalleryGeometryTests.testPlanDeterministic),
+            ("testSpatialIndexMatchesLinearScanAtScale", GalleryGeometryTests.testSpatialIndexMatchesLinearScanAtScale),
         ]
     }
 }

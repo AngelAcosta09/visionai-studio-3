@@ -106,7 +106,7 @@ enum CatalogQueryTests {
 
     static func testFacetsTrackOwnWritesDespiteDataVersion() throws {
         let catalog = try makeCatalog()
-        var base = try catalog.facets()
+        let base = try catalog.facets()
         try XCTAssertEqual(base.active, 0); try XCTAssertEqual(base.favorites, 0)
         try XCTAssertEqual(base.videos, 0); try XCTAssertEqual(base.trashed, 0)
 

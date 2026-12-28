@@ -179,23 +179,34 @@ public struct BookmarkStore: @unchecked Sendable {
     /// ilegible degrada a la ruta en plano sin abortar: tras un reinicio de la app, el acceso
     /// security-scoped es lo que evita el "permiso denegado" clásico de macOS.
     public func withAccess<T>(toPath path: String, _ body: (URL) throws -> T) rethrows -> T {
-        let sidecar = (try? loadSidecar()) ?? FolderBookmarksSidecar()
-        // SDK macOS 28 (Swift 6.3): bookmarkDataIsStale toma puntero inout a Bool, ya no el
-        // puntero opcional antiguo — verificado con /tmp/probe_url_b.swift en la Mac.
+        let normalized = URL(fileURLWithPath: path).standardizedFileURL.path
+        var sidecar = (try? loadSidecar()) ?? FolderBookmarksSidecar()
+        // SDK macOS 28 (Swift 6.3): bookmarkDataIsStale toma puntero inout a Bool.
+        // `.withSecurityScope` es obligatorio al resolver bookmarks creados con ese alcance (§8.6).
         var stale = false
-        guard let data = sidecar.bookmarksByPath[path],
+        guard let data = sidecar.bookmarksByPath[normalized] ?? sidecar.bookmarksByPath[path],
               let url = try? URL(
                   resolvingBookmarkData: data,
-                  options: [],
+                  options: [.withSecurityScope],
                   relativeTo: nil,
                   bookmarkDataIsStale: &stale)
         else {
-            return try body(URL(fileURLWithPath: path))
+            return try body(URL(fileURLWithPath: normalized))
         }
         // El resultado se ignora a propósito: en builds de desarrollo sin sandbox el acceso ya
         // está concedido; start/stop son no-op inocuos y garantizan el caso sandbox (trampa §8.6).
-        _ = url.startAccessingSecurityScopedResource()
-        defer { url.stopAccessingSecurityScopedResource() }
+        let started = url.startAccessingSecurityScopedResource()
+        defer {
+            if started { url.stopAccessingSecurityScopedResource() }
+        }
+        if stale, let refreshed = try? url.bookmarkData(
+            options: [.withSecurityScope],
+            includingResourceValuesForKeys: nil,
+            relativeTo: nil
+        ) {
+            sidecar.bookmarksByPath[normalized] = refreshed
+            try? saveSidecar(sidecar)
+        }
         return try body(url)
     }
 }
