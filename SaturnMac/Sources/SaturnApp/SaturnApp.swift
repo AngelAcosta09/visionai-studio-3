@@ -8,7 +8,12 @@ import SwiftUI
 
 @MainActor
 final class SaturnAppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        SaturnResources.registerBundledAssets()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        SaturnResources.registerBundledAssets()
         NSApp.setActivationPolicy(.regular)
         NSApp.activate()
     }

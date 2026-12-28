@@ -10,8 +10,10 @@ import SaturnStorage
 
 struct PeopleView: View {
     @ObservedObject var store: CatalogStore
-    let palette: ThemePalette
+    let spec: SaturnThemeSpec
     var onOpenFilesInViewer: ([FileRow], Int) -> Void
+
+    private var palette: ThemePalette { spec.palette }
 
     @State private var searchQuery = ""
     @State private var selectedPerson: PersonSummaryRow?
@@ -87,16 +89,11 @@ struct PeopleView: View {
     private var peopleIndexView: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Label("Personas", systemImage: "person.2")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(palette.tx.color)
-                Text("\(store.persons.count)")
-                    .font(.caption.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(palette.mu.color)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Capsule().fill(palette.mu.color.opacity(0.16)))
+                SaturnSectionTitle(
+                    title: "Personas",
+                    subtitle: "\(store.persons.count) persona(s) registradas",
+                    spec: spec
+                )
 
                 Spacer()
 
@@ -106,37 +103,37 @@ struct PeopleView: View {
                         .foregroundStyle(palette.mu.color)
                     TextField("Filtrar personas", text: $searchQuery)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 12))
+                        .font(spec.bodyFont(size: 12))
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .background(Capsule().fill(palette.mu.color.opacity(0.14)))
+                .background(
+                    RoundedRectangle(cornerRadius: spec.controlRadius, style: .continuous)
+                        .fill(spec.surfaceSoft)
+                        .overlay(RoundedRectangle(cornerRadius: spec.controlRadius, style: .continuous).stroke(spec.borderColor, lineWidth: 1))
+                )
                 .frame(width: 200)
 
-                Button(action: {
+                SaturnChipButton(
+                    title: "Solo estas personas…",
+                    systemImage: "person.2.crop.square.stack",
+                    isActive: isOnlyFilterMode,
+                    spec: spec,
+                    compact: true
+                ) {
                     isOnlyFilterMode.toggle()
                     if !isOnlyFilterMode { onlyFilterPersonIds.removeAll() }
-                }) {
-                    Label("Solo estas personas…", systemImage: "person.2.crop.square.stack")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(isOnlyFilterMode ? palette.accInk.color : palette.tx.color)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(
-                            Capsule().fill(isOnlyFilterMode ? palette.acc2.color : palette.mu.color.opacity(0.16))
-                        )
                 }
-                .buttonStyle(.plain)
 
-                Button(action: { isCreatingPerson = true }) {
-                    Label("Nueva persona", systemImage: "person.badge.plus")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(palette.accInk.color)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Capsule().fill(palette.acc1.color))
+                SaturnChipButton(
+                    title: "Nueva persona",
+                    systemImage: "person.badge.plus",
+                    isActive: true,
+                    spec: spec,
+                    compact: true
+                ) {
+                    isCreatingPerson = true
                 }
-                .buttonStyle(.plain)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
@@ -200,19 +197,18 @@ struct PeopleView: View {
         let picked = onlyFilterPersonIds.contains(person.id)
         return VStack(spacing: 8) {
             ZStack(alignment: .topTrailing) {
-                Circle()
-                    .fill(palette.mu.color.opacity(0.18))
-                    .frame(width: 92, height: 92)
-                    .overlay {
-                        Image(systemName: "person.fill")
-                            .font(.system(size: 36, weight: .light))
-                            .foregroundStyle(palette.acc1.color)
-                    }
-                    .overlay {
-                        if picked {
-                            Circle().stroke(palette.acc1.color, lineWidth: 3)
-                        }
-                    }
+                AsyncFileThumbnailView(
+                    store: store,
+                    path: person.coverPath,
+                    fallbackSymbol: "person.fill",
+                    spec: spec,
+                    cornerRadius: 48
+                )
+                .frame(width: 96, height: 96)
+                .clipShape(Circle())
+                .overlay {
+                    Circle().stroke(picked ? palette.acc1.color : spec.borderColor, lineWidth: picked ? 3 : 1)
+                }
                 if isOnlyFilterMode {
                     Image(systemName: picked ? "checkmark.circle.fill" : "circle")
                         .foregroundStyle(picked ? palette.acc1.color : palette.mu.color)
@@ -220,25 +216,24 @@ struct PeopleView: View {
             }
 
             Text(person.displayName)
-                .font(.system(size: 13, weight: .semibold))
+                .font(spec.bodyFont(size: 13, weight: .semibold))
                 .foregroundStyle(palette.tx.color)
                 .lineLimit(1)
 
             Text("\(person.acceptedFaceCount) rostros")
-                .font(.system(size: 11))
+                .font(spec.bodyFont(size: 11))
                 .monospacedDigit()
                 .foregroundStyle(palette.mu.color)
         }
         .padding(12)
         .frame(maxWidth: .infinity)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(picked ? palette.acc1.color.opacity(0.14) : palette.mu.color.opacity(0.08))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .stroke(picked ? palette.acc1.color : palette.mu.color.opacity(0.2), lineWidth: 1)
-                )
-        )
+        .saturnPanel(spec, radius: spec.innerCardRadius)
+        .overlay {
+            if picked {
+                RoundedRectangle(cornerRadius: spec.innerCardRadius, style: .continuous)
+                    .stroke(palette.acc1.color, lineWidth: 2)
+            }
+        }
         .contentShape(Rectangle())
         .onTapGesture {
             if isOnlyFilterMode {
@@ -354,17 +349,24 @@ struct PeopleView: View {
         let isCover = person.coverFileId == entry.file.id
 
         return VStack(alignment: .leading, spacing: 8) {
+            AsyncFileThumbnailView(
+                store: store,
+                path: entry.file.path,
+                fallbackSymbol: entry.file.isVideo == 1 ? "film" : "photo",
+                spec: spec,
+                cornerRadius: spec.tileRadius
+            )
+            .frame(height: 124)
+
             HStack {
-                Image(systemName: entry.file.isVideo == 1 ? "film" : "photo")
-                    .foregroundStyle(palette.acc1.color)
                 Text(filename)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(spec.bodyFont(size: 12, weight: .semibold))
                     .foregroundStyle(palette.tx.color)
                     .lineLimit(1)
                 Spacer()
                 if isCover {
                     Text("Portada")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(spec.bodyFont(size: 10, weight: .semibold))
                         .foregroundStyle(palette.accInk.color)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
@@ -373,45 +375,21 @@ struct PeopleView: View {
             }
 
             HStack(spacing: 6) {
-                Button("Portada") {
+                SaturnChipButton(title: "Portada", isActive: isCover, spec: spec, compact: true) {
                     store.setPersonCover(personId: person.id, fileId: entry.file.id, bboxJSON: entry.faceLink.bbox)
                 }
-                .buttonStyle(.plain)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(palette.tx.color)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(palette.mu.color.opacity(0.18)))
-
-                Button("No pertenece") {
+                SaturnChipButton(title: "No pertenece", isActive: false, spec: spec, compact: true) {
                     store.unassignFaceLink(id: entry.faceLink.id)
                     reloadPersonFaces(personId: person.id)
                 }
-                .buttonStyle(.plain)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(palette.tx.color)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(palette.mu.color.opacity(0.18)))
-
-                Button("No es persona") {
+                SaturnChipButton(title: "No es persona", isActive: false, spec: spec, compact: true) {
                     store.rejectFaceLink(id: entry.faceLink.id)
                     reloadPersonFaces(personId: person.id)
                 }
-                .buttonStyle(.plain)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(palette.tx.color)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(palette.mu.color.opacity(0.18)))
             }
         }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 10)
-                .fill(palette.mu.color.opacity(0.09))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.mu.color.opacity(0.2), lineWidth: 1))
-        )
+        .padding(10)
+        .saturnPanel(spec, radius: spec.innerCardRadius)
         .contentShape(Rectangle())
         .onTapGesture(count: 2) {
             onOpenFilesInViewer(personFaces.map(\.file), index)

@@ -16,12 +16,21 @@ struct GalleryItem: Identifiable, Sendable, Hashable {
     let isVideo: Bool
     /// Duración formateada opcional para la insignia de vídeo (p.ej. "0:42").
     let durationLabel: String?
+    /// true cuando el elemento está marcado como favorito (muestra insignia corazón).
+    let isFavorite: Bool
 
-    init(id: String, aspect: CGFloat, isVideo: Bool = false, durationLabel: String? = nil) {
+    init(
+        id: String,
+        aspect: CGFloat,
+        isVideo: Bool = false,
+        durationLabel: String? = nil,
+        isFavorite: Bool = false
+    ) {
         self.id = id
         self.aspect = aspect
         self.isVideo = isVideo
         self.durationLabel = durationLabel
+        self.isFavorite = isFavorite
     }
 }
 
@@ -309,6 +318,8 @@ final class GalleryItemView: NSCollectionViewItem {
 
     private let imageHostView = AspectFillImageView()
     private let videoBadge = NSTextField(labelWithString: "")
+    private let favBadge = NSImageView()
+    private let checkBadge = NSImageView()
     private var currentItemID: String?
     private var loadTask: Task<Void, Never>?
     private var themeAccentColor: NSColor = NSColor(srgbRed: 0.718, green: 0.624, blue: 0.878, alpha: 1.0)
@@ -342,9 +353,36 @@ final class GalleryItemView: NSCollectionViewItem {
         videoBadge.layer?.cornerRadius = 4
         videoBadge.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(videoBadge)
+
+        favBadge.isHidden = true
+        favBadge.image = NSImage(systemSymbolName: "heart.fill", accessibilityDescription: "Favorito")
+        favBadge.contentTintColor = .white
+        favBadge.wantsLayer = true
+        favBadge.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.60).cgColor
+        favBadge.layer?.cornerRadius = 10
+        favBadge.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(favBadge)
+
+        checkBadge.isHidden = true
+        checkBadge.image = NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: "Seleccionado")
+        checkBadge.contentTintColor = themeAccentColor
+        checkBadge.wantsLayer = true
+        checkBadge.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.70).cgColor
+        checkBadge.layer?.cornerRadius = 11
+        checkBadge.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(checkBadge)
+
         NSLayoutConstraint.activate([
             videoBadge.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -6),
             videoBadge.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -6),
+            favBadge.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 6),
+            favBadge.topAnchor.constraint(equalTo: container.topAnchor, constant: 6),
+            favBadge.widthAnchor.constraint(equalToConstant: 20),
+            favBadge.heightAnchor.constraint(equalToConstant: 20),
+            checkBadge.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -6),
+            checkBadge.topAnchor.constraint(equalTo: container.topAnchor, constant: 6),
+            checkBadge.widthAnchor.constraint(equalToConstant: 22),
+            checkBadge.heightAnchor.constraint(equalToConstant: 22),
         ])
     }
 
@@ -358,6 +396,7 @@ final class GalleryItemView: NSCollectionViewItem {
         } else {
             videoBadge.isHidden = true
         }
+        favBadge.isHidden = !(model?.isFavorite ?? false)
         updateSelectionRing()
 
         guard let model, let loader else { return }
@@ -375,6 +414,8 @@ final class GalleryItemView: NSCollectionViewItem {
     private func updateSelectionRing() {
         view.layer?.borderWidth = isSelected ? 2.5 : 0
         view.layer?.borderColor = themeAccentColor.cgColor
+        checkBadge.contentTintColor = themeAccentColor
+        checkBadge.isHidden = !isSelected
     }
 }
 

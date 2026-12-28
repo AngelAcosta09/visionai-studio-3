@@ -190,6 +190,22 @@ final class CatalogStore: ObservableObject {
         }
     }
 
+    func loadThumbnailImage(forPath path: String) async -> NSImage? {
+        guard let pipeline = self.thumbnailPipeline else { return nil }
+        let bookmarks = self.bookmarks
+        return await Task.detached(priority: .userInitiated) {
+            let url = URL(fileURLWithPath: path)
+            let cgImage: CGImage?
+            if let bookmarks {
+                cgImage = await Self.loadThumbWithBookmark(url: url, bookmarks: bookmarks, pipeline: pipeline)
+            } else {
+                cgImage = try? await pipeline.thumbnail(for: url)
+            }
+            guard let cgImage else { return nil }
+            return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+        }.value
+    }
+
     private nonisolated static func loadThumbWithBookmark(
         url: URL, bookmarks: BookmarkStore, pipeline: ThumbnailPipeline
     ) async -> CGImage? {
@@ -212,7 +228,8 @@ final class CatalogStore: ObservableObject {
             id: "file-\(row.id)",
             aspect: aspect,
             isVideo: row.isVideo == 1,
-            durationLabel: durationLabel)
+            durationLabel: durationLabel,
+            isFavorite: row.favorite == 1)
     }
 
     nonisolated static func viewerDetail(from row: FileRow, faces: [ViewerFaceBox] = []) -> ViewerItemDetail {

@@ -8,7 +8,9 @@ import SaturnStorage
 
 struct TrashView: View {
     @ObservedObject var store: CatalogStore
-    let palette: ThemePalette
+    let spec: SaturnThemeSpec
+
+    private var palette: ThemePalette { spec.palette }
 
     @State private var selectedIds = Set<Int>()
     @State private var isConfirmEmptySheet = false
@@ -39,56 +41,31 @@ struct TrashView: View {
 
     private var headerBar: some View {
         HStack(spacing: 10) {
-            Label("Papelera", systemImage: "trash")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(palette.tx.color)
-            Text("\(store.trashedFiles.count)")
-                .font(.caption.weight(.semibold))
-                .monospacedDigit()
-                .foregroundStyle(palette.mu.color)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(Capsule().fill(palette.mu.color.opacity(0.16)))
+            SaturnSectionTitle(
+                title: "Papelera",
+                subtitle: "\(store.trashedFiles.count) elemento(s) recuperables durante 30 días",
+                spec: spec
+            )
 
             Spacer()
 
             if !selectedIds.isEmpty {
-                Button("Restaurar seleccionados (\(selectedIds.count))") {
+                SaturnChipButton(title: "Restaurar (\(selectedIds.count))", systemImage: "arrow.uturn.backward", isActive: true, spec: spec, compact: true) {
                     store.restoreFromTrash(fileIds: Array(selectedIds))
                     selectedIds.removeAll()
                 }
-                .buttonStyle(.plain)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(palette.accInk.color)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(Capsule().fill(palette.acc1.color))
             }
 
             if !store.trashedFiles.isEmpty {
-                Button("Restaurar todo") {
+                SaturnChipButton(title: "Restaurar todo", isActive: false, spec: spec, compact: true) {
                     store.restoreFromTrash(fileIds: store.trashedFiles.map(\.id))
                     selectedIds.removeAll()
                 }
-                .buttonStyle(.plain)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(palette.tx.color)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(Capsule().fill(palette.mu.color.opacity(0.16)))
 
-                Button(action: {
+                SaturnChipButton(title: "Vaciar papelera…", systemImage: "trash.slash", isActive: true, spec: spec, compact: true) {
                     alsoDeleteFromDisk = false
                     isConfirmEmptySheet = true
-                }) {
-                    Label("Vaciar papelera…", systemImage: "trash.slash")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(palette.accInk.color)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Capsule().fill(palette.acc2.color))
                 }
-                .buttonStyle(.plain)
             }
         }
         .padding(.horizontal, 16)
@@ -102,36 +79,33 @@ struct TrashView: View {
         return HStack(spacing: 10) {
             Image(systemName: isPicked ? "checkmark.circle.fill" : "circle")
                 .foregroundStyle(isPicked ? palette.acc1.color : palette.mu.color)
-            Image(systemName: file.isVideo == 1 ? "film" : "photo")
-                .foregroundStyle(palette.acc1.color)
+            AsyncFileThumbnailView(
+                store: store,
+                path: file.path,
+                fallbackSymbol: file.isVideo == 1 ? "film" : "photo",
+                spec: spec,
+                cornerRadius: 6
+            )
+            .frame(width: 42, height: 42)
             VStack(alignment: .leading, spacing: 2) {
                 Text(url.lastPathComponent)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(spec.bodyFont(size: 12, weight: .semibold))
                     .foregroundStyle(palette.tx.color)
                     .lineLimit(1)
                 Text(file.path)
-                    .font(.system(size: 10))
+                    .font(spec.bodyFont(size: 10))
                     .foregroundStyle(palette.mu.color)
                     .lineLimit(1)
             }
             Spacer()
-            Button("Restaurar") {
+            SaturnChipButton(title: "Restaurar", isActive: false, spec: spec, compact: true) {
                 store.restoreFromTrash(fileIds: [file.id])
                 selectedIds.remove(file.id)
             }
-            .buttonStyle(.plain)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(palette.acc1.color)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(Capsule().fill(palette.mu.color.opacity(0.14)))
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: 8)
-                .fill(isPicked ? palette.acc1.color.opacity(0.15) : palette.mu.color.opacity(0.07))
-        )
+        .saturnPanel(spec, radius: spec.innerCardRadius)
         .contentShape(Rectangle())
         .onTapGesture {
             if isPicked { selectedIds.remove(file.id) } else { selectedIds.insert(file.id) }

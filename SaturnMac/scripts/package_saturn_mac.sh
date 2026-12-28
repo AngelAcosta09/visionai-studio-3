@@ -128,9 +128,16 @@ swift "$ICON_GEN_SWIFT" "$ICONSET"
 iconutil -c icns "$ICONSET" -o "$APP_BUNDLE/Contents/Resources/Saturn.icns"
 rm -rf "$ICONSET"
 
-echo "== 3/4 Ensamblando Saturn.app + firma ad-hoc..."
+echo "== 3/4 Ensamblando Saturn.app + recursos SPM + firma ad-hoc..."
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/SaturnApp"
 chmod +x "$APP_BUNDLE/Contents/MacOS/SaturnApp"
+BIN_DIR="$(dirname "$BIN_PATH")"
+if [ -d "$BIN_DIR/SaturnMac_SaturnApp.bundle" ]; then
+    cp -R "$BIN_DIR/SaturnMac_SaturnApp.bundle" "$APP_BUNDLE/Contents/Resources/"
+fi
+if [ -d "$ROOT/Sources/SaturnApp/Resources" ]; then
+    cp -R "$ROOT/Sources/SaturnApp/Resources" "$APP_BUNDLE/Contents/Resources/"
+fi
 
 cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

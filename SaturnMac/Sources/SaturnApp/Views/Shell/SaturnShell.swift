@@ -116,6 +116,7 @@ struct SaturnShell: View {
                     },
                     onClose: {
                         isViewerPresented = false
+                        viewerItems = []
                     }
                 )
                 .transition(.opacity)
@@ -125,7 +126,7 @@ struct SaturnShell: View {
             if let job = store.activeJobProgress {
                 CollapsibleProgressStrip(
                     job: job,
-                    palette: p,
+                    spec: s,
                     onCancel: { store.cancelActiveBackgroundJob() }
                 )
                 .zIndex(15)
@@ -645,7 +646,6 @@ struct SaturnShell: View {
 
     @ViewBuilder
     private func contentArea(_ s: SaturnThemeSpec) -> some View {
-        let p = s.palette
         switch currentSection {
         case .gallery:
             GalleryScreen(
@@ -665,33 +665,33 @@ struct SaturnShell: View {
                     navigateTo(.folders)
                 })
         case .albums:
-            AlbumsView(store: store, palette: p) { files, index in
+            AlbumsView(store: store, spec: s) { files, index in
                 openRealFilesInViewer(files: files, startIndex: index)
             }
         case .people:
-            PeopleView(store: store, palette: p) { files, index in
+            PeopleView(store: store, spec: s) { files, index in
                 openRealFilesInViewer(files: files, startIndex: index)
             }
         case .duplicates:
-            DuplicatesView(store: store, palette: p) { files, index in
+            DuplicatesView(store: store, spec: s) { files, index in
                 openRealFilesInViewer(files: files, startIndex: index)
             }
         case .folders:
-            FoldersView(store: store, palette: p) { files, index in
+            FoldersView(store: store, spec: s) { files, index in
                 openRealFilesInViewer(files: files, startIndex: index)
             }
         case .enhanceAI:
-            EnhanceView(store: store, palette: p)
+            EnhanceView(store: store, spec: s)
         case .trash:
-            TrashView(store: store, palette: p)
+            TrashView(store: store, spec: s)
         case .report:
-            ReportView(store: store, palette: p)
+            ReportView(store: store, spec: s)
         case .settings:
             SettingsView(
                 store: store,
                 selectedKind: $kind,
                 selectedMode: $mode,
-                palette: p
+                spec: s
             ) { remoteDetails, startIdx in
                 viewerItems = remoteDetails
                 viewerInitialIndex = startIdx
@@ -819,9 +819,11 @@ struct SaturnShell: View {
 
 private struct CollapsibleProgressStrip: View {
     let job: BackgroundJobProgress
-    let palette: ThemePalette
+    let spec: SaturnThemeSpec
     let onCancel: () -> Void
     @State private var isCollapsed = false
+
+    private var palette: ThemePalette { spec.palette }
 
     var body: some View {
         VStack {
@@ -833,13 +835,16 @@ private struct CollapsibleProgressStrip: View {
                             Image(systemName: "chevron.left")
                                 .font(.system(size: 10, weight: .bold))
                             Text("\(Int((job.fraction * 100).rounded())) %")
-                                .font(.system(size: 11, weight: .semibold))
+                                .font(spec.bodyFont(size: 11, weight: .semibold))
                                 .monospacedDigit()
                         }
                         .foregroundStyle(palette.accInk.color)
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, 11)
                         .padding(.vertical, 7)
-                        .background(Capsule().fill(palette.acc1.color))
+                        .background(
+                            RoundedRectangle(cornerRadius: spec.controlRadius, style: .continuous)
+                                .fill(palette.acc1.color)
+                        )
                         .shadow(color: .black.opacity(0.28), radius: 8, y: 2)
                     }
                     .buttonStyle(.plain)
@@ -851,7 +856,7 @@ private struct CollapsibleProgressStrip: View {
                                 .font(.system(size: 11))
                                 .foregroundStyle(palette.acc1.color)
                             Text(job.title)
-                                .font(.system(size: 12, weight: .semibold))
+                                .font(spec.bodyFont(size: 12, weight: .semibold))
                                 .foregroundStyle(palette.tx.color)
                                 .lineLimit(1)
                             Spacer()
@@ -871,29 +876,37 @@ private struct CollapsibleProgressStrip: View {
                             .help("Cancelar tarea")
                         }
 
-                        ProgressView(value: job.fraction)
-                            .tint(palette.acc1.color)
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(palette.mu.color.opacity(0.2))
+                                Capsule()
+                                    .fill(
+                                        LinearGradient(
+                                            colors: [palette.acc1.color, palette.acc2.color],
+                                            startPoint: .leading,
+                                            endPoint: .trailing
+                                        )
+                                    )
+                                    .frame(width: max(6, geo.size.width * CGFloat(max(0, min(1, job.fraction)))))
+                            }
+                        }
+                        .frame(height: 6)
 
                         HStack {
                             Text(job.thermalNotice ?? "\(job.processed) / \(job.total)")
-                                .font(.system(size: 10, weight: .medium))
+                                .font(spec.bodyFont(size: 10, weight: .medium))
                                 .monospacedDigit()
                                 .foregroundStyle(palette.mu.color)
                             Spacer()
                             Text("\(Int((job.fraction * 100).rounded())) %")
-                                .font(.system(size: 10, weight: .semibold))
+                                .font(spec.bodyFont(size: 10, weight: .semibold))
                                 .monospacedDigit()
                                 .foregroundStyle(palette.tx.color)
                         }
                     }
                     .padding(12)
-                    .frame(width: 260)
-                    .background(
-                        RoundedRectangle(cornerRadius: 14)
-                            .fill(palette.appBg.color.opacity(0.96))
-                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.acc1.color.opacity(0.45), lineWidth: 1))
-                            .shadow(color: .black.opacity(0.32), radius: 12, y: 4)
-                    )
+                    .frame(width: 265)
+                    .saturnPanel(spec, radius: spec.innerCardRadius)
                 }
             }
             .padding(.top, 76)

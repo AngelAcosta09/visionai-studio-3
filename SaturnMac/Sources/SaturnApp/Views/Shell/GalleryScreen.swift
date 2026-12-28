@@ -145,12 +145,13 @@ struct GalleryScreen: View {
     var onGoToFolders: (() -> Void)? = nil
 
     @State private var quickFilter: QuickGalleryFilter = .all
+    @State private var sortOrder: GallerySort = .recent
 
     private static let demoItems = DemoGallerySource.items()
 
     private var filteredRealFiles: [FileRow] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        return store.galleryFiles.filter { file in
+        let filtered = store.galleryFiles.filter { file in
             switch quickFilter {
             case .all: break
             case .photos: if file.isVideo == 1 { return false }
@@ -159,6 +160,31 @@ struct GalleryScreen: View {
             }
             guard !query.isEmpty else { return true }
             return file.path.localizedCaseInsensitiveContains(query)
+        }
+        switch sortOrder {
+        case .recent:
+            return filtered.sorted { ($0.mtime ?? 0) > ($1.mtime ?? 0) }
+        case .old:
+            return filtered.sorted { ($0.mtime ?? 0) < ($1.mtime ?? 0) }
+        case .name:
+            return filtered.sorted {
+                URL(fileURLWithPath: $0.path).lastPathComponent
+                    .localizedCaseInsensitiveCompare(URL(fileURLWithPath: $1.path).lastPathComponent) == .orderedAscending
+            }
+        case .size:
+            return filtered.sorted { ($0.size ?? 0) > ($1.size ?? 0) }
+        case .tematica:
+            return filtered
+        }
+    }
+
+    private func sortLabel(_ s: GallerySort) -> String {
+        switch s {
+        case .recent: return "Reciente"
+        case .old: return "Antigua"
+        case .name: return "Nombre"
+        case .size: return "Peso"
+        case .tematica: return "Temática"
         }
     }
 
@@ -210,7 +236,7 @@ struct GalleryScreen: View {
             .padding(.top, 12)
             .padding(.bottom, 8)
 
-            // Fila de filtros + barra `.galeria-tam` alineada a la derecha
+            // Fila de filtros + orden + barra `.galeria-tam` alineada a la derecha
             HStack(spacing: 8) {
                 ForEach(QuickGalleryFilter.allCases) { f in
                     SaturnChipButton(
@@ -223,6 +249,42 @@ struct GalleryScreen: View {
                         quickFilter = f
                     }
                 }
+
+                Menu {
+                    ForEach([GallerySort.recent, .old, .name, .size], id: \.self) { option in
+                        Button {
+                            sortOrder = option
+                        } label: {
+                            if sortOrder == option {
+                                Label(sortLabel(option), systemImage: "checkmark")
+                            } else {
+                                Text(sortLabel(option))
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "arrow.up.arrow.down")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text(spec.isVaporwave ? sortLabel(sortOrder).uppercased() : sortLabel(sortOrder))
+                            .font(spec.bodyFont(size: 11, weight: .medium))
+                    }
+                    .foregroundStyle(spec.palette.tx.color)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(
+                        RoundedRectangle(cornerRadius: spec.controlRadius, style: .continuous)
+                            .fill(spec.surfaceSoft)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: spec.controlRadius, style: .continuous)
+                                    .stroke(spec.borderColor, lineWidth: 1)
+                            )
+                    )
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("Orden de la galería")
+
                 Spacer(minLength: 10)
                 SizeControlBar(mode: $mode, tileWidth: $tileWidth, spec: spec)
             }
@@ -293,15 +355,19 @@ struct GalleryScreen: View {
     ) -> some View {
         let selectedRealIds = selection.compactMap { realByID[$0]?.id }
 
-        return HStack(spacing: 10) {
+        return HStack(spacing: 8) {
             Text("\(selection.count) seleccionados")
                 .font(spec.bodyFont(size: 12, weight: .semibold))
                 .foregroundStyle(spec.palette.tx.color)
                 .monospacedDigit()
 
+            SaturnChipButton(title: "Todo", systemImage: "checkmark.circle", isActive: false, spec: spec, compact: true) {
+                selection = Array(items.prefix(5000).map(\.id))
+            }
+
             if let firstSelected = selection.first,
                let idx = items.firstIndex(where: { $0.id == firstSelected }) {
-                SaturnChipButton(title: "Abrir visor", systemImage: "eye", isActive: false, spec: spec, compact: true) {
+                SaturnChipButton(title: "Ver", systemImage: "eye", isActive: false, spec: spec, compact: true) {
                     if usingReal {
                         onOpenFilesInViewer?(realFiles, idx)
                     } else {
@@ -311,6 +377,12 @@ struct GalleryScreen: View {
             }
 
             if usingReal, !selectedRealIds.isEmpty {
+                SaturnChipButton(title: "Favorito", systemImage: "heart", isActive: false, spec: spec, compact: true) {
+                    for fid in selectedRealIds {
+                        store.setFavorite(fileId: fid, favorite: true)
+                    }
+                }
+
                 if !store.albums.isEmpty {
                     Menu {
                         ForEach(store.albums) { album in

@@ -4,19 +4,21 @@ import SaturnCore
 import SaturnDesign
 import SaturnStorage
 
-// Hito M6 (§7): vista de Duplicados — Exactos SHA-256 (CryptoKit) + Similares visuales (Vision),
-// soportando los 3 alcances oficiales: biblioteca completa, dentro de una carpeta y carpeta
-// protegida contra el resto, con decisiones `dup_keeps` y envío reversible a Papelera (`Cmd+Z`).
+// Hito M6 (§7) + Paridad 1:1 Saturn Windows: vista de Duplicados con chips temáticos
+// (sin segmented Picker genérico), miniaturas reales vía `AsyncFileThumbnailView` y
+// soporte para los 3 alcances oficiales + decisiones `dup_keeps` + papelera reversible.
 
 struct DuplicatesView: View {
     @ObservedObject var store: CatalogStore
-    let palette: ThemePalette
+    let spec: SaturnThemeSpec
     var onOpenFilesInViewer: ([FileRow], Int) -> Void
 
+    private var palette: ThemePalette { spec.palette }
+
     private enum ScopeKind: String, CaseIterable, Identifiable {
-        case entireLibrary = "Biblioteca completa"
-        case withinFolder = "Dentro de una carpeta"
-        case protectedAgainstRest = "Carpeta protegida"
+        case entireLibrary = "Biblioteca"
+        case withinFolder = "Una carpeta"
+        case protectedAgainstRest = "Protegida"
         var id: String { rawValue }
     }
 
@@ -48,11 +50,11 @@ struct DuplicatesView: View {
     var body: some View {
         VStack(spacing: 0) {
             controlsBar
-            Rectangle().fill(palette.mu.color.opacity(0.25)).frame(height: 1)
+            Rectangle().fill(spec.borderColor).frame(height: 1)
 
             if let report = store.lastDedupReport {
                 summaryStrip(report)
-                Rectangle().fill(palette.mu.color.opacity(0.2)).frame(height: 1)
+                Rectangle().fill(spec.borderColor.opacity(0.65)).frame(height: 1)
 
                 if visibleGroups.isEmpty {
                     VStack(spacing: 10) {
@@ -60,18 +62,18 @@ struct DuplicatesView: View {
                             .font(.system(size: 38, weight: .light))
                             .foregroundStyle(palette.acc1.color)
                         Text("Sin duplicados en este filtro")
-                            .font(.headline)
+                            .font(spec.bodyFont(size: 14, weight: .semibold))
                             .foregroundStyle(palette.tx.color)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     ScrollView {
-                        LazyVStack(spacing: 12) {
+                        LazyVStack(spacing: 14) {
                             ForEach(visibleGroups) { group in
                                 duplicateGroupCard(group)
                             }
                         }
-                        .padding(16)
+                        .padding(18)
                     }
                 }
             } else {
@@ -86,77 +88,109 @@ struct DuplicatesView: View {
     }
 
     private var controlsBar: some View {
-        HStack(spacing: 10) {
-            Label("Duplicados", systemImage: "doc.on.doc")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(palette.tx.color)
-
-            Picker("Alcance", selection: $scopeKind) {
-                ForEach(ScopeKind.allCases) { kind in
-                    Text(kind.rawValue).tag(kind)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 12) {
+                SaturnSectionTitle(
+                    title: "Duplicados",
+                    subtitle: "Exactos SHA-256 + similares visuales con Apple Vision",
+                    spec: spec
+                )
+                Spacer()
+                SaturnChipButton(
+                    title: store.isRunningDedup ? "Analizando…" : "Buscar duplicados",
+                    systemImage: "magnifyingglass.circle.fill",
+                    isActive: true,
+                    spec: spec
+                ) {
+                    guard !store.isRunningDedup else { return }
+                    store.runDuplicateScan(scope: activeScope, includeVisual: includeVisualSimilar)
                 }
+                .opacity(store.isRunningDedup ? 0.65 : 1)
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
 
-            if scopeKind != .entireLibrary && !store.linkedFolders.isEmpty {
-                Picker("Carpeta", selection: $selectedFolderPath) {
-                    ForEach(store.linkedFolders) { folder in
-                        Text(URL(fileURLWithPath: folder.path).lastPathComponent).tag(folder.path)
+            HStack(spacing: 8) {
+                ForEach(ScopeKind.allCases) { kind in
+                    SaturnChipButton(
+                        title: kind.rawValue,
+                        isActive: scopeKind == kind,
+                        spec: spec,
+                        compact: true
+                    ) {
+                        scopeKind = kind
                     }
                 }
-                .labelsHidden()
-                .frame(maxWidth: 180)
+
+                if scopeKind != .entireLibrary && !store.linkedFolders.isEmpty {
+                    Menu {
+                        ForEach(store.linkedFolders) { folder in
+                            Button(URL(fileURLWithPath: folder.path).lastPathComponent) {
+                                selectedFolderPath = folder.path
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "folder")
+                                .font(.system(size: 10, weight: .semibold))
+                            Text(URL(fileURLWithPath: selectedFolderPath).lastPathComponent)
+                                .font(spec.bodyFont(size: 11, weight: .medium))
+                                .lineLimit(1)
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 9, weight: .semibold))
+                        }
+                        .foregroundStyle(palette.tx.color)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(
+                            RoundedRectangle(cornerRadius: spec.controlRadius, style: .continuous)
+                                .fill(spec.surfaceSoft)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: spec.controlRadius, style: .continuous)
+                                        .stroke(spec.borderColor, lineWidth: 1)
+                                )
+                        )
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                }
+
+                Spacer()
+
+                SaturnChipButton(
+                    title: "Similares Vision",
+                    systemImage: includeVisualSimilar ? "checkmark.circle.fill" : "circle",
+                    isActive: includeVisualSimilar,
+                    spec: spec,
+                    compact: true
+                ) {
+                    includeVisualSimilar.toggle()
+                }
             }
-
-            Toggle("Similares Vision", isOn: $includeVisualSimilar)
-                .toggleStyle(.checkbox)
-                .font(.system(size: 12))
-                .foregroundStyle(palette.tx.color)
-
-            Spacer()
-
-            Button(action: {
-                store.runDuplicateScan(scope: activeScope, includeVisual: includeVisualSimilar)
-            }) {
-                Label(
-                    store.isRunningDedup ? "Analizando…" : "Buscar duplicados",
-                    systemImage: "magnifyingglass.circle.fill"
-                )
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(palette.accInk.color)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(Capsule().fill(palette.acc1.color))
-            }
-            .buttonStyle(.plain)
-            .disabled(store.isRunningDedup)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
     }
 
     private func summaryStrip(_ report: DedupReport) -> some View {
-        HStack(spacing: 12) {
-            Picker("Tipo", selection: $filterTab) {
-                Text("Todos (\(report.totalGroupCount))").tag(0)
-                Text("Exactos SHA-256 (\(report.exactGroups.count))").tag(1)
-                Text("Similares Vision (\(report.visualGroups.count))").tag(2)
+        HStack(spacing: 8) {
+            SaturnChipButton(title: "Todos (\(report.totalGroupCount))", isActive: filterTab == 0, spec: spec, compact: true) {
+                filterTab = 0
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
+            SaturnChipButton(title: "Exactos SHA-256 (\(report.exactGroups.count))", isActive: filterTab == 1, spec: spec, compact: true) {
+                filterTab = 1
+            }
+            SaturnChipButton(title: "Similares Vision (\(report.visualGroups.count))", isActive: filterTab == 2, spec: spec, compact: true) {
+                filterTab = 2
+            }
 
             Spacer()
 
             Text("Analizados: \(report.scannedCount) · \(Int(report.elapsedMS.rounded())) ms")
-                .font(.caption)
+                .font(spec.bodyFont(size: 11))
                 .monospacedDigit()
                 .foregroundStyle(palette.mu.color)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 10)
     }
 
     private func duplicateGroupCard(_ group: DuplicateGroup) -> some View {
@@ -168,80 +202,79 @@ struct DuplicatesView: View {
                     group.kind == .exactSHA256 ? "Exactos SHA-256" : "Similares Vision (\(group.similarityPercentage) %)",
                     systemImage: group.kind == .exactSHA256 ? "equal.circle.fill" : "sparkles"
                 )
-                .font(.system(size: 12, weight: .semibold))
+                .font(spec.bodyFont(size: 12.5, weight: .semibold))
                 .foregroundStyle(palette.acc1.color)
 
                 Text("\(group.files.count) archivos")
-                    .font(.caption)
+                    .font(spec.bodyFont(size: 11))
                     .monospacedDigit()
                     .foregroundStyle(palette.mu.color)
 
                 Spacer()
 
                 if !nonKeepIds.isEmpty {
-                    Button(action: {
+                    SaturnChipButton(
+                        title: "Enviar \(nonKeepIds.count) a papelera",
+                        systemImage: "trash",
+                        isActive: true,
+                        spec: spec,
+                        compact: true
+                    ) {
                         store.moveToTrash(fileIds: nonKeepIds)
-                    }) {
-                        Label("Enviar \(nonKeepIds.count) duplicado(s) a papelera", systemImage: "trash")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(palette.accInk.color)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(Capsule().fill(palette.acc2.color))
                     }
-                    .buttonStyle(.plain)
                 }
             }
 
             ForEach(Array(group.files.enumerated()), id: \.element.id) { idx, file in
                 let isKeep = group.recommendedKeepIds.contains(file.id)
                 HStack(spacing: 10) {
-                    Image(systemName: isKeep ? "checkmark.shield.fill" : "doc.on.doc")
-                        .foregroundStyle(isKeep ? palette.acc1.color : palette.mu.color)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(URL(fileURLWithPath: file.path).lastPathComponent)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(palette.tx.color)
+                    AsyncFileThumbnailView(
+                        store: store,
+                        path: file.path,
+                        fallbackSymbol: file.isVideo == 1 ? "film" : "photo",
+                        spec: spec,
+                        cornerRadius: min(8, spec.tileRadius)
+                    )
+                    .frame(width: 44, height: 44)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(URL(fileURLWithPath: file.path).lastPathComponent)
+                                .font(spec.bodyFont(size: 12.5, weight: .semibold))
+                                .foregroundStyle(palette.tx.color)
+                                .lineLimit(1)
+                            if isKeep {
+                                Label("Conservar", systemImage: "checkmark.shield.fill")
+                                    .font(spec.bodyFont(size: 10, weight: .semibold))
+                                    .foregroundStyle(palette.accInk.color)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(Capsule().fill(palette.acc1.color))
+                            }
+                        }
                         Text(file.path)
-                            .font(.system(size: 10))
+                            .font(spec.bodyFont(size: 10.5))
                             .foregroundStyle(palette.mu.color)
                             .lineLimit(1)
+                            .truncationMode(.middle)
                     }
                     Spacer()
-                    if isKeep {
-                        Text("Conservar")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(palette.accInk.color)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(palette.acc1.color))
-                    } else {
-                        Button("Conservar") {
+
+                    if !isKeep {
+                        SaturnChipButton(title: "Conservar", isActive: false, spec: spec, compact: true) {
                             store.markDuplicateKeep(file)
                         }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(palette.tx.color)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(palette.mu.color.opacity(0.18)))
                     }
-                    Button("Ver") {
+
+                    SaturnChipButton(title: "Ver", systemImage: "eye", isActive: false, spec: spec, compact: true) {
                         onOpenFilesInViewer(group.files, idx)
                     }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(palette.acc1.color)
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, 3)
             }
         }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(palette.mu.color.opacity(0.08))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.mu.color.opacity(0.2), lineWidth: 1))
-        )
+        .padding(14)
+        .saturnPanel(spec, radius: spec.innerCardRadius)
     }
 
     private var emptyState: some View {
@@ -250,10 +283,10 @@ struct DuplicatesView: View {
                 .font(.system(size: 40, weight: .light))
                 .foregroundStyle(palette.acc1.color)
             Text("Detección de duplicados en 3 etapas")
-                .font(.title3.weight(.semibold))
+                .font(spec.displayFont(size: 18, weight: .semibold))
                 .foregroundStyle(palette.tx.color)
             Text("Embudo rápido: tamaño exacto → SHA-256 por streaming (CryptoKit) → similares visuales con Apple Vision en Neural Engine.")
-                .font(.callout)
+                .font(spec.bodyFont(size: 12.5))
                 .foregroundStyle(palette.mu.color)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 440)

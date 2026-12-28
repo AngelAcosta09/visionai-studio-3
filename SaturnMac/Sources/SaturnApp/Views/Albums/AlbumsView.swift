@@ -10,8 +10,10 @@ import SaturnStorage
 
 struct AlbumsView: View {
     @ObservedObject var store: CatalogStore
-    let palette: ThemePalette
+    let spec: SaturnThemeSpec
     var onOpenFilesInViewer: ([FileRow], Int) -> Void
+
+    private var palette: ThemePalette { spec.palette }
 
     @State private var selectedAlbum: AlbumSummaryRow?
     @State private var albumFiles: [FileRow] = []
@@ -86,26 +88,15 @@ struct AlbumsView: View {
     private var albumsGridView: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Label("Álbumes", systemImage: "square.grid.2x2")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(palette.tx.color)
-                Text("\(store.albums.count)")
-                    .font(.caption.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(palette.mu.color)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Capsule().fill(palette.mu.color.opacity(0.16)))
+                SaturnSectionTitle(
+                    title: "Álbumes",
+                    subtitle: "\(store.albums.count) álbum(es) en tu biblioteca",
+                    spec: spec
+                )
                 Spacer()
-                Button(action: { isCreatingAlbum = true }) {
-                    Label("Nuevo álbum", systemImage: "plus")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(palette.accInk.color)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(Capsule().fill(palette.acc1.color))
+                SaturnChipButton(title: "Nuevo álbum", systemImage: "plus", isActive: true, spec: spec) {
+                    isCreatingAlbum = true
                 }
-                .buttonStyle(.plain)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
@@ -129,23 +120,23 @@ struct AlbumsView: View {
 
     private func albumCard(_ album: AlbumSummaryRow) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(palette.mu.color.opacity(0.16))
-                    .frame(height: 130)
-                Image(systemName: "photo.on.rectangle.angled")
-                    .font(.system(size: 32, weight: .light))
-                    .foregroundStyle(palette.acc1.color)
-            }
+            AsyncFileThumbnailView(
+                store: store,
+                path: album.coverPath,
+                fallbackSymbol: "photo.on.rectangle.angled",
+                spec: spec,
+                cornerRadius: spec.tileRadius
+            )
+            .frame(height: 144)
 
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(album.name)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(spec.bodyFont(size: 13, weight: .semibold))
                         .foregroundStyle(palette.tx.color)
                         .lineLimit(1)
                     Text("\(album.fileCount) elementos")
-                        .font(.system(size: 11))
+                        .font(spec.bodyFont(size: 11))
                         .monospacedDigit()
                         .foregroundStyle(palette.mu.color)
                 }
@@ -168,14 +159,7 @@ struct AlbumsView: View {
             }
         }
         .padding(10)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(palette.mu.color.opacity(0.08))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .stroke(palette.mu.color.opacity(0.2), lineWidth: 1)
-                )
-        )
+        .saturnPanel(spec, radius: spec.innerCardRadius)
         .contentShape(Rectangle())
         .onTapGesture {
             openAlbum(album)
@@ -235,20 +219,12 @@ struct AlbumsView: View {
 
                 Spacer()
 
-                SizeControlBar(mode: $galleryMode, tileWidth: $tileWidth)
+                SizeControlBar(mode: $galleryMode, tileWidth: $tileWidth, spec: spec)
 
-                Button(action: {
+                SaturnChipButton(title: "Añadir", systemImage: "plus", isActive: true, spec: spec, compact: true) {
                     candidateSelection = []
                     isAddingFilesSheet = true
-                }) {
-                    Label("Añadir", systemImage: "plus")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(palette.accInk.color)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Capsule().fill(palette.acc1.color))
                 }
-                .buttonStyle(.plain)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
@@ -273,12 +249,16 @@ struct AlbumsView: View {
                     items: galleryItems,
                     mode: galleryMode,
                     tileWidth: tileWidth,
+                    itemSpacing: 10,
+                    tileCornerRadius: spec.tileRadius,
+                    accentColor: spec.nsAccentColor,
                     selection: $selection,
                     thumbnailLoader: loader,
                     onActivateItem: { _, index in
                         onOpenFilesInViewer(albumFiles, index)
                     }
                 )
+                .padding(.horizontal, 16)
             }
         }
         .overlay(alignment: .bottom) {

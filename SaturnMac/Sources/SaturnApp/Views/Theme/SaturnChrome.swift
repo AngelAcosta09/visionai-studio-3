@@ -159,20 +159,31 @@ struct SaturnThemeSpec {
             alpha: 1.0)
     }
 
-    /// Fuente de cuerpo según el tema (`themes.css`: mono en Vaporwave y Horror Neo).
+    /// Fuente de cuerpo según el tema (`themes.css`: JetBrains Mono en Vaporwave y Horror Neo).
+    @MainActor
     func bodyFont(size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        if (isVaporwave || isHorror), let name = SaturnResources.jetBrainsMonoFontName {
+            return .custom(name, size: size).weight(weight)
+        }
         if isVaporwave || isHorror {
             return .system(size: size, weight: weight, design: .monospaced)
         }
         return .system(size: size, weight: weight, design: .default)
     }
 
-    /// Fuente titular (`.greet h1`, `.logo`): gótica/serif en Horror Neo, bold display en el resto.
+    /// Fuente titular (`.greet h1`, `.logo`): Pirata One en Horror Neo, Space Grotesk en Vaporwave.
+    @MainActor
     func displayFont(size: CGFloat, weight: Font.Weight = .bold) -> Font {
         if isHorror {
+            if let name = SaturnResources.pirataFontName {
+                return .custom(name, size: size + 8)
+            }
             return .system(size: size + 2, weight: .bold, design: .serif)
         }
         if isVaporwave {
+            if let name = SaturnResources.spaceGroteskFontName {
+                return .custom(name, size: size + 2).weight(.bold)
+            }
             return .system(size: size, weight: .bold, design: .rounded)
         }
         return .system(size: size, weight: weight, design: .default)
@@ -278,6 +289,13 @@ struct SaturnWindowBackground: View {
                                center: UnitPoint(x: 0.5, y: 0.25), startRadius: 10, endRadius: 520)
                 RadialGradient(colors: [.clear, Color(red: 94/255, green: 74/255, blue: 64/255).opacity(0.28)],
                                center: .center, startRadius: 240, endRadius: 900)
+            }
+            if let grain = SaturnResources.grainImage {
+                Image(nsImage: grain)
+                    .resizable(resizingMode: .tile)
+                    .opacity(spec.isDark ? 0.08 : 0.055)
+                    .blendMode(spec.isDark ? .overlay : .multiply)
+                    .allowsHitTesting(false)
             }
         }
     }
@@ -544,5 +562,84 @@ struct SaturnThemedSlider: View {
             )
         }
         .frame(height: 24)
+    }
+}
+
+/// Cabecera `.greet` reutilizable en todas las secciones (Pirata One en Horror Neo,
+/// gradiente rosa→cian en Vaporwave, display limpio en Aurora/Neumorphism/HyperGlass).
+struct SaturnSectionTitle: View {
+    let title: String
+    var subtitle: String? = nil
+    let spec: SaturnThemeSpec
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if spec.isVaporwave {
+                Text(title.uppercased())
+                    .font(spec.displayFont(size: 24))
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 1, green: 113/255, blue: 206/255),
+                                Color(red: 185/255, green: 103/255, blue: 1),
+                                Color(red: 1/255, green: 205/255, blue: 254/255),
+                            ],
+                            startPoint: .leading, endPoint: .trailing
+                        )
+                    )
+                    .shadow(color: spec.palette.acc1.color.opacity(0.45), radius: 8)
+            } else if spec.isHorror {
+                Text(title)
+                    .font(spec.displayFont(size: 26))
+                    .foregroundStyle(spec.palette.tx.color)
+                    .shadow(color: spec.isDark ? spec.palette.acc1.color.opacity(0.45) : .clear, radius: 10)
+            } else {
+                Text(title)
+                    .font(spec.displayFont(size: 22, weight: .bold))
+                    .foregroundStyle(spec.palette.tx.color)
+            }
+            if let subtitle {
+                Text(subtitle)
+                    .font(spec.bodyFont(size: 12))
+                    .foregroundStyle(spec.palette.mu.color)
+            }
+        }
+    }
+}
+
+/// Miniatura real asíncrona desde `ThumbnailPipeline` (ImageIO/AVFoundation fuera de `@MainActor`)
+/// para tarjetas de Álbumes, Personas, Carpetas, Duplicados y Papelera.
+struct AsyncFileThumbnailView: View {
+    @ObservedObject var store: CatalogStore
+    let path: String?
+    let fallbackSymbol: String
+    let spec: SaturnThemeSpec
+    var cornerRadius: CGFloat? = nil
+
+    @State private var loadedImage: NSImage?
+
+    var body: some View {
+        let rad = cornerRadius ?? spec.tileRadius
+        ZStack {
+            RoundedRectangle(cornerRadius: rad, style: .continuous)
+                .fill(spec.surfaceSoft)
+            if let img = loadedImage {
+                Image(nsImage: img)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Image(systemName: fallbackSymbol)
+                    .font(.system(size: 24, weight: .light))
+                    .foregroundStyle(spec.palette.acc1.color.opacity(0.8))
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: rad, style: .continuous))
+        .task(id: path) {
+            guard let path, !path.isEmpty else {
+                loadedImage = nil
+                return
+            }
+            loadedImage = await store.loadThumbnailImage(forPath: path)
+        }
     }
 }

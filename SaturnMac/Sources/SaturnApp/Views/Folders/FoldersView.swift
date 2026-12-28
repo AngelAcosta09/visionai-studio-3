@@ -12,8 +12,10 @@ import SaturnStorage
 
 struct FoldersView: View {
     @ObservedObject var store: CatalogStore
-    let palette: ThemePalette
+    let spec: SaturnThemeSpec
     var onOpenFilesInViewer: ([FileRow], Int) -> Void
+
+    private var palette: ThemePalette { spec.palette }
 
     @State private var activeRootPath: String?
     @State private var currentFolderURL: URL?
@@ -444,10 +446,16 @@ struct FoldersView: View {
             Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: 13))
                 .foregroundStyle(isSelected ? palette.acc1.color : palette.mu.color)
-            Image(systemName: file.isVideo == 1 ? "film" : "photo")
-                .foregroundStyle(palette.acc1.color)
+            AsyncFileThumbnailView(
+                store: store,
+                path: file.path,
+                fallbackSymbol: file.isVideo == 1 ? "film" : "photo",
+                spec: spec,
+                cornerRadius: 6
+            )
+            .frame(width: 40, height: 40)
             Text(url.lastPathComponent)
-                .font(.system(size: 12, weight: .medium))
+                .font(spec.bodyFont(size: 12, weight: .medium))
                 .foregroundStyle(palette.tx.color)
                 .lineLimit(1)
             Spacer()

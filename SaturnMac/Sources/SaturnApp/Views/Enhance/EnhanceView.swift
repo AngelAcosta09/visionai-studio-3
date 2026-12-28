@@ -7,13 +7,15 @@ import SaturnCore
 import SaturnDesign
 import SaturnStorage
 
-// Hito M7 (§7): vista «Mejorar IA» con comparativa interactiva Antes/Después por deslizador,
-// perfil Rápido Metal (< 100 ms), perfil IA Ligero por tiles 256×256 px (solape 16 px) y
-// delegación al Servidor Remoto RTX 5070 Ti para SeedVR2.
+// Hito M7 (§7) + Paridad 1:1 Saturn Windows: vista «Mejorar IA» con comparativa
+// interactiva Antes/Después, sliders tematizados `SaturnThemedSlider`, chips de escala
+// propios y miniaturas reales de los archivos recientes del catálogo.
 
 struct EnhanceView: View {
     @ObservedObject var store: CatalogStore
-    let palette: ThemePalette
+    let spec: SaturnThemeSpec
+
+    private var palette: ThemePalette { spec.palette }
 
     @State private var sourceURL: URL?
     @State private var sourceFileId: Int?
@@ -35,14 +37,14 @@ struct EnhanceView: View {
     var body: some View {
         VStack(spacing: 0) {
             topControlsBar
-            Rectangle().fill(palette.mu.color.opacity(0.25)).frame(height: 1)
+            Rectangle().fill(spec.borderColor).frame(height: 1)
 
             HStack(spacing: 0) {
                 comparisonCanvas
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                Rectangle().fill(palette.mu.color.opacity(0.25)).frame(width: 1)
+                Rectangle().fill(spec.borderColor).frame(width: 1)
                 inspectorPane
-                    .frame(width: 290)
+                    .frame(width: 300)
             }
         }
     }
@@ -51,61 +53,57 @@ struct EnhanceView: View {
 
     private var topControlsBar: some View {
         HStack(spacing: 10) {
-            Label("Mejorar IA", systemImage: "sparkles")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(palette.tx.color)
+            SaturnSectionTitle(title: "Mejorar IA", spec: spec)
 
-            Button(action: pickImageFromDisk) {
-                Label("Elegir foto…", systemImage: "photo.badge.plus")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(palette.tx.color)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Capsule().fill(palette.mu.color.opacity(0.16)))
-            }
-            .buttonStyle(.plain)
+            SaturnChipButton(
+                title: "Elegir foto…",
+                systemImage: "photo.badge.plus",
+                isActive: false,
+                spec: spec,
+                compact: true,
+                action: pickImageFromDisk
+            )
 
             if let url = sourceURL {
                 Text(url.lastPathComponent)
-                    .font(.system(size: 12))
+                    .font(spec.bodyFont(size: 12))
                     .foregroundStyle(palette.mu.color)
                     .lineLimit(1)
+                    .truncationMode(.middle)
             }
 
             Spacer()
 
             if let res = lastResult {
                 Text("\(res.image.width)×\(res.image.height) · \(res.tilesProcessed) tile(s) · \(Int(res.elapsedMS.rounded())) ms")
-                    .font(.system(size: 11, weight: .medium))
+                    .font(spec.bodyFont(size: 11, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(palette.mu.color)
             }
 
-            Button(action: runEnhancement) {
-                Label(isProcessing ? "Procesando…" : "Aplicar mejora", systemImage: "wand.and.stars")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(palette.accInk.color)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(Capsule().fill(palette.acc1.color))
+            SaturnChipButton(
+                title: isProcessing ? "Procesando…" : "Aplicar mejora",
+                systemImage: "wand.and.stars",
+                isActive: true,
+                spec: spec
+            ) {
+                guard sourceURL != nil, !isProcessing else { return }
+                runEnhancement()
             }
-            .buttonStyle(.plain)
-            .disabled(sourceURL == nil || isProcessing)
+            .opacity((sourceURL == nil || isProcessing) ? 0.5 : 1)
 
             if lastResult != nil {
-                Button(action: saveEnhancedCopy) {
-                    Label("Guardar copia", systemImage: "square.and.arrow.down")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(palette.accInk.color)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(Capsule().fill(palette.acc2.color))
-                }
-                .buttonStyle(.plain)
+                SaturnChipButton(
+                    title: "Guardar copia",
+                    systemImage: "square.and.arrow.down",
+                    isActive: false,
+                    spec: spec,
+                    action: saveEnhancedCopy
+                )
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
     }
 
     // MARK: - Comparativa Antes / Después con deslizador
@@ -120,14 +118,12 @@ struct EnhanceView: View {
                     let splitX = fit.minX + fit.width * splitPosition
 
                     ZStack(alignment: .topLeading) {
-                        // Capa Antes
                         Image(nsImage: before)
                             .resizable()
                             .interpolation(.high)
                             .frame(width: fit.width, height: fit.height)
                             .offset(x: fit.minX, y: fit.minY)
 
-                        // Capa Después recortada a la derecha del deslizador
                         if let after = enhancedImage {
                             Image(nsImage: after)
                                 .resizable()
@@ -140,7 +136,6 @@ struct EnhanceView: View {
                                         .offset(x: splitX, y: fit.minY)
                                 }
 
-                            // Línea y tirador interactivo Antes / Después
                             Rectangle()
                                 .fill(palette.acc1.color)
                                 .frame(width: 2, height: fit.height)
@@ -154,14 +149,13 @@ struct EnhanceView: View {
                                         .font(.system(size: 11, weight: .bold))
                                         .foregroundStyle(palette.accInk.color)
                                 }
-                                .shadow(color: .black.opacity(0.4), radius: 6)
+                                .shadow(color: .black.opacity(0.45), radius: 6)
                                 .offset(x: splitX - 14, y: fit.midY - 14)
 
-                            // Etiquetas Antes / Después
                             comparisonPill("Antes")
                                 .offset(x: fit.minX + 12, y: fit.minY + 12)
                             comparisonPill("Después")
-                                .offset(x: max(fit.minX + 80, fit.maxX - 78), y: fit.minY + 12)
+                                .offset(x: max(fit.minX + 80, fit.maxX - 82), y: fit.minY + 12)
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -181,10 +175,10 @@ struct EnhanceView: View {
                         .font(.system(size: 42, weight: .light))
                         .foregroundStyle(palette.acc1.color)
                     Text("Comparativa Antes / Después")
-                        .font(.title3.weight(.semibold))
+                        .font(spec.displayFont(size: 18, weight: .semibold))
                         .foregroundStyle(palette.tx.color)
                     Text("Elige una foto de tu disco o catálogo para probar la mejora Rápida Metal o IA Ligero por tiles 256×256 px en tu M1 8 GB.")
-                        .font(.callout)
+                        .font(spec.bodyFont(size: 12.5))
                         .foregroundStyle(palette.mu.color)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 420)
@@ -195,12 +189,12 @@ struct EnhanceView: View {
     }
 
     private func comparisonPill(_ label: String) -> some View {
-        Text(label)
-            .font(.system(size: 11, weight: .semibold))
+        Text(spec.isVaporwave ? label.uppercased() : label)
+            .font(spec.bodyFont(size: 11, weight: .semibold))
             .foregroundStyle(palette.accInk.color)
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 9)
             .padding(.vertical, 3)
-            .background(Capsule().fill(palette.acc1.color.opacity(0.92)))
+            .background(RoundedRectangle(cornerRadius: spec.controlRadius, style: .continuous).fill(palette.acc1.color.opacity(0.94)))
     }
 
     // MARK: - Panel derecho de parámetros
@@ -209,54 +203,61 @@ struct EnhanceView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Label("Motor de mejora", systemImage: "cpu")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(spec.bodyFont(size: 12, weight: .semibold))
                     .foregroundStyle(palette.tx.color)
 
                 VStack(spacing: 6) {
                     ForEach(EnhanceProfile.allCases) { option in
                         let localOK = option.isSupportedLocally(for: hardware)
+                        let isSelected = profile == option
                         Button(action: { profile = option }) {
-                            HStack {
-                                Image(systemName: profile == option ? "largecircle.fill.circle" : "circle")
-                                    .foregroundStyle(profile == option ? palette.acc1.color : palette.mu.color)
+                            HStack(spacing: 8) {
+                                Image(systemName: isSelected ? "largecircle.fill.circle" : "circle")
+                                    .foregroundStyle(isSelected ? palette.acc1.color : palette.mu.color)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(option.displayName)
-                                        .font(.system(size: 12, weight: .semibold))
+                                        .font(spec.bodyFont(size: 12, weight: .semibold))
                                         .foregroundStyle(palette.tx.color)
                                     if !localOK {
                                         Text("Solo vía Servidor Remoto RTX 5070 Ti")
-                                            .font(.system(size: 10))
+                                            .font(spec.bodyFont(size: 10))
                                             .foregroundStyle(palette.mu.color)
                                     }
                                 }
                                 Spacer()
                             }
-                            .padding(8)
-                            .background(
-                                RoundedRectangle(cornerRadius: 8)
-                                    .fill(profile == option ? palette.acc1.color.opacity(0.16) : palette.mu.color.opacity(0.08))
-                            )
+                            .padding(9)
+                            .background {
+                                let shape = RoundedRectangle(cornerRadius: min(10, spec.innerCardRadius), style: .continuous)
+                                shape
+                                    .fill(isSelected ? palette.acc1.color.opacity(0.16) : spec.surfaceSoft)
+                                    .overlay(shape.stroke(isSelected ? palette.acc1.color.opacity(0.5) : spec.borderColor, lineWidth: 1))
+                            }
                         }
                         .buttonStyle(.plain)
                     }
                 }
 
-                Divider().overlay(palette.mu.color.opacity(0.25))
+                Divider().overlay(spec.borderColor)
 
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Text("Escala")
-                            .font(.system(size: 12, weight: .medium))
+                            .font(spec.bodyFont(size: 12, weight: .medium))
                             .foregroundStyle(palette.tx.color)
                         Spacer()
-                        Picker("Escala", selection: $scaleFactor) {
-                            Text("1×").tag(1.0)
-                            Text("2×").tag(2.0)
-                            Text("4×").tag(4.0)
+                        HStack(spacing: 5) {
+                            ForEach([1.0, 2.0, 4.0], id: \.self) { factor in
+                                SaturnChipButton(
+                                    title: "\(Int(factor))×",
+                                    isActive: scaleFactor == factor,
+                                    spec: spec,
+                                    compact: true
+                                ) {
+                                    scaleFactor = factor
+                                }
+                            }
                         }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .frame(width: 120)
                     }
 
                     paramSlider("Nitidez", value: $sharpness)
@@ -266,56 +267,80 @@ struct EnhanceView: View {
 
                 if let statusText {
                     Text(statusText)
-                        .font(.caption)
+                        .font(spec.bodyFont(size: 11))
                         .foregroundStyle(palette.mu.color)
                         .padding(10)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(palette.mu.color.opacity(0.1)))
+                        .background(
+                            RoundedRectangle(cornerRadius: min(10, spec.innerCardRadius), style: .continuous)
+                                .fill(spec.surfaceSoft)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: min(10, spec.innerCardRadius), style: .continuous)
+                                        .stroke(spec.borderColor, lineWidth: 1)
+                                )
+                        )
                 }
 
-                if !store.galleryFiles.isEmpty {
-                    Divider().overlay(palette.mu.color.opacity(0.25))
+                let recentPhotos = store.galleryFiles.filter { $0.isVideo == 0 }.prefix(8)
+                if !recentPhotos.isEmpty {
+                    Divider().overlay(spec.borderColor)
                     Text("Recientes del catálogo")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(spec.bodyFont(size: 11, weight: .semibold))
                         .foregroundStyle(palette.mu.color)
-                    ForEach(store.galleryFiles.filter { $0.isVideo == 0 }.prefix(8)) { file in
-                        Button(action: {
-                            loadSource(url: URL(fileURLWithPath: file.path), fileId: file.id)
-                        }) {
-                            HStack(spacing: 6) {
-                                Image(systemName: "photo")
-                                    .foregroundStyle(palette.acc1.color)
-                                Text(URL(fileURLWithPath: file.path).lastPathComponent)
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(palette.tx.color)
-                                    .lineLimit(1)
-                                Spacer()
+                    VStack(spacing: 6) {
+                        ForEach(Array(recentPhotos)) { file in
+                            Button(action: {
+                                loadSource(url: URL(fileURLWithPath: file.path), fileId: file.id)
+                            }) {
+                                HStack(spacing: 8) {
+                                    AsyncFileThumbnailView(
+                                        store: store,
+                                        path: file.path,
+                                        fallbackSymbol: "photo",
+                                        spec: spec,
+                                        cornerRadius: 6
+                                    )
+                                    .frame(width: 34, height: 34)
+                                    Text(URL(fileURLWithPath: file.path).lastPathComponent)
+                                        .font(spec.bodyFont(size: 11.5))
+                                        .foregroundStyle(palette.tx.color)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                    Spacer()
+                                }
+                                .padding(5)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(sourceFileId == file.id ? palette.acc1.color.opacity(0.16) : spec.surfaceSoft)
+                                )
                             }
-                            .padding(.vertical, 4)
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }
             .padding(14)
         }
-        .background(palette.appBg.color)
+        .background(spec.surfaceSoft.opacity(0.5))
     }
 
     private func paramSlider(_ label: String, value: Binding<Double>) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let cgBinding = Binding<CGFloat>(
+            get: { CGFloat(value.wrappedValue) },
+            set: { value.wrappedValue = Double($0) }
+        )
+        return VStack(alignment: .leading, spacing: 3) {
             HStack {
                 Text(label)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(spec.bodyFont(size: 11.5, weight: .medium))
                     .foregroundStyle(palette.tx.color)
                 Spacer()
                 Text("\(Int((value.wrappedValue * 100).rounded())) %")
-                    .font(.system(size: 11))
+                    .font(spec.bodyFont(size: 11))
                     .monospacedDigit()
                     .foregroundStyle(palette.mu.color)
             }
-            Slider(value: value, in: 0...1)
-                .tint(palette.acc1.color)
+            SaturnThemedSlider(value: cgBinding, range: 0...1, spec: spec)
         }
     }
 

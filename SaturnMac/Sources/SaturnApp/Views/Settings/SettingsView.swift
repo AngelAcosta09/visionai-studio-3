@@ -4,17 +4,18 @@ import SaturnCore
 import SaturnDesign
 import SaturnRemote
 
-// Hito M7 (§6 y §7): vista «Ajustes» — selector visual de los 5 temas × claro/oscuro,
-// carga de temas personalizados `.json` (§5), perfil de hardware M1 8 GB, carpetas vinculadas
-// y conexión al Cliente Remoto Saturn (PC Windows RTX 5070 Ti por LAN / Tailscale) con
-// exploración de galería remota y reproducción streaming directo en `AVPlayer`.
+// Hito M7 (§6 y §7) + Paridad 1:1 Saturn Windows: vista «Ajustes» con tarjetas de los
+// 5 temas mostrando su tipografía/radio real, chips de modo Claro/Oscuro (sin Picker
+// genérico de macOS), perfil Apple Silicon y Cliente Remoto RTX 5070 Ti.
 
 struct SettingsView: View {
     @ObservedObject var store: CatalogStore
     @Binding var selectedKind: ThemeKind
     @Binding var selectedMode: AppearanceMode
-    let palette: ThemePalette
+    let spec: SaturnThemeSpec
     var onOpenRemoteItemsInViewer: ([ViewerItemDetail], Int) -> Void
+
+    private var palette: ThemePalette { spec.palette }
 
     @AppStorage("saturn.remote.baseURL") private var remoteBaseURL = "http://192.168.68.72:8765"
     @AppStorage("saturn.hardware.override") private var hardwareOverride = "auto"
@@ -30,10 +31,12 @@ struct SettingsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                Label("Ajustes", systemImage: "gearshape")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(palette.tx.color)
+            VStack(alignment: .leading, spacing: 18) {
+                SaturnSectionTitle(
+                    title: "Ajustes",
+                    subtitle: "Apariencia, hardware Apple Silicon y servidor remoto",
+                    spec: spec
+                )
 
                 appearanceSection
                 hardwareSection
@@ -48,60 +51,71 @@ struct SettingsView: View {
 
     private var appearanceSection: some View {
         settingsCard(title: "Apariencia y temas oficiales (§5)", icon: "paintpalette") {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Text("Modo:")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(spec.bodyFont(size: 12, weight: .medium))
                     .foregroundStyle(palette.mu.color)
-                Picker("Modo", selection: $selectedMode) {
-                    ForEach(AppearanceMode.allCases, id: \.self) { m in
-                        Text(m.displayName).tag(m)
+                ForEach(AppearanceMode.allCases, id: \.self) { m in
+                    SaturnChipButton(
+                        title: m.displayName,
+                        systemImage: m == .dark ? "moon.fill" : "sun.max.fill",
+                        isActive: selectedMode == m,
+                        spec: spec,
+                        compact: true
+                    ) {
+                        selectedMode = m
                     }
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 170)
                 Spacer()
-                Button("Abrir carpeta de temas custom") {
-                    openCustomThemesFolder()
-                }
-                .buttonStyle(.plain)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(palette.acc1.color)
+                SaturnChipButton(
+                    title: "Carpeta temas custom",
+                    systemImage: "folder",
+                    isActive: false,
+                    spec: spec,
+                    compact: true,
+                    action: openCustomThemesFolder
+                )
             }
 
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 170, maximum: 220), spacing: 10)], spacing: 10) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 175, maximum: 230), spacing: 12)], spacing: 12) {
                 ForEach(ThemeKind.allCases, id: \.self) { kind in
                     let preview = SaturnTheme.palette(kind: kind, mode: selectedMode)
+                    let previewSpec = SaturnThemeSpec(kind: kind, mode: selectedMode, palette: preview)
                     let isSelected = selectedKind == kind
                     Button(action: { selectedKind = kind }) {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack(spacing: 6) {
-                                Circle().fill(preview.appBg.color).frame(width: 16, height: 16)
+                                Circle().fill(preview.appBg.color).frame(width: 15, height: 15)
                                     .overlay(Circle().stroke(preview.tx.color.opacity(0.4), lineWidth: 1))
-                                Circle().fill(preview.acc1.color).frame(width: 16, height: 16)
-                                Circle().fill(preview.acc2.color).frame(width: 16, height: 16)
+                                Circle().fill(preview.acc1.color).frame(width: 15, height: 15)
+                                Circle().fill(preview.acc2.color).frame(width: 15, height: 15)
                                 Spacer()
                                 if isSelected {
                                     Image(systemName: "checkmark.circle.fill")
-                                        .foregroundStyle(palette.acc1.color)
+                                        .foregroundStyle(preview.acc1.color)
                                 }
                             }
-                            Text(kind.displayName)
-                                .font(.system(size: 12, weight: .semibold))
+                            Text(previewSpec.isVaporwave ? kind.displayName.uppercased() : kind.displayName)
+                                .font(previewSpec.displayFont(size: previewSpec.isHorror ? 15 : 13, weight: .bold))
                                 .foregroundStyle(preview.tx.color)
-                            Text("Contraste WCAG AA ≥ 4,5:1")
-                                .font(.system(size: 10))
+                                .lineLimit(1)
+                            Text("WCAG AA ≥ 4,5:1")
+                                .font(previewSpec.bodyFont(size: 10))
                                 .foregroundStyle(preview.mu.color)
                         }
-                        .padding(10)
-                        .background(
-                            RoundedRectangle(cornerRadius: 10)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background {
+                            let shape = RoundedRectangle(cornerRadius: previewSpec.innerCardRadius, style: .continuous)
+                            shape
                                 .fill(preview.appBg.color)
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 10)
-                                        .stroke(isSelected ? palette.acc1.color : preview.mu.color.opacity(0.3), lineWidth: isSelected ? 2 : 1)
+                                    shape.stroke(
+                                        isSelected ? palette.acc1.color : preview.mu.color.opacity(0.28),
+                                        lineWidth: isSelected ? 2 : 1
+                                    )
                                 )
-                        )
+                        }
                     }
                     .buttonStyle(.plain)
                 }
@@ -113,35 +127,38 @@ struct SettingsView: View {
 
     private var hardwareSection: some View {
         settingsCard(title: "Perfil de hardware Apple Silicon (§2.2)", icon: "cpu") {
-            HStack(spacing: 12) {
-                Text("Perfil:")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(palette.mu.color)
-                Picker("Perfil", selection: $hardwareOverride) {
-                    Text("Automático (\(hardware.tier.displayName))").tag("auto")
-                    Text("Ligero (1,8 GiB)").tag("lightweight")
-                    Text("Equilibrado (3,5 GiB)").tag("balanced")
-                    Text("Completo (6,0 GiB)").tag("full")
-                    Text("Híbrido Remoto (≤ 350 MB)").tag("remote")
+            HStack(spacing: 8) {
+                ForEach([
+                    ("auto", "Automático"),
+                    ("lightweight", "Ligero 1,8 GiB"),
+                    ("balanced", "Equilibrado"),
+                    ("remote", "Híbrido Remoto"),
+                ], id: \.0) { id, label in
+                    SaturnChipButton(
+                        title: label,
+                        isActive: hardwareOverride == id,
+                        spec: spec,
+                        compact: true
+                    ) {
+                        hardwareOverride = id
+                    }
                 }
-                .labelsHidden()
-                .frame(maxWidth: 260)
 
                 Spacer()
 
-                Button(action: { store.releaseRAMCachesNow() }) {
-                    Label("Liberar caché RAM", systemImage: "memorychip")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(palette.tx.color)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Capsule().fill(palette.mu.color.opacity(0.18)))
+                SaturnChipButton(
+                    title: "Liberar caché RAM",
+                    systemImage: "memorychip",
+                    isActive: false,
+                    spec: spec,
+                    compact: true
+                ) {
+                    store.releaseRAMCachesNow()
                 }
-                .buttonStyle(.plain)
             }
 
-            Text("Detectado: \(String(format: "%.0f GB", Double(hardware.detectedRAMBytes) / Double(1 << 30))) RAM unificada · Techo IA \(String(format: "%.1f GiB", hardware.ramCeilingGiB)) · \(hardware.aiWorkers) worker(s) IA · \(hardware.thumbnailWorkers) workers miniaturas.")
-                .font(.caption)
+            Text("Detectado: \(hardware.tier.displayName) · \(String(format: "%.0f GB", Double(hardware.detectedRAMBytes) / Double(1 << 30))) RAM unificada · Techo IA \(String(format: "%.1f GiB", hardware.ramCeilingGiB)) · \(hardware.aiWorkers) worker(s) IA · \(hardware.thumbnailWorkers) workers miniaturas.")
+                .font(spec.bodyFont(size: 11.5))
                 .foregroundStyle(palette.mu.color)
         }
     }
@@ -152,61 +169,84 @@ struct SettingsView: View {
         settingsCard(title: "Cliente Remoto Saturn — PC RTX 5070 Ti (§6)", icon: "network") {
             HStack(spacing: 10) {
                 TextField("URL del servidor (p.ej. http://192.168.68.72:8765)", text: $remoteBaseURL)
-                    .textFieldStyle(.roundedBorder)
-                SecureField("PIN", text: $remotePIN)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 110)
+                    .textFieldStyle(.plain)
+                    .font(spec.bodyFont(size: 12))
+                    .foregroundStyle(palette.tx.color)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(
+                        RoundedRectangle(cornerRadius: min(10, spec.innerCardRadius), style: .continuous)
+                            .fill(spec.surfaceSoft)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: min(10, spec.innerCardRadius), style: .continuous)
+                                    .stroke(spec.borderColor, lineWidth: 1)
+                            )
+                    )
 
-                Button(action: connectToRemoteServer) {
-                    Label(isConnectingRemote ? "Conectando…" : "Conectar", systemImage: "link")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(palette.accInk.color)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(Capsule().fill(palette.acc1.color))
+                SecureField("PIN", text: $remotePIN)
+                    .textFieldStyle(.plain)
+                    .font(spec.bodyFont(size: 12))
+                    .foregroundStyle(palette.tx.color)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .frame(width: 110)
+                    .background(
+                        RoundedRectangle(cornerRadius: min(10, spec.innerCardRadius), style: .continuous)
+                            .fill(spec.surfaceSoft)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: min(10, spec.innerCardRadius), style: .continuous)
+                                    .stroke(spec.borderColor, lineWidth: 1)
+                            )
+                    )
+
+                SaturnChipButton(
+                    title: isConnectingRemote ? "Conectando…" : "Conectar",
+                    systemImage: "link",
+                    isActive: true,
+                    spec: spec
+                ) {
+                    guard !isConnectingRemote, !remoteBaseURL.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+                    connectToRemoteServer()
                 }
-                .buttonStyle(.plain)
-                .disabled(isConnectingRemote || remoteBaseURL.trimmingCharacters(in: .whitespaces).isEmpty)
+                .opacity((isConnectingRemote || remoteBaseURL.trimmingCharacters(in: .whitespaces).isEmpty) ? 0.55 : 1)
 
                 if remoteSession?.authenticated == true {
-                    Button("Desconectar") { disconnectRemote() }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(palette.mu.color)
+                    SaturnChipButton(title: "Desconectar", isActive: false, spec: spec, compact: true) {
+                        disconnectRemote()
+                    }
                 }
             }
 
             if let session = remoteSession, session.authenticated {
                 HStack(spacing: 10) {
                     Label("Conectado como \(session.name ?? "Saturn")", systemImage: "checkmark.circle.fill")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(spec.bodyFont(size: 12, weight: .semibold))
                         .foregroundStyle(palette.acc1.color)
                     Text(session.soloLectura ? "Solo lectura" : "Lectura y escritura")
-                        .font(.caption)
+                        .font(spec.bodyFont(size: 11))
                         .foregroundStyle(palette.mu.color)
                     Spacer()
-                    Button(action: loadRemoteGalleryPreview) {
-                        Label("Cargar galería remota", systemImage: "photo.on.rectangle")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(palette.accInk.color)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(Capsule().fill(palette.acc2.color))
-                    }
-                    .buttonStyle(.plain)
+                    SaturnChipButton(
+                        title: "Cargar galería remota",
+                        systemImage: "photo.on.rectangle",
+                        isActive: true,
+                        spec: spec,
+                        compact: true,
+                        action: loadRemoteGalleryPreview
+                    )
                 }
             }
 
             if let remoteStatusText {
                 Text(remoteStatusText)
-                    .font(.caption)
+                    .font(spec.bodyFont(size: 11.5))
                     .foregroundStyle(palette.mu.color)
             }
 
             if !remoteItems.isEmpty {
-                Divider().overlay(palette.mu.color.opacity(0.2))
+                Divider().overlay(spec.borderColor)
                 Text("Elementos remotos (\(remoteItems.count)) — clic para reproducir por streaming:")
-                    .font(.caption.weight(.semibold))
+                    .font(spec.bodyFont(size: 11, weight: .semibold))
                     .foregroundStyle(palette.mu.color)
                 VStack(spacing: 4) {
                     ForEach(Array(remoteItems.prefix(20).enumerated()), id: \.element.id) { idx, item in
@@ -215,17 +255,17 @@ struct SettingsView: View {
                                 Image(systemName: item.isVideo ? "play.circle.fill" : "photo")
                                     .foregroundStyle(palette.acc1.color)
                                 Text(item.title)
-                                    .font(.system(size: 12))
+                                    .font(spec.bodyFont(size: 12))
                                     .foregroundStyle(palette.tx.color)
                                     .lineLimit(1)
                                 Spacer()
                                 Text(item.isVideo ? "Streaming" : "Remoto")
-                                    .font(.system(size: 10, weight: .medium))
+                                    .font(spec.bodyFont(size: 10, weight: .medium))
                                     .foregroundStyle(palette.mu.color)
                             }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 5)
-                            .background(RoundedRectangle(cornerRadius: 6).fill(palette.mu.color.opacity(0.08)))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(spec.surfaceSoft))
                         }
                         .buttonStyle(.plain)
                     }
@@ -237,22 +277,25 @@ struct SettingsView: View {
     // MARK: - 4. Catálogo y carpetas
 
     private var storageSection: some View {
-        settingsCard(title: "Catálogo local (`catalog.db`)", icon: "cylinder.split.1x2") {
+        settingsCard(title: "Catálogo local (catalog.db)", icon: "cylinder.split.1x2") {
             HStack {
                 Text(CatalogStore.defaultCatalogPath)
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(palette.mu.color)
                     .textSelection(.enabled)
                 Spacer()
-                Button("Mostrar en Finder") {
+                SaturnChipButton(
+                    title: "Mostrar en Finder",
+                    systemImage: "folder",
+                    isActive: false,
+                    spec: spec,
+                    compact: true
+                ) {
                     NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: CatalogStore.defaultCatalogPath)])
                 }
-                .buttonStyle(.plain)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(palette.acc1.color)
             }
             Text("Carpetas vinculadas: \(store.linkedFolders.count) · Archivos indexados: \(store.facets.active)")
-                .font(.caption)
+                .font(spec.bodyFont(size: 11.5))
                 .monospacedDigit()
                 .foregroundStyle(palette.mu.color)
         }
@@ -265,17 +308,13 @@ struct SettingsView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Label(title, systemImage: icon)
-                .font(.headline)
+                .font(spec.bodyFont(size: 14, weight: .semibold))
                 .foregroundStyle(palette.tx.color)
             content()
         }
-        .padding(14)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 14)
-                .fill(palette.mu.color.opacity(0.08))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.mu.color.opacity(0.2), lineWidth: 1))
-        )
+        .saturnPanel(spec, radius: spec.innerCardRadius)
     }
 
     // MARK: - Acciones remotas

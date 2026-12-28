@@ -30,12 +30,15 @@ let package = Package(
         .target(name: "SaturnCore"),
         // 5 Temas (claro/oscuro), tokens WCAG AA, modificadores SwiftUI/AppKit (§3)
         .target(name: "SaturnDesign"),
-        // Ejecutable macOS: @main App + menú nativo + M3–M7 (§3, SaturnApp/)
+        // Ejecutable macOS: @main App + menú nativo + M3–M8 (§3, SaturnApp/)
         .executableTarget(
             name: "SaturnApp",
             dependencies: [
                 "SaturnCore", "SaturnDesign", "SaturnStorage", "SaturnMedia", "SaturnAI", "SaturnRemote",
                 .product(name: "GRDB", package: "grdb.swift"),
+            ],
+            resources: [
+                .copy("Resources"),
             ]
         ),
         // Hito M1 (§7): catálogo SQLite compatible 1:1 con Windows (GRDB + DDL §4).

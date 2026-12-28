@@ -3,48 +3,51 @@ import SwiftUI
 import SaturnCore
 import SaturnDesign
 
-// Hito M6 (§7): vista Informe — estadísticas rápidas del catálogo, desglose de temáticas
-// detectadas por Apple Vision, estado de hardware/térmico M1 y lanzador de análisis IA.
+// Hito M6 (§7) + Paridad 1:1 Saturn Windows: vista Informe con tarjetas `.saturnPanel`,
+// tipografía display por tema, barras de temática en gradiente `acc1 → acc2` y estado M1.
 
 struct ReportView: View {
     @ObservedObject var store: CatalogStore
-    let palette: ThemePalette
+    let spec: SaturnThemeSpec
 
+    private var palette: ThemePalette { spec.palette }
     private let hardware = HardwareProfile.machine
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                HStack(spacing: 12) {
-                    Label("Informe de biblioteca", systemImage: "chart.bar")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(palette.tx.color)
+                HStack(alignment: .center, spacing: 12) {
+                    SaturnSectionTitle(
+                        title: "Informe",
+                        subtitle: "Estadísticas rápidas del catálogo, temáticas Vision y perfil M1",
+                        spec: spec
+                    )
                     Spacer()
 
-                    Button(action: { store.refreshReportSnapshot() }) {
-                        Label("Actualizar", systemImage: "arrow.clockwise")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(palette.tx.color)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(Capsule().fill(palette.mu.color.opacity(0.16)))
+                    SaturnChipButton(
+                        title: "Actualizar",
+                        systemImage: "arrow.clockwise",
+                        isActive: false,
+                        spec: spec,
+                        compact: true
+                    ) {
+                        store.refreshReportSnapshot()
                     }
-                    .buttonStyle(.plain)
 
-                    Button(action: { store.runLibraryAIAnalysis() }) {
-                        Label("Analizar biblioteca (Vision + Calidad)", systemImage: "sparkles")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(palette.accInk.color)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(Capsule().fill(palette.acc1.color))
+                    SaturnChipButton(
+                        title: "Analizar biblioteca",
+                        systemImage: "sparkles",
+                        isActive: true,
+                        spec: spec
+                    ) {
+                        guard store.activeJobProgress == nil else { return }
+                        store.runLibraryAIAnalysis()
                     }
-                    .buttonStyle(.plain)
-                    .disabled(store.activeJobProgress != nil)
+                    .opacity(store.activeJobProgress != nil ? 0.55 : 1)
                 }
 
                 // Tarjetas de métricas principales (§3 DESIGN_SYSTEM.md: --fs-2xl tabular)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 170, maximum: 230), spacing: 12)], spacing: 12) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 175, maximum: 235), spacing: 14)], spacing: 14) {
                     metricCard("Elementos activos", "\(store.reportSnapshot.activeCount)", icon: "photo.stack")
                     metricCard("Fotografías", "\(store.reportSnapshot.photoCount)", icon: "photo")
                     metricCard("Vídeos", "\(store.reportSnapshot.videoCount)", icon: "film")
@@ -56,22 +59,22 @@ struct ReportView: View {
                 }
 
                 // Desglose por temática (Apple Vision)
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 12) {
                     Label("Temáticas detectadas (Apple Vision ANE)", systemImage: "tag")
-                        .font(.headline)
+                        .font(spec.bodyFont(size: 14, weight: .semibold))
                         .foregroundStyle(palette.tx.color)
 
                     if store.reportSnapshot.categoryBreakdown.isEmpty {
                         Text("Sin análisis registrados todavía. Pulsa «Analizar biblioteca» para clasificar tus fotos con Vision y calcular nitidez/exposición con Accelerate.")
-                            .font(.callout)
+                            .font(spec.bodyFont(size: 12.5))
                             .foregroundStyle(palette.mu.color)
                     } else {
                         let maxCount = max(1, store.reportSnapshot.categoryBreakdown.map(\.count).max() ?? 1)
-                        VStack(spacing: 8) {
+                        VStack(spacing: 9) {
                             ForEach(store.reportSnapshot.categoryBreakdown, id: \.category) { entry in
                                 HStack(spacing: 10) {
                                     Text(entry.category)
-                                        .font(.system(size: 12, weight: .medium))
+                                        .font(spec.bodyFont(size: 12, weight: .medium))
                                         .foregroundStyle(palette.tx.color)
                                         .frame(width: 165, alignment: .leading)
                                     GeometryReader { geo in
@@ -79,13 +82,19 @@ struct ReportView: View {
                                         ZStack(alignment: .leading) {
                                             Capsule().fill(palette.mu.color.opacity(0.16))
                                             Capsule()
-                                                .fill(palette.acc1.color)
-                                                .frame(width: max(6, geo.size.width * ratio))
+                                                .fill(
+                                                    LinearGradient(
+                                                        colors: [palette.acc1.color, palette.acc2.color],
+                                                        startPoint: .leading,
+                                                        endPoint: .trailing
+                                                    )
+                                                )
+                                                .frame(width: max(8, geo.size.width * ratio))
                                         }
                                     }
                                     .frame(height: 8)
                                     Text("\(entry.count)")
-                                        .font(.system(size: 12, weight: .semibold))
+                                        .font(spec.bodyFont(size: 12, weight: .semibold))
                                         .monospacedDigit()
                                         .foregroundStyle(palette.mu.color)
                                         .frame(width: 44, alignment: .trailing)
@@ -94,19 +103,15 @@ struct ReportView: View {
                         }
                     }
                 }
-                .padding(14)
-                .background(
-                    RoundedRectangle(cornerRadius: 14)
-                        .fill(palette.mu.color.opacity(0.08))
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.mu.color.opacity(0.2), lineWidth: 1))
-                )
+                .padding(16)
+                .saturnPanel(spec, radius: spec.innerCardRadius)
 
                 // Perfil de hardware y presupuesto térmico M1 (§2.2 / §2.4)
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 10) {
                     Label("Perfil de hardware activo", systemImage: "desktopcomputer")
-                        .font(.headline)
+                        .font(spec.bodyFont(size: 14, weight: .semibold))
                         .foregroundStyle(palette.tx.color)
-                    HStack(spacing: 18) {
+                    HStack(spacing: 20) {
                         hwPill("Perfil", hardware.tier.displayName)
                         hwPill("RAM física", String(format: "%.0f GB", Double(hardware.detectedRAMBytes) / Double(1 << 30)))
                         hwPill("Techo IA", String(format: "%.1f GiB", hardware.ramCeilingGiB))
@@ -114,12 +119,8 @@ struct ReportView: View {
                         hwPill("Térmica", thermalLabel(ProcessInfo.processInfo.thermalState))
                     }
                 }
-                .padding(14)
-                .background(
-                    RoundedRectangle(cornerRadius: 14)
-                        .fill(palette.mu.color.opacity(0.08))
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.mu.color.opacity(0.2), lineWidth: 1))
-                )
+                .padding(16)
+                .saturnPanel(spec, radius: spec.innerCardRadius)
             }
             .padding(18)
         }
@@ -134,31 +135,27 @@ struct ReportView: View {
                 Image(systemName: icon)
                     .font(.system(size: 13))
                     .foregroundStyle(palette.acc1.color)
-                Text(title)
-                    .font(.system(size: 11, weight: .medium))
+                Text(spec.isVaporwave ? title.uppercased() : title)
+                    .font(spec.bodyFont(size: 11, weight: .medium))
                     .foregroundStyle(palette.mu.color)
                 Spacer()
             }
             Text(value)
-                .font(.system(size: 24, weight: .bold))
+                .font(spec.displayFont(size: 24, weight: .bold))
                 .monospacedDigit()
                 .foregroundStyle(palette.tx.color)
         }
         .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: 14)
-                .fill(palette.mu.color.opacity(0.09))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.mu.color.opacity(0.2), lineWidth: 1))
-        )
+        .saturnPanel(spec, radius: spec.innerCardRadius)
     }
 
     private func hwPill(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label)
-                .font(.system(size: 10, weight: .medium))
+                .font(spec.bodyFont(size: 10, weight: .medium))
                 .foregroundStyle(palette.mu.color)
             Text(value)
-                .font(.system(size: 12, weight: .semibold))
+                .font(spec.bodyFont(size: 12, weight: .semibold))
                 .monospacedDigit()
                 .foregroundStyle(palette.tx.color)
         }
