@@ -149,7 +149,7 @@ SaturnMac/
 
 ## 4. Contrato Exacto de Base de Datos (`catalog.db`)
 
-Saturn macOS debe usar el **mismo esquema SQLite** que Saturn Windows (`src/visionai/core/catalog.py`) con `PRAGMA journal_mode = WAL`, `PRAGMA synchronous = NORMAL`, `PRAGMA foreign_keys = ON`, `PRAGMA temp_store = MEMORY`, `PRAGMA cache_size = -16000` (16 MB en M1 8 GB).
+Saturn macOS debe usar el **mismo esquema SQLite** que Saturn Windows. El esquema vive repartido en varios módulos que comparten la misma conexión de `catalog.db`: `src/visionai/core/catalog.py` (tablas base, migraciones e índices), `src/visionai/core/duplicates.py` (`duplicate_fingerprints`), `src/visionai/core/library_analysis.py` (`library_analysis_state`) y `src/visionai/gui_web/api_gestor.py` (`trashed_folders`, `user_folders`). PRAGMAs de conexión: `PRAGMA journal_mode = WAL`, `PRAGMA synchronous = NORMAL`, `PRAGMA foreign_keys = ON`, `PRAGMA temp_store = MEMORY`, `PRAGMA busy_timeout = 15000`, `PRAGMA mmap_size = 134217728` (128 MB; reducible en el perfil Ligero) y `PRAGMA cache_size = -16000` (16 MB en M1 8 GB; el Windows usa -32000).
 
 ```sql
 CREATE TABLE IF NOT EXISTS files (
@@ -227,7 +227,7 @@ CREATE TABLE IF NOT EXISTS album_files (
 
 CREATE TABLE IF NOT EXISTS embeddings (
     file_id INTEGER NOT NULL REFERENCES files(id),
-    kind TEXT NOT NULL,                  -- 'vision_fp' | 'mobileclip' | 'face_<id>' | 'dino' | 'siglip2'
+    kind TEXT NOT NULL,                  -- Windows guarda: 'dino' | 'clip' | 'phash' | 'face:<link_id>'; el porteo Mac puede añadir sus propios kinds (ej. 'mobileclip')
     blob BLOB,                           -- Float32 little-endian L2-normalizado (o archivo VNFeaturePrint)
     PRIMARY KEY (file_id, kind)
 );
@@ -254,11 +254,31 @@ CREATE TABLE IF NOT EXISTS library_analysis_suggestions (
     PRIMARY KEY (file_id, label)
 );
 
+-- Estado incremental del análisis de biblioteca (lo crea `core/library_analysis.py`)
+CREATE TABLE IF NOT EXISTS library_analysis_state (
+    file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    signature TEXT NOT NULL,
+    mtime_ns INTEGER NOT NULL,
+    size INTEGER NOT NULL,
+    PRIMARY KEY (file_id, kind)
+);
+
 CREATE TABLE IF NOT EXISTS dup_keeps (
     file_id INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
     path TEXT NOT NULL,
     hash TEXT,
     decided_at REAL NOT NULL
+);
+
+-- Huellas de duplicados (las crea `core/duplicates.py` sobre la misma conexión)
+CREATE TABLE IF NOT EXISTS duplicate_fingerprints (
+    file_id INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
+    signature TEXT NOT NULL,
+    partial TEXT,
+    full TEXT,
+    visual BLOB,
+    path TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS custom_tematicas (
@@ -283,6 +303,17 @@ CREATE TABLE IF NOT EXISTS excluded_folders (
     excluded_at REAL NOT NULL
 );
 
+-- Carpetas en papelera y creadas por el usuario (las crea `gui_web/api_gestor.py`)
+CREATE TABLE IF NOT EXISTS trashed_folders (
+    path TEXT PRIMARY KEY,
+    trashed_at REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS user_folders (
+    path TEXT PRIMARY KEY,
+    created_at REAL NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS enhanced_links (
     file_id INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
     parent_file_id INTEGER REFERENCES files(id) ON DELETE SET NULL,
@@ -295,11 +326,24 @@ CREATE TABLE IF NOT EXISTS file_revisado (
     reviewed_at REAL NOT NULL
 );
 
--- Búsqueda instantánea por ruta/nombre (FTS5)
+-- Búsqueda instantánea por ruta/nombre (FTS5 trigram). En Windows se crea BAJO DEMANDA
+-- (`Catalog.ensure_fts()`) y se sincroniza con estos 3 triggers; el tokenizado es
+-- `trigram` (coincide con Windows), NO `unicode61`.
 CREATE VIRTUAL TABLE IF NOT EXISTS files_fts USING fts5(
     path,
-    tokenize='unicode61 remove_diacritics 2'
+    tokenize='trigram'
 );
+
+CREATE TRIGGER IF NOT EXISTS files_fts_ai AFTER INSERT ON files BEGIN
+    INSERT INTO files_fts(rowid, path) VALUES (new.id, COALESCE(new.path, ''));
+END;
+CREATE TRIGGER IF NOT EXISTS files_fts_ad AFTER DELETE ON files BEGIN
+    DELETE FROM files_fts WHERE rowid = old.id;
+END;
+CREATE TRIGGER IF NOT EXISTS files_fts_au AFTER UPDATE OF path ON files BEGIN
+    DELETE FROM files_fts WHERE rowid = old.id;
+    INSERT INTO files_fts(rowid, path) VALUES (new.id, COALESCE(new.path, ''));
+END;
 
 -- Índices obligatorios (garantizan < 10 ms en 100.000+ filas)
 CREATE INDEX IF NOT EXISTS idx_files_trash_mtime_id ON files(in_trash, mtime, id);
@@ -368,6 +412,8 @@ Para tareas pesadas (SeedVR2, 4x-UltraSharp 4K, indexado de 100k fotos con SigLI
 ## 7. Hoja de Ruta Atómica en 9 Hitos (M0 → M8) para Qwen / Inkling
 
 > **Cómo usar esta hoja de ruta:** completa un hito a la vez. No avances al siguiente hasta que el **Criterio de Aceptación** esté 100 % en verde.
+>
+> **Estado (27-dic-2026):** Hito M0 escrito en `SaturnMac/` de este repo (único paquete SPM; ver su README). Pendiente: compilar y pasar tests en el MacBook Air M1 (`swift build && swift test`).
 
 ### Hito M0 — Proyecto Base, `HardwareProfile` y Sistema de Diseño
 - **Objetivo:** crear el proyecto Swift Package + app macOS ejecutable con los 5 temas (claro/oscuro) y detección de hardware (M1 8 GB → perfil Ligero automático).
@@ -381,7 +427,7 @@ Para tareas pesadas (SeedVR2, 4x-UltraSharp 4K, indexado de 100k fotos con SigLI
 - **Archivos:** `SaturnStorage/CatalogDB.swift`, `SaturnStorage/CatalogModels.swift`, `SaturnStorage/CatalogQueries.swift`, `SaturnStorage/UndoManagerStore.swift`.
 - **Aceptación:** `swift test` pasa CRUD de archivos, álbumes, personas, temáticas, papelera reversible y `Cmd+Z`; test de rendimiento con 20.000 filas sintéticas: `listar(limit: 120)` < 10 ms y FTS5 < 15 ms.
 - **Prompt para Qwen/Inkling:**
-  > «Ejecuta el Hito M1. Implementa `SaturnStorage` usando GRDB.swift con el DDL exacto de la Sección 4 (`files`, `persons`, `face_links`, `albums`, `album_files`, `analyses`, `embeddings`, `custom_tematicas`, `file_tematica_override`, `linked_folders`, `excluded_folders`, `dup_keeps`, `corrections`, `files_fts` y todos sus índices). Implementa caché rápida por `PRAGMA data_version`, paginación con filtros (favorito, vídeo, imagen, categoría, álbum, persona, orden reciente/antigua/nombre/peso/temática) y deshacer. Escribe tests completos en `SaturnStorageTests`.»
+  > «Ejecuta el Hito M1. Implementa `SaturnStorage` usando GRDB.swift con el DDL exacto de la Sección 4 (`files`, `persons`, `face_links`, `albums`, `album_files`, `analyses`, `embeddings`, `custom_tematicas`, `file_tematica_override`, `linked_folders`, `excluded_folders`, `dup_keeps`, `corrections`, `duplicate_fingerprints`, `library_analysis_state`, `trashed_folders`, `user_folders`, `files_fts` con sus 3 triggers y todos sus índices). Implementa caché rápida por `PRAGMA data_version`, paginación con filtros (favorito, vídeo, imagen, categoría, álbum, persona, orden reciente/antigua/nombre/peso/temática) y deshacer. Escribe tests completos en `SaturnStorageTests`.»
 
 ### Hito M2 — `SaturnMedia`: Escáner Rápido, `FSEvents` y Caché de Miniaturas
 - **Objetivo:** vincular carpetas con Security-Scoped Bookmarks, escanear fotos/vídeos de forma incremental, vigilar cambios en disco con `FSEvents` y generar miniaturas instantáneas con `ImageIO` + `AVAssetImageGenerator` respetando un techo estricto de RAM.

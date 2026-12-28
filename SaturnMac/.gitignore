@@ -1,0 +1,8 @@
+# SwiftPM / Xcode
+.build/
+.swiftpm/
+
+# macOS
+.DS_Store
+
+# Nota: Package.resolved SÍ se versiona a propósito (reproducibilidad de GRDB 7).
