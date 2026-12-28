@@ -23,14 +23,15 @@ struct SizeControlBar: View {
     var body: some View {
         HStack(spacing: 10) {
             SaturnChipButton(
-                title: mode == .gridPerfect ? "Cuadrícula 1:1" : "Proporción real",
-                systemImage: mode == .gridPerfect ? "square.grid.2x2.fill" : "rectangle.3.group",
+                title: "Cuadrícula",
+                systemImage: mode == .gridPerfect ? "square.grid.2x2.fill" : "square.grid.2x2",
                 isActive: mode == .gridPerfect,
                 spec: spec,
                 compact: true
             ) {
                 mode = (mode == .gridPerfect) ? .masonry : .gridPerfect
             }
+            .help(mode == .gridPerfect ? "Cuadrícula 1:1 activa (pulsa para Proporción real)" : "Proporción real activa (pulsa para Cuadrícula 1:1)")
 
             Rectangle()
                 .fill(spec.borderColor == .clear ? spec.palette.mu.color.opacity(0.28) : spec.borderColor)

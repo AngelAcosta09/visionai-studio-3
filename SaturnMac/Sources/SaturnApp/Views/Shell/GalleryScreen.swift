@@ -245,6 +245,7 @@ struct GalleryScreen: View {
                         onOpenDemoInViewer?(items, index)
                     }
                 })
+            .padding(.horizontal, 16)
         }
         .overlay(alignment: .bottom) {
             if !selection.isEmpty {

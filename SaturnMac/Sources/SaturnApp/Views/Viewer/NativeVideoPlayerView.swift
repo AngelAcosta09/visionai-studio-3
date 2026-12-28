@@ -207,9 +207,11 @@ struct VideoControlBar: View {
                     .foregroundStyle(palette.tx.color)
                     .frame(minWidth: 42, alignment: .trailing)
 
-                Slider(
+                VideoThemedSlider(
                     value: scrubBinding,
-                    in: 0...sliderUpperBound,
+                    upperBound: sliderUpperBound,
+                    palette: palette,
+                    disabled: playerCore.durationSeconds <= 0,
                     onEditingChanged: { editing in
                         if editing {
                             playerCore.beginScrubbing()
@@ -218,8 +220,6 @@ struct VideoControlBar: View {
                         }
                     }
                 )
-                .tint(palette.acc1.color)
-                .disabled(playerCore.durationSeconds <= 0)
 
                 Text(ViewerGeometry.formatTime(playerCore.durationSeconds))
                     .font(.system(size: 11, weight: .medium))
@@ -296,9 +296,14 @@ struct VideoControlBar: View {
                     .foregroundStyle(palette.tx.color)
                     .help(playerCore.isMuted ? "Activar sonido" : "Silenciar")
 
-                    Slider(value: volumeBinding, in: 0...1)
-                        .frame(width: 84)
-                        .tint(palette.acc1.color)
+                    VideoThemedSlider(
+                        value: volumeBinding,
+                        upperBound: 1.0,
+                        palette: palette,
+                        disabled: false,
+                        onEditingChanged: { _ in }
+                    )
+                    .frame(width: 84)
                 }
 
                 Button(action: onToggleFullscreen) {
@@ -328,5 +333,73 @@ struct VideoControlBar: View {
             return "speaker.wave.1.fill"
         }
         return "speaker.wave.2.fill"
+    }
+}
+
+/// Slider propio tematizado para línea de tiempo y volumen del reproductor (soporta
+/// `onEditingChanged` para chase-seek suave sin el knob genérico de macOS).
+private struct VideoThemedSlider: View {
+    @Binding var value: Double
+    let upperBound: Double
+    let palette: ThemePalette
+    let disabled: Bool
+    let onEditingChanged: (Bool) -> Void
+    @State private var isDragging = false
+
+    private var progress: CGFloat {
+        guard upperBound > 0 else { return 0 }
+        return CGFloat(max(0, min(1, value / upperBound)))
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = max(1, geo.size.width)
+            let thumb: CGFloat = isDragging ? 15 : 13
+            let usable = max(1, w - thumb)
+            let xPos = progress * usable
+
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(palette.mu.color.opacity(0.24))
+                    .frame(height: 4)
+                Capsule()
+                    .fill(
+                        LinearGradient(
+                            colors: [palette.acc1.color, palette.acc2.color],
+                            startPoint: .leading, endPoint: .trailing
+                        )
+                    )
+                    .frame(width: max(4, xPos + thumb * 0.5), height: 4)
+                Circle()
+                    .fill(palette.acc1.color)
+                    .frame(width: thumb, height: thumb)
+                    .overlay(Circle().stroke(palette.appBg.color, lineWidth: 2))
+                    .shadow(color: palette.acc1.color.opacity(0.45), radius: 3)
+                    .offset(x: xPos)
+            }
+            .frame(height: 22)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        guard !disabled else { return }
+                        if !isDragging {
+                            isDragging = true
+                            onEditingChanged(true)
+                        }
+                        let pct = max(0, min(1, (drag.location.x - thumb * 0.5) / usable))
+                        value = Double(pct) * upperBound
+                    }
+                    .onEnded { _ in
+                        guard !disabled else { return }
+                        if isDragging {
+                            isDragging = false
+                            onEditingChanged(false)
+                        }
+                    }
+            )
+        }
+        .frame(height: 22)
+        .opacity(disabled ? 0.45 : 1.0)
     }
 }

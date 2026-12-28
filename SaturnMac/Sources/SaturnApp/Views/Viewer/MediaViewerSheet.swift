@@ -121,12 +121,14 @@ struct MediaViewerSheet: View {
             Button(action: closeViewer) {
                 Label("Cerrar", systemImage: "xmark")
                     .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(palette.tx.color)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(palette.mu.color.opacity(0.18)))
+                    .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .foregroundStyle(palette.tx.color)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(Capsule().fill(palette.mu.color.opacity(0.16)))
+            .fixedSize()
             .help("Cerrar visor (Esc)")
 
             if let item = currentItem {
@@ -135,56 +137,67 @@ struct MediaViewerSheet: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(palette.tx.color)
                         .lineLimit(1)
+                        .truncationMode(.middle)
                     Text(navigation.positionLabel)
                         .font(.system(size: 11))
                         .monospacedDigit()
                         .foregroundStyle(palette.mu.color)
                 }
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            } else {
+                Spacer(minLength: 12)
             }
-
-            Spacer(minLength: 12)
 
             if currentItem?.kind == .photo {
                 photoZoomControls
             }
 
-            // Interruptor explícito de recuadros faciales (ocultos por defecto, §5 y §7 M4).
-            Button(action: { faceState.toggleUserBoxes() }) {
-                Label(
-                    faceState.effectiveShowBoxes ? "Ocultar recuadros" : "Mostrar recuadros",
-                    systemImage: faceState.effectiveShowBoxes ? "faceid" : "viewfinder"
-                )
-                .font(.system(size: 12, weight: .medium))
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(
-                Capsule().fill(
-                    faceState.effectiveShowBoxes ? palette.acc1.color : palette.mu.color.opacity(0.16))
-            )
-            .foregroundStyle(faceState.effectiveShowBoxes ? palette.accInk.color : palette.tx.color)
-            .help("Mostrar u ocultar recuadros faciales (B)")
-
-            Button(action: { faceState.setDrawingManualBox(!faceState.isDrawingManualBox) }) {
-                Label("Marcar rostro", systemImage: "plus.viewfinder")
+            // En la barra superior usamos botones compactos para no duplicar las píldoras
+            // del panel derecho y dejar más espacio al título del archivo.
+            if !showDetailsPanel {
+                Button(action: { faceState.toggleUserBoxes() }) {
+                    Label(
+                        faceState.effectiveShowBoxes ? "Ocultar recuadros" : "Mostrar recuadros",
+                        systemImage: faceState.effectiveShowBoxes ? "faceid" : "viewfinder"
+                    )
                     .font(.system(size: 12, weight: .medium))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(
+                        Capsule().fill(
+                            faceState.effectiveShowBoxes ? palette.acc1.color : palette.mu.color.opacity(0.16))
+                    )
+                    .foregroundStyle(faceState.effectiveShowBoxes ? palette.accInk.color : palette.tx.color)
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+                .help("Mostrar u ocultar recuadros faciales (B)")
+
+                Button(action: { faceState.setDrawingManualBox(!faceState.isDrawingManualBox) }) {
+                    Label("Marcar rostro", systemImage: "plus.viewfinder")
+                        .font(.system(size: 12, weight: .medium))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(
+                            Capsule().fill(
+                                faceState.isDrawingManualBox ? palette.acc2.color : palette.mu.color.opacity(0.16))
+                        )
+                        .foregroundStyle(faceState.isDrawingManualBox ? palette.accInk.color : palette.tx.color)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+                .help("Trazar manualmente una caja facial sobre el medio")
             }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(
-                Capsule().fill(
-                    faceState.isDrawingManualBox ? palette.acc2.color : palette.mu.color.opacity(0.16))
-            )
-            .foregroundStyle(faceState.isDrawingManualBox ? palette.accInk.color : palette.tx.color)
-            .help("Trazar manualmente una caja facial sobre el medio")
 
             if let item = currentItem {
                 Button(action: { toggleFavoriteForCurrent() }) {
                     Image(systemName: item.favorite ? "heart.fill" : "heart")
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(item.favorite ? palette.acc1.color : palette.tx.color)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .help("Favorito (F)")
@@ -194,6 +207,8 @@ struct MediaViewerSheet: View {
                 Image(systemName: "arrow.up.left.and.arrow.down.right")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(palette.tx.color)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .help("Pantalla completa")
@@ -202,12 +217,17 @@ struct MediaViewerSheet: View {
                 Image(systemName: "sidebar.right")
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(showDetailsPanel ? palette.acc1.color : palette.tx.color)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .help("Mostrar u ocultar panel de detalles")
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        // Margen superior libre bajo la franja de arrastre y semáforos de `.hiddenTitleBar`:
+        // garantiza que «Cerrar» y toda la barra reciban clics sin ser interceptados por macOS.
+        .padding(.top, 30)
+        .padding(.bottom, 8)
         .background(palette.appBg.color)
     }
 
@@ -401,6 +421,8 @@ struct MediaViewerSheet: View {
                     metaRow("Tipo", item.kind == .video ? "Vídeo" : "Fotografía")
                     if let res = item.formattedResolution {
                         metaRow("Resolución", res)
+                    } else if item.kind == .video, playerCore.naturalSize.width > 0, playerCore.naturalSize.height > 0 {
+                        metaRow("Resolución", "\(Int(playerCore.naturalSize.width.rounded())) × \(Int(playerCore.naturalSize.height.rounded())) px")
                     }
                     if let size = item.formattedSize {
                         metaRow("Tamaño", size)

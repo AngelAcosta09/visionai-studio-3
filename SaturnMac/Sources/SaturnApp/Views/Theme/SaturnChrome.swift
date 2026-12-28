@@ -396,7 +396,9 @@ struct SaturnChipButton: View {
             .foregroundStyle(foregroundColor)
             .padding(.horizontal, compact ? 9 : 11)
             .padding(.vertical, compact ? 5 : 6)
+            .fixedSize(horizontal: true, vertical: false)
             .background { backgroundShape }
+            .contentShape(RoundedRectangle(cornerRadius: spec.controlRadius, style: .continuous))
         }
         .buttonStyle(.plain)
     }

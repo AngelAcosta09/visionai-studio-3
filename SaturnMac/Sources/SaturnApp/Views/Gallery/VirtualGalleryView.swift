@@ -104,7 +104,7 @@ struct VirtualGalleryView: NSViewRepresentable {
         scrollView.autohidesScrollers = true
         scrollView.drawsBackground = false
         scrollView.automaticallyAdjustsContentInsets = false
-        scrollView.contentInsets = NSEdgeInsets(top: 10, left: 12, bottom: 16, right: 12)
+        scrollView.contentInsets = NSEdgeInsets(top: 4, left: 0, bottom: 16, right: 0)
         return scrollView
     }
 
