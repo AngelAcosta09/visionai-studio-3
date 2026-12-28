@@ -4,25 +4,27 @@ Porteo de Saturn (gestor local de fotos/vídeos, hoy `visionai_v3` en Python/SQL
 macOS 14+ nativo para **MacBook Air M1 8 GB**, según la guía maestra:
 [`docs/SATURN_MACOS_SWIFT_BLUEPRINT.md`](../docs/SATURN_MACOS_SWIFT_BLUEPRINT.md).
 
-**Estado:** Hito M0 escrito (27-dic-2026) — pendiente de compilar/probar en el Mac.
+**Estado:** M0 y M1 **verdes en el MacBook Air M1** (28-dic-2026): `swift build` limpio y
+37/37 tests del runner nativo. Siguiente hito: M2 (`SaturnMedia`).
 
 ## Requisitos (en el MacBook Air)
 - macOS 14 Sonoma o posterior, Apple Silicon (arm64).
-- Xcode 16+ (toolchain Swift 6). Solo frameworks del sistema; **única dependencia
-  externa: GRDB.swift 7** (§3), que se descarga la primera vez que compilas (red una sola vez).
+- Toolchain Swift 6 — basta el Command Line Tools (**no hace falta Xcode**, ni para compilar
+  ni para los tests). Solo frameworks del sistema; **única dependencia externa:
+  GRDB.swift 7** (§3), que se descarga la primera vez que compilas (red una sola vez).
 
 ## Compilar y probar (aceptación de cada hito, §1)
 ```bash
 cd SaturnMac
 swift build          # debe compilar sin errores
-swift test           # suite completa (M0: HardwareProfile + contraste WCAG AA)
+swift run SaturnTestRunner   # suite completa (runner nativo; el CLT no trae XCTest)
 swift run            # ejecuta la app (ventana demo del Hito M0)
 ```
 
 ## Estructura y desviación respecto a §3
 El blueprint describe un workspace Xcode con `Packages/SaturnKit` local. Aquí el
-Hito M0 usa **un único paquete SPM** en la raíz para que la aceptación sea exactamente
-`swift build && swift test` desde una sola carpeta. Los módulos respetan los nombres de §3:
+Hito M0 usa **un único paquete SPM** en la raíz para que la aceptación sea `swift build` +
+`swift run SaturnTestRunner` desde una sola carpeta. Los módulos respetan los nombres de §3:
 
 | Módulo | Contenido (hitos) |
 |---|---|
@@ -33,12 +35,14 @@ Hito M0 usa **un único paquete SPM** en la raíz para que la aceptación sea ex
 | `SaturnAI` / `SaturnRemote` | Coordinador CoreML/Vision (M6), cliente LAN/Tailscale a la RTX 5070 Ti (M7) |
 | `SaturnApp` | Ejecutable macOS: shell, galería NSCollectionView (M3+), visor/vídeo (M4)… |
 
-El `.xcodeproj`/workspace se genera en M8 (empaquetado `.app`/`.dmg`). Los tests de Core
-viven en `Tests/SaturnCoreTests` (la lista de tests de §3 no los incluye; extensión natural).
+El `.xcodeproj`/workspace se genera en M8 (empaquetado `.app`/`.dmg`). Los tests viven en
+`Sources/SaturnTestRunner/`: suites por módulo (HardwareProfile, ThemeContrast, CRUD/queries/
+rendimiento y relaciones/deshacer de SaturnStorage) con un TestKit propio — el CLT del Mac no
+incluye XCTest ni el módulo Testing (decisión aprobada el 28-dic-2026).
 
 ## Hitos (§7)
-- [x] **M0** — Código escrito: paquete base, `HardwareProfile`, 10 paletas §5 y tests WCAG AA. *Pendiente: compilar en el Mac.*
-- [ ] M1 — SaturnStorage: SQLite compatible 1:1 con Windows + FTS5 + deshacer
+- [x] **M0** — Paquete base, `HardwareProfile`, 10 paletas §5 y tests WCAG AA. ✓ Verde en el Mac (28-dic-2026).
+- [x] **M1** — SaturnStorage escrito (27-dic-2026): DDL §4 literal sobre GRDB, CRUD/filtros/paginación, papelera reversible, pila de deshacer (`corrections`), FTS5 trigram con fallback LIKE y tests (incl. rendimiento con 20.000 filas). ✓ Verde en el Mac (28-dic-2026): 37/37 tests.
 - [ ] M2 — SaturnMedia: escáner, FSEvents, miniaturas
 - [ ] M3 — Galería NSCollectionView a 60/120 FPS + shell
 - [ ] M4 — Visor nativo + vídeo AVFoundation/VideoToolbox
@@ -54,3 +58,23 @@ viven en `Tests/SaturnCoreTests` (la lista de tests de §3 no los incluye; exten
 - Constantes de RAM de §2.2 verificadas en aritmética entera exacta:
   ⌊1,8 GiB⌋ = 1 932 735 283 · 3,5 GiB = 3 758 096 384 · 6,0 GiB = 6 442 450 944 ·
   350 MiB = 367 001 600.
+
+## Verificación previa hecha desde Windows (Hito M1, 27-dic-2026)
+- Sondas `PRAGMA data_version` (×8): no refleja escrituras del propio proceso ni en WAL ni con
+  rollback journal → la caché de facetas usa doble clave: data_version (escritores externos) +
+  contador local por instancia (`FacetBox`, patrón `_gen_cat` de Windows). Peor caso de carrera:
+  un recálculo extra, jamás datos rancios.
+- DDL §4 coteado contra `src/visionai/core/catalog.py`: 17/17 índices y los 3 triggers FTS5
+  coinciden literalmente (tabla `corrections` incluida para el deshacer Cmd+Z).
+- La búsqueda cae a LIKE con `%`/`_` escapados (`CatalogSQL.likeContains`) cuando el término útil
+  mide < 3 caracteres (el índice trigram no puede resolverlos).
+- Tests de SaturnStorage: CRUD, filtros/paginación, papelera reversible, upsert que NO pisa flags
+  de usuario, deshacer con peek no destructivo y filtro por kind, invalidación de la caché de
+  facetas y rendimiento medido con 20.000 filas (listar limit 120 < 10 ms; FTS5 < 15 ms).
+
+## Verificación en el MacBook Air M1 (28-dic-2026)
+- Swift 6.3.2 (CLT, sin Xcode): `swift build` exit 0; GRDB.swift 7.12.1 resuelto desde `.build/checkouts`.
+- Runner nativo `SaturnTestRunner`: **37/37 en verde** y cobertura comprobada — todos los
+  `static func test*` declarados se ejecutan (contador declarado == contador del runner).
+- Presupuesto §7/M1 medido en hardware real: 20.000 filas, `listar(limit: 120)` < 10 ms y
+  FTS5 < 15 ms (`testListarAndFtsUnderBlueprintBudgets`).

@@ -5,7 +5,8 @@ import PackageDescription
 //
 // Nota de estructura (§3): el blueprint describe un workspace Xcode con
 // `Packages/SaturnKit` + target ejecutable. Aquí todo vive en UN único paquete SPM
-// para que la aceptación de cada hito sea un solo comando (`swift build && swift test`).
+// para que la aceptación de cada hito sea un solo comando.
+// Aceptación: `swift build && swift run SaturnTestRunner` (sin XCTest; ver SaturnTestRunner abajo).
 // Los nombres de módulos son idénticos a §3 (SaturnCore, SaturnDesign, SaturnStorage, …);
 // el proyecto Xcode se genera/adjunta en M8 (empaquetado). Motivo documentado en README.md.
 
@@ -16,6 +17,8 @@ let package = Package(
     ],
     products: [
         .executable(name: "SaturnApp", targets: ["SaturnApp"]),
+        // Runner nativo de aceptación (§7) — sustituye a `swift test` (ver nota en targets).
+        .executable(name: "SaturnTestRunner", targets: ["SaturnTestRunner"]),
     ],
     dependencies: [
         // Única dependencia externa permitida (§3): GRDB para SQLite/FTS5.
@@ -32,7 +35,29 @@ let package = Package(
             name: "SaturnApp",
             dependencies: ["SaturnCore", "SaturnDesign"]
         ),
-        .testTarget(name: "SaturnCoreTests", dependencies: ["SaturnCore"]),
-        .testTarget(name: "SaturnDesignTests", dependencies: ["SaturnDesign"]),
+        // Hito M1 (§7): catálogo SQLite compatible 1:1 con Windows (GRDB + DDL §4).
+        // La dependencia de GRDB usa `.product(name:package:)` explícita: el SPM del
+        // CLT (Swift 6.3.2) no resuelve dependencias por string entre paquetes
+        // ("GRDB" → error 'product not found'), bug reproducido con paquete mínimo.
+        .target(
+            name: "SaturnStorage",
+            dependencies: [
+                "SaturnCore",
+                .product(name: "GRDB", package: "grdb.swift"),
+            ]
+        ),
+        // Aceptación de hitos (§7) SIN XCTest: las CLT del Mac (sin Xcode) no
+        // incluyen XCTest ni Swift Testing ('no such module', verificado 28-dic-2026).
+        // Mismas suites y mismos gates; descubrimiento explícito en Sources/SaturnTestRunner.
+        // Uso: swift build && swift run SaturnTestRunner [filtro]
+        .executableTarget(
+            name: "SaturnTestRunner",
+            dependencies: [
+                "SaturnCore",
+                "SaturnDesign",
+                "SaturnStorage",
+                .product(name: "GRDB", package: "grdb.swift"),
+            ]
+        ),
     ]
 )

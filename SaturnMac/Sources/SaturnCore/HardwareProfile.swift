@@ -105,6 +105,10 @@ public enum ThermalPacing: Sendable, Equatable {
             return .pauseBetweenImages(milliseconds: 150)
         case .critical:
             return .haltQueueAndNotify
+        @unknown default:
+            // ThermalState es un enum no congelado de Foundation: un estado futuro
+            // desconocido se trata con la pausa conservadora, nunca como «normal».
+            return .pauseBetweenImages(milliseconds: 150)
         }
     }
 }

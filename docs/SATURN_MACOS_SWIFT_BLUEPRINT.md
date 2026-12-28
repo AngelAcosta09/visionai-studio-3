@@ -413,7 +413,7 @@ Para tareas pesadas (SeedVR2, 4x-UltraSharp 4K, indexado de 100k fotos con SigLI
 
 > **Cómo usar esta hoja de ruta:** completa un hito a la vez. No avances al siguiente hasta que el **Criterio de Aceptación** esté 100 % en verde.
 >
-> **Estado (27-dic-2026):** Hito M0 escrito en `SaturnMac/` de este repo (único paquete SPM; ver su README). Pendiente: compilar y pasar tests en el MacBook Air M1 (`swift build && swift test`).
+> **Estado (28-dic-2026):** Hitos M0 y M1 **verdes en el MacBook Air M1** (Swift 6.3.2 CLT): `swift build` limpio y 37/37 tests del runner nativo `SaturnTestRunner`, que sustituye a `swift test` porque el CLT no incluye XCTest (desviación aprobada). Siguiente: M2.
 
 ### Hito M0 — Proyecto Base, `HardwareProfile` y Sistema de Diseño
 - **Objetivo:** crear el proyecto Swift Package + app macOS ejecutable con los 5 temas (claro/oscuro) y detección de hardware (M1 8 GB → perfil Ligero automático).

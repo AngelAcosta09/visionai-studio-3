@@ -1,0 +1,42 @@
+// SaturnTestRunner — harness nativo de aceptación (§7) que sustituye a `swift test`.
+// Motivo (verificado en el MacBook Air, 28-dic-2026): sin Xcode instalado las CLT
+// no proveen ni XCTest ni Swift Testing ('no such module' al compilar tests).
+// Las suites y los gates de aceptación son los mismos; solo cambia el descubrimiento.
+// Uso:  swift build && swift run SaturnTestRunner [filtro]
+//       filtro = subcadena case-insensitive de "Clase/testNombre".
+import Foundation
+
+let saturnSuites: [(String, [(String, () throws -> Void)])] = [
+    ("HardwareProfileTests", HardwareProfileTests.cases),
+    ("ThemeTokensMathTests", ThemeTokensMathTests.cases),
+    ("SaturnThemeTests", SaturnThemeTests.cases),
+    ("CatalogFileCrudTests", CatalogFileCrudTests.cases),
+    ("CatalogQueryTests", CatalogQueryTests.cases),
+    ("CatalogPerformanceTests", CatalogPerformanceTests.cases),
+    ("CatalogRelationsUndoTests", CatalogRelationsUndoTests.cases),
+]
+
+let filter = CommandLine.arguments.dropFirst().first
+var ran = 0
+var failed = 0
+for (suiteName, cases) in saturnSuites {
+    for (testName, run) in cases {
+        let id = "\(suiteName)/\(testName)"
+        if let f = filter, !id.lowercased().contains(f.lowercased()) { continue }
+        ran += 1
+        let t0 = Date()
+        do {
+            try run()
+            let ms = Date().timeIntervalSince(t0) * 1000
+            print("ok \(id) (\(String(format: "%.1f", ms)) ms)")
+        } catch is TestKitFailure {
+            failed += 1  // el fallo ya lo imprimió TestKit con fichero:línea
+        } catch {
+            failed += 1
+            print("  X [FAIL] \(id) — error lanzado: \(error)")
+        }
+    }
+}
+print("")
+print(String(format: "Executed %d tests, %d failures.", ran, failed))
+exit(failed == 0 ? 0 : 1)
