@@ -102,6 +102,15 @@ struct SaturnShell: View {
                 .zIndex(10)
             }
 
+            if let job = store.activeJobProgress {
+                CollapsibleProgressStrip(
+                    job: job,
+                    palette: p,
+                    onCancel: { store.cancelActiveBackgroundJob() }
+                )
+                .zIndex(15)
+            }
+
             if let toast = store.toastMessage {
                 VStack {
                     Spacer()
@@ -429,10 +438,29 @@ struct SaturnShell: View {
 
     @ViewBuilder
     private func themedBackground(_ p: ThemePalette, hyperGlassVeil: Double) -> some View {
-        if kind == .hyperGlass {
+        let metrics = ThemeSurfaceMetrics.metrics(for: kind)
+        if metrics.usesGlassBackdrop {
             ZStack {
                 HyperGlassBackground()
                 p.appBg.color.opacity(hyperGlassVeil)
+            }
+        } else if metrics.hasAmbientMesh {
+            // Fondo ambiental distintivo (§5): mesh lavanda en Aurora, neón en Vaporwave,
+            // viñeta carmesí en Horror Neo — manteniendo el contraste AA del texto intacto.
+            ZStack {
+                p.appBg.color
+                RadialGradient(
+                    colors: [p.acc1.color.opacity(mode == .dark ? 0.14 : 0.18), .clear],
+                    center: .topLeading,
+                    startRadius: 20,
+                    endRadius: 560
+                )
+                RadialGradient(
+                    colors: [p.acc2.color.opacity(mode == .dark ? 0.10 : 0.14), .clear],
+                    center: .bottomTrailing,
+                    startRadius: 30,
+                    endRadius: 520
+                )
             }
         } else {
             p.appBg.color
@@ -447,6 +475,95 @@ struct SaturnShell: View {
         case 4 where canGoForward: historyIndex += 1
         default: break
         }
+    }
+}
+
+// MARK: - Tira de progreso colapsable hacia el borde derecho (§5 DESIGN_SYSTEM.md)
+
+private struct CollapsibleProgressStrip: View {
+    let job: BackgroundJobProgress
+    let palette: ThemePalette
+    let onCancel: () -> Void
+    @State private var isCollapsed = false
+
+    var body: some View {
+        VStack {
+            HStack {
+                Spacer()
+                if isCollapsed {
+                    Button(action: { isCollapsed = false }) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 10, weight: .bold))
+                            Text("\(Int((job.fraction * 100).rounded())) %")
+                                .font(.system(size: 11, weight: .semibold))
+                                .monospacedDigit()
+                        }
+                        .foregroundStyle(palette.accInk.color)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(Capsule().fill(palette.acc1.color))
+                        .shadow(color: .black.opacity(0.28), radius: 8, y: 2)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Expandir progreso")
+                } else {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 11))
+                                .foregroundStyle(palette.acc1.color)
+                            Text(job.title)
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(palette.tx.color)
+                                .lineLimit(1)
+                            Spacer()
+                            Button(action: { isCollapsed = true }) {
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(palette.mu.color)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Colapsar hacia el borde derecho")
+                            Button(action: onCancel) {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(palette.mu.color)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Cancelar tarea")
+                        }
+
+                        ProgressView(value: job.fraction)
+                            .tint(palette.acc1.color)
+
+                        HStack {
+                            Text(job.thermalNotice ?? "\(job.processed) / \(job.total)")
+                                .font(.system(size: 10, weight: .medium))
+                                .monospacedDigit()
+                                .foregroundStyle(palette.mu.color)
+                            Spacer()
+                            Text("\(Int((job.fraction * 100).rounded())) %")
+                                .font(.system(size: 10, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(palette.tx.color)
+                        }
+                    }
+                    .padding(12)
+                    .frame(width: 260)
+                    .background(
+                        RoundedRectangle(cornerRadius: 14)
+                            .fill(palette.appBg.color.opacity(0.96))
+                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(palette.acc1.color.opacity(0.45), lineWidth: 1))
+                            .shadow(color: .black.opacity(0.32), radius: 12, y: 4)
+                    )
+                }
+            }
+            .padding(.top, 56)
+            .padding(.trailing, 14)
+            Spacer()
+        }
+        .animation(.snappy(duration: 0.2), value: isCollapsed)
     }
 }
 

@@ -1,3 +1,4 @@
+import Foundation
 import SaturnDesign
 
 // Matemática WCAG 2.1 usada por la regla AA del blueprint §5.
@@ -73,6 +74,31 @@ enum SaturnThemeTests {
         try XCTAssertEqual(SaturnTheme.defaultSelection.kind, .aurora)
         try XCTAssertEqual(SaturnTheme.defaultSelection.mode, .dark)
     }
+
+    // Hito M8 (§5): temas personalizados `.json` compatibles con `themes_registry.py` + métricas de superficie.
+    static func testCustomThemeJSONLoaderAndSurfaceMetrics() throws {
+        let json = """
+        {
+          "id": "oceano",
+          "name": "Océano",
+          "dark": {
+            "app_bg": "#0B1524", "tx": "#EDF4FF", "mu": "#9DB4D4",
+            "acc1": "#64B5F6", "acc2": "#42A5F5", "acc_ink": "#071324"
+          },
+          "light": {
+            "appBg": "#F1F6FC", "tx": "#0F1D30", "mu": "#4A5F7A",
+            "acc1": "#1565C0", "acc2": "#0D47A1", "accInk": "#FFFFFF"
+          }
+        }
+        """
+        let theme = try XCTUnwrap(CustomThemeLoader.parse(data: Data(json.utf8)))
+        try XCTAssertEqual(theme.id, "oceano")
+        try XCTAssertEqual(theme.name, "Océano")
+        try XCTAssertTrue(theme.passesWCAGAA)
+        try XCTAssertEqual(ThemeSurfaceMetrics.metrics(for: .vaporwave).tileCornerRadius, 6)
+        try XCTAssertEqual(ThemeSurfaceMetrics.metrics(for: .aurora).tileCornerRadius, 12)
+        try XCTAssertTrue(ThemeSurfaceMetrics.metrics(for: .hyperGlass).usesGlassBackdrop)
+    }
 }
 
 
@@ -99,6 +125,7 @@ extension SaturnThemeTests {
     ("testEveryModeMeetsWCAAOnRequiredPairs", SaturnThemeTests.testEveryModeMeetsWCAAOnRequiredPairs),
     ("testPaletteSpiesMatchBlueprintTable", SaturnThemeTests.testPaletteSpiesMatchBlueprintTable),
     ("testDefaultSelectionIsAuroraDark", SaturnThemeTests.testDefaultSelectionIsAuroraDark),
+    ("testCustomThemeJSONLoaderAndSurfaceMetrics", SaturnThemeTests.testCustomThemeJSONLoaderAndSurfaceMetrics),
         ]
     }
 }

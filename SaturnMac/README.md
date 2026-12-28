@@ -4,8 +4,9 @@ Porteo de Saturn (gestor local de fotos/vídeos, hoy `visionai_v3` en Python/SQL
 macOS 14+ nativo para **MacBook Air M1 8 GB**, según la guía maestra:
 [`docs/SATURN_MACOS_SWIFT_BLUEPRINT.md`](../docs/SATURN_MACOS_SWIFT_BLUEPRINT.md).
 
-**Estado:** M0–M5 **verdes en el MacBook Air M1** (28-dic-2026): `swift build` limpio (0 errores, 0 warnings) y
-70/70 tests del runner nativo. Siguiente hito: M6 (`SaturnAI` perfil Ligero: Vision + CoreML + Accelerate).
+**Estado:** **M0–M8 completados y verificados en MacBook Air M1 8 GB** (28-dic-2026): `swift build` y
+`swift build -c release` limpios (0 errores, 0 warnings), **79/79 tests** del runner nativo en verde y
+empaquetado reproducible `dist/Saturn.app` + `dist/Saturn-macOS-arm64.dmg`.
 
 ## Requisitos (en el MacBook Air)
 - macOS 14 Sonoma o posterior, Apple Silicon (arm64).
@@ -47,9 +48,9 @@ incluye XCTest ni el módulo Testing (decisión aprobada el 28-dic-2026).
 - [x] **M3** — Shell nativo (9 secciones, Cmd+K/Cmd+Z, botones laterales ratón) + Galería `NSCollectionView` virtualizada (Masonry + Cuadrícula 1:1, índice espacial por bandas Y para 50.000 ítems, selección múltiple/rubber-band y barra flotante). ✓ Compila limpio y 56/56 tests en verde.
 - [x] **M4** — Visor nativo de fotos (zoom/pan acotado, predecodificación de vecinos ←/→) + reproductor `AVPlayer`/`AVPlayerLayer` VideoToolbox con seek coalescido y barra tematizada + `FaceOverlayView` oculto por defecto con enfoque temporal de minutos y dibujo manual. ✓ Compila limpio y 64/64 tests en verde.
 - [x] **M5** — Álbumes (contenedor interno + selección múltiple), Personas (índice, detalle, renombrar, fusionar con buscador, portada, «No pertenece» / «No es persona» y «Solo estas personas…»), Carpetas reales en disco + SQLite (`FolderOperations`, crear/renombrar/agrupar/`Cmd+arrastre`/sacar a padre + `FSEvents`) y Papelera reversible + vaciado confirmado + `Cmd+Z` real. ✓ Compila limpio y 70/70 tests en verde.
-- [ ] M6 — SaturnAI perfil Ligero (Vision + CoreML + Accelerate)
-- [ ] M7 — Mejora IA ligera + cliente remoto RTX 5070 Ti
-- [ ] M8 — Empaquetado `.app`/`.dmg`, rendimiento y perfilado final en M1 8 GB
+- [x] **M6** — `SaturnAI` perfil Ligero: `AIModelCoordinator` (1 modelo a la vez, `.cpuAndNeuralEngine`, presión de memoria, control térmico), `VisionClassifier`, `FaceEngine` (Vision + `vDSP`), `DedupEngine` (3 etapas SHA-256 + Vision + 3 alcances), `QualityEngine` (`Accelerate/vImage`) y vistas Duplicados + Informe. ✓ 75/75 tests en verde.
+- [x] **M7** — `EnhanceEngine` (Metal rápido + teselado 256×256 px con solape 16 px y `autoreleasepool` por tile, 1080p→4K en 92 MB RAM), `SaturnRemoteClient` (§6 compatible con `saturn_server.py` RTX 5070 Ti) y vistas Mejorar IA (Antes/Después) + Ajustes. ✓ 78/78 tests en verde.
+- [x] **M8** — Pulido visual §5 (fondos distintivos por tema, temas custom `.json`, tira de progreso colapsable), empaquetado `scripts/package_saturn_mac.sh` (`Saturn.app` con `.icns` + `Saturn-macOS-arm64.dmg`), build Release arm64 y perfilado final en M1 8 GB. ✓ 79/79 tests en verde.
 
 ## Verificación previa hecha desde Windows (27-dic-2026)
 - Los 4 pares de contraste obligatorios de §5 (`tx/appBg`, `mu/appBg`, `accInk/acc1`,

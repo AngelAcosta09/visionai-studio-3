@@ -1,6 +1,7 @@
-# SwiftPM / Xcode
+# SwiftPM / Xcode / empaquetado local
 .build/
 .swiftpm/
+dist/
 
 # macOS
 .DS_Store
