@@ -22,6 +22,7 @@ struct SaturnMacApp: App {
         WindowGroup("Saturn") {
             SaturnShell()
         }
-        .defaultSize(width: 1280, height: 820)
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1320, height: 840)
     }
 }

@@ -1,57 +1,88 @@
 import CoreGraphics
 import SwiftUI
+import SaturnDesign
 
-// Hito M3 (§7): barra de tamaño compacta e independiente por vista (cada sección
-// que ofrezca galería mantiene su propio estado de disposición y tamaño).
-// Contenido: toggle de cuadrícula, presets segmentados XS…XL, slider fino y
-// lectura tabular del ancho actual.
+// Hito M3/M8 (§5 y DESIGN_SYSTEM.md §6): barra `.galeria-tam` fiel a Saturn Windows:
+// toggle «Cuadrícula» (icono + texto) | divisor vertical 1 px | presets uniformes XS–XL
+// tematizados | slider propio (sin acento morado de macOS) | lectura tabular en px.
 
 struct SizeControlBar: View {
     @Binding var mode: GalleryGridMode
-    /// Ancho de celda compartido entre presets y slider (una sola verdad).
     @Binding var tileWidth: CGFloat
+    var spec: SaturnThemeSpec = SaturnThemeSpec(
+        kind: SaturnTheme.defaultSelection.kind,
+        mode: SaturnTheme.defaultSelection.mode,
+        palette: SaturnTheme.defaultSelection.palette)
 
-    /// Rango del slider fino; los presets caen dentro (XS 96 … XL 256).
     static let widthRange: ClosedRange<CGFloat> = 72...320
 
-    /// Bind del segmented de presets: el estado real es continuo (`tileWidth`);
-    /// elegir un preset lo ajusta a su valor canónico y mover el slider sigue al más cercano.
-    private var presetBinding: Binding<GalleryTilePreset> {
-        Binding(
-            get: { GalleryTilePreset.nearest(to: tileWidth) },
-            set: { newValue in tileWidth = newValue.targetWidth }
-        )
+    private var activePreset: GalleryTilePreset {
+        GalleryTilePreset.nearest(to: tileWidth)
     }
 
     var body: some View {
-        HStack(spacing: 12) {
-            Picker("Disposición", selection: $mode) {
-                ForEach(GalleryGridMode.allCases, id: \.self) { option in
-                    Text(option.displayName).tag(option)
+        HStack(spacing: 10) {
+            SaturnChipButton(
+                title: mode == .gridPerfect ? "Cuadrícula 1:1" : "Proporción real",
+                systemImage: mode == .gridPerfect ? "square.grid.2x2.fill" : "rectangle.3.group",
+                isActive: mode == .gridPerfect,
+                spec: spec,
+                compact: true
+            ) {
+                mode = (mode == .gridPerfect) ? .masonry : .gridPerfect
+            }
+
+            Rectangle()
+                .fill(spec.borderColor == .clear ? spec.palette.mu.color.opacity(0.28) : spec.borderColor)
+                .frame(width: 1, height: 16)
+
+            // Presets segmentados uniformes XS…XL (§6 DESIGN_SYSTEM.md: min-width 30 px)
+            HStack(spacing: 3) {
+                ForEach(GalleryTilePreset.allCases) { preset in
+                    let isOn = activePreset == preset
+                    Button(action: { tileWidth = preset.targetWidth }) {
+                        Text(preset.displayName)
+                            .font(spec.bodyFont(size: 11, weight: isOn ? .bold : .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(
+                                isOn
+                                    ? (spec.isNeumorphic || spec.isVaporwave ? spec.palette.acc1.color : spec.palette.accInk.color)
+                                    : spec.palette.mu.color
+                            )
+                            .frame(minWidth: 30, minHeight: 24)
+                            .background {
+                                let shape = RoundedRectangle(cornerRadius: spec.isVaporwave ? 4 : 999, style: .continuous)
+                                if isOn {
+                                    if spec.isNeumorphic {
+                                        shape.fill(spec.palette.appBg.color)
+                                            .overlay(shape.stroke(spec.palette.acc1.color.opacity(0.45), lineWidth: 1))
+                                    } else if spec.isVaporwave {
+                                        shape.fill(spec.palette.acc1.color.opacity(0.2))
+                                            .overlay(shape.stroke(spec.palette.acc1.color, lineWidth: 1))
+                                    } else {
+                                        shape.fill(spec.palette.acc1.color)
+                                    }
+                                }
+                            }
+                    }
+                    .buttonStyle(.plain)
                 }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-
-            Picker("Tamaño", selection: presetBinding) {
-                ForEach(GalleryTilePreset.allCases, id: \.self) { preset in
-                    Text(preset.displayName).tag(preset)
-                }
+            .padding(2)
+            .background {
+                let shape = RoundedRectangle(cornerRadius: spec.isVaporwave ? 4 : 999, style: .continuous)
+                shape.fill(spec.surfaceSoft)
+                    .overlay(shape.stroke(spec.borderColor, lineWidth: 1))
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
 
-            // Slider fino: mismo estado que los presets, sin pasos discretos.
-            Slider(value: $tileWidth, in: Self.widthRange)
-                .frame(width: 140)
+            SaturnThemedSlider(value: $tileWidth, range: Self.widthRange, spec: spec)
+                .frame(width: 120)
 
-            // Lectura tabular (cifras de ancho fijo, §7 M3).
-            Text("\(Int(tileWidth.rounded())) pt")
-                .font(.system(size: 11, weight: .medium))
+            Text("\(Int(tileWidth.rounded())) px")
+                .font(spec.bodyFont(size: 11, weight: .medium))
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(spec.palette.mu.color)
+                .frame(minWidth: 44, alignment: .trailing)
                 .lineLimit(1)
         }
     }

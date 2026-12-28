@@ -65,7 +65,10 @@ struct VirtualGalleryView: NSViewRepresentable {
     var mode: GalleryGridMode
     /// Ancho de celda objetivo: lo fijan los presets del SizeControlBar o el slider fino.
     var tileWidth: CGFloat
-    var itemSpacing: CGFloat = 8
+    var itemSpacing: CGFloat = 10
+    /// Radio de esquina y color de selección del tema activo (nunca morado genérico macOS).
+    var tileCornerRadius: CGFloat = 12
+    var accentColor: NSColor = NSColor(srgbRed: 0.718, green: 0.624, blue: 0.878, alpha: 1.0)
     /// IDs seleccionados; la barra flotante inferior (§7 M3) observa y limpia este estado.
     var selection: Binding<[String]>
     var thumbnailLoader: GalleryThumbnailLoader?
@@ -153,6 +156,12 @@ struct VirtualGalleryView: NSViewRepresentable {
             self.collectionView = collectionView
             applyUpdates(collectionView: collectionView, forceReload: false)
             syncSelectionFromBinding(collectionView: collectionView)
+            // Propaga radio y color de acento del tema activo a las celdas ya visibles.
+            for visible in collectionView.visibleItems() {
+                if let cell = visible as? GalleryItemView {
+                    cell.applyThemeStyle(cornerRadius: view.tileCornerRadius, accentColor: view.accentColor)
+                }
+            }
         }
 
         func activateFirstSelected() {
@@ -274,6 +283,7 @@ struct VirtualGalleryView: NSViewRepresentable {
                     : (self.view.items.firstIndex(where: { $0.id == model.id }) ?? indexPath.item)
                 self.view.onActivateItem?(model, idx)
             }
+            item.applyThemeStyle(cornerRadius: view.tileCornerRadius, accentColor: view.accentColor)
             item.configure(with: model, loader: view.thumbnailLoader)
             return item
         }
@@ -301,7 +311,14 @@ final class GalleryItemView: NSCollectionViewItem {
     private let videoBadge = NSTextField(labelWithString: "")
     private var currentItemID: String?
     private var loadTask: Task<Void, Never>?
+    private var themeAccentColor: NSColor = NSColor(srgbRed: 0.718, green: 0.624, blue: 0.878, alpha: 1.0)
     var onDoubleClick: (() -> Void)?
+
+    func applyThemeStyle(cornerRadius: CGFloat, accentColor: NSColor) {
+        themeAccentColor = accentColor
+        view.layer?.cornerRadius = cornerRadius
+        updateSelectionRing()
+    }
 
     override func loadView() {
         // Celda programática sin NIB: evitar `super.loadView()` ahorra la búsqueda de nib por celda.
@@ -357,7 +374,7 @@ final class GalleryItemView: NSCollectionViewItem {
 
     private func updateSelectionRing() {
         view.layer?.borderWidth = isSelected ? 2.5 : 0
-        view.layer?.borderColor = NSColor.controlAccentColor.cgColor
+        view.layer?.borderColor = themeAccentColor.cgColor
     }
 }
 

@@ -5,16 +5,14 @@ import SaturnCore
 import SaturnDesign
 import SaturnStorage
 
-// Hito M3/M4 (§7): sección «Galería» — NSCollectionView virtualizada (M3) con barra de tamaño
-// independiente, barra flotante inferior de selección y apertura directa del visor nativo (M4)
-// mediante doble clic, Return/Espacio o el botón «Abrir visor».
+// Galería principal fiel a Saturn Windows (`index.html` + `app.css`):
+// cabecera `.greet` tematizada (título + subtítulo) + chips de filtro (`Todo`, `Fotos`,
+// `Vídeos`, `Favoritos`) + barra `.galeria-tam` alineada a la derecha + `NSCollectionView`
+// virtualizada (50.000 ítems demo o biblioteca SQLite real) + barra flotante `.selbar`.
 
-/// Generador demo determinista para la aceptación de la galería (§7 M3: 50k ítems a 60 FPS).
 enum DemoGallerySource {
-    /// Conteo con el que se hace la aceptación manual en Mac.
     static let acceptanceCount = 50_000
 
-    // LCG sembrado: misma disposición en cada ejecución (capturas y medidas reproducibles).
     private static func nextRand(_ state: inout UInt64) -> Double {
         state = state &* 2862933555777941757 &+ 3037000493
         return Double(state >> 40) / 16_777_216.0
@@ -36,13 +34,10 @@ enum DemoGallerySource {
         return result
     }
 
-    /// Loader de miniaturas sintéticas generado fuera del main actor (§8.5): respeta el
-    /// aspecto del ítem para dar densidad visual real a la aceptación de FPS.
     static let demoThumbnailLoader: GalleryThumbnailLoader = { item in
         ThumbnailBox(image: syntheticImage(forID: item.id, pixelSize: 96, aspect: item.aspect))
     }
 
-    /// Construye un `ViewerItemDetail` ligero a partir de un `GalleryItem` demo para probar M4.
     static func viewerDetail(for item: GalleryItem, index: Int, total: Int) -> ViewerItemDetail {
         let width = 1200
         let height = max(200, Int((CGFloat(width) * item.aspect).rounded()))
@@ -92,8 +87,6 @@ enum DemoGallerySource {
         }
     }
 
-    /// Mezcla FNV-1a + avalancha para que ítems contiguos (`demo-0`, `demo-1`, `demo-2`…)
-    /// obtengan matices bien diferenciados en la galería demo (djb2 dejaba vecinos casi iguales).
     private static func stableHue(_ id: String) -> Double {
         var hash: UInt64 = 0xcbf29ce484222325
         for byte in id.utf8 {
@@ -123,26 +116,50 @@ enum DemoGallerySource {
     }
 }
 
-/// Pantalla de la galería cableada al estado por vista (lo posee el Shell) más su barra flotante.
-/// Cuando `store.hasRealLibrary` es true, muestra el catálogo SQLite real con `ThumbnailPipeline`;
-/// si todavía no hay carpetas vinculadas, muestra el set determinista de 50.000 ítems de aceptación M3.
+private enum QuickGalleryFilter: String, CaseIterable, Identifiable {
+    case all = "Todo"
+    case photos = "Fotos"
+    case videos = "Vídeos"
+    case favorites = "Favoritos"
+
+    var id: String { rawValue }
+    var icon: String {
+        switch self {
+        case .all: return "square.grid.2x2"
+        case .photos: return "photo"
+        case .videos: return "film"
+        case .favorites: return "heart"
+        }
+    }
+}
+
 struct GalleryScreen: View {
     @ObservedObject var store: CatalogStore
-    let palette: ThemePalette
+    let spec: SaturnThemeSpec
     @Binding var mode: GalleryGridMode
     @Binding var tileWidth: CGFloat
-    /// IDs seleccionados; la vista virtual sincroniza selección bidireccionalmente con AppKit.
     @Binding var selection: [String]
     var searchText: String = ""
     var onOpenDemoInViewer: (([GalleryItem], Int) -> Void)? = nil
     var onOpenFilesInViewer: (([FileRow], Int) -> Void)? = nil
+    var onGoToFolders: (() -> Void)? = nil
+
+    @State private var quickFilter: QuickGalleryFilter = .all
 
     private static let demoItems = DemoGallerySource.items()
 
     private var filteredRealFiles: [FileRow] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return store.galleryFiles }
-        return store.galleryFiles.filter { $0.path.localizedCaseInsensitiveContains(query) }
+        return store.galleryFiles.filter { file in
+            switch quickFilter {
+            case .all: break
+            case .photos: if file.isVideo == 1 { return false }
+            case .videos: if file.isVideo == 0 { return false }
+            case .favorites: if file.favorite == 0 { return false }
+            }
+            guard !query.isEmpty else { return true }
+            return file.path.localizedCaseInsensitiveContains(query)
+        }
     }
 
     private var visibleDemoItems: [GalleryItem] {
@@ -165,30 +182,60 @@ struct GalleryScreen: View {
             : DemoGallerySource.demoThumbnailLoader
 
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                if usingReal {
-                    Label("\(realFiles.count) en biblioteca", systemImage: "photo.stack")
-                        .font(.system(size: 11, weight: .medium))
-                        .monospacedDigit()
-                        .foregroundStyle(palette.mu.color)
-                } else {
-                    Label("Modo demo 50k (vincula una carpeta en Carpetas para ver tus fotos)", systemImage: "sparkles.rectangle.stack")
-                        .font(.system(size: 11))
-                        .foregroundStyle(palette.mu.color)
-                        .lineLimit(1)
+            // Cabecera `.greet` fiel a Saturn Windows
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    galleryTitleText
+                    Text(
+                        usingReal
+                            ? "\(realFiles.count) elementos en tu biblioteca local"
+                            : "Vista de demostración · 50.000 ítems virtualizados"
+                    )
+                    .font(spec.bodyFont(size: 12))
+                    .foregroundStyle(spec.palette.mu.color)
                 }
-                Spacer(minLength: 8)
-                SizeControlBar(mode: $mode, tileWidth: $tileWidth)
+                Spacer()
+                if !usingReal, let onGoToFolders {
+                    SaturnChipButton(
+                        title: "Vincular carpeta",
+                        systemImage: "folder.badge.plus",
+                        isActive: true,
+                        spec: spec,
+                        compact: true,
+                        action: onGoToFolders
+                    )
+                }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            Rectangle()
-                .fill(palette.mu.color.opacity(0.25))
-                .frame(height: 1)
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+            .padding(.bottom, 8)
+
+            // Fila de filtros + barra `.galeria-tam` alineada a la derecha
+            HStack(spacing: 8) {
+                ForEach(QuickGalleryFilter.allCases) { f in
+                    SaturnChipButton(
+                        title: f.rawValue,
+                        systemImage: f.icon,
+                        isActive: quickFilter == f,
+                        spec: spec,
+                        compact: true
+                    ) {
+                        quickFilter = f
+                    }
+                }
+                Spacer(minLength: 10)
+                SizeControlBar(mode: $mode, tileWidth: $tileWidth, spec: spec)
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 10)
+
             VirtualGalleryView(
                 items: items,
                 mode: mode,
                 tileWidth: tileWidth,
+                itemSpacing: 10,
+                tileCornerRadius: spec.tileRadius,
+                accentColor: spec.nsAccentColor,
                 selection: $selection,
                 thumbnailLoader: loader,
                 onActivateItem: { _, index in
@@ -207,7 +254,36 @@ struct GalleryScreen: View {
         .animation(.snappy, value: selection.count)
     }
 
-    /// Barra flotante inferior (§7 M3/M4/M5): abrir visor, añadir a álbum, papelera y limpiar.
+    @ViewBuilder
+    private var galleryTitleText: some View {
+        let title = spec.isVaporwave ? "GALERÍA" : "Galería"
+        if spec.isVaporwave {
+            Text(title)
+                .font(spec.displayFont(size: 24))
+                .foregroundStyle(
+                    LinearGradient(
+                        colors: [
+                            Color(red: 1, green: 113/255, blue: 206/255),
+                            Color(red: 185/255, green: 103/255, blue: 1),
+                            Color(red: 1/255, green: 205/255, blue: 254/255),
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                )
+                .shadow(color: spec.palette.acc1.color.opacity(0.45), radius: 8)
+        } else if spec.isHorror {
+            Text(title)
+                .font(spec.displayFont(size: 26))
+                .foregroundStyle(spec.palette.tx.color)
+                .shadow(color: spec.isDark ? spec.palette.acc1.color.opacity(0.45) : .clear, radius: 10)
+        } else {
+            Text(title)
+                .font(spec.displayFont(size: 22, weight: .bold))
+                .foregroundStyle(spec.palette.tx.color)
+        }
+    }
+
     private func floatingBar(
         items: [GalleryItem],
         usingReal: Bool,
@@ -218,27 +294,19 @@ struct GalleryScreen: View {
 
         return HStack(spacing: 10) {
             Text("\(selection.count) seleccionados")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(palette.tx.color)
+                .font(spec.bodyFont(size: 12, weight: .semibold))
+                .foregroundStyle(spec.palette.tx.color)
                 .monospacedDigit()
 
             if let firstSelected = selection.first,
                let idx = items.firstIndex(where: { $0.id == firstSelected }) {
-                Button(action: {
+                SaturnChipButton(title: "Abrir visor", systemImage: "eye", isActive: false, spec: spec, compact: true) {
                     if usingReal {
                         onOpenFilesInViewer?(realFiles, idx)
                     } else {
                         onOpenDemoInViewer?(items, idx)
                     }
-                }) {
-                    Label("Abrir visor", systemImage: "eye")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(palette.tx.color)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(Capsule().fill(palette.mu.color.opacity(0.22)))
                 }
-                .buttonStyle(.plain)
             }
 
             if usingReal, !selectedRealIds.isEmpty {
@@ -250,50 +318,31 @@ struct GalleryScreen: View {
                             }
                         }
                     } label: {
-                        Label("Añadir a álbum", systemImage: "square.grid.2x2")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(palette.tx.color)
+                        Label("Álbum", systemImage: "square.grid.2x2")
+                            .font(spec.bodyFont(size: 11, weight: .semibold))
+                            .foregroundStyle(spec.palette.tx.color)
                             .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(Capsule().fill(palette.mu.color.opacity(0.22)))
+                            .padding(.vertical, 5)
+                            .background(RoundedRectangle(cornerRadius: spec.controlRadius).fill(spec.surfaceSoft))
                     }
                     .menuStyle(.borderlessButton)
                     .fixedSize()
                 }
 
-                Button(action: {
+                SaturnChipButton(title: "Papelera", systemImage: "trash", isActive: false, spec: spec, compact: true) {
                     store.moveToTrash(fileIds: selectedRealIds)
                     selection = []
-                }) {
-                    Label("Papelera", systemImage: "trash")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(palette.tx.color)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(Capsule().fill(palette.mu.color.opacity(0.22)))
                 }
-                .buttonStyle(.plain)
             }
 
-            Button(action: { selection = [] }) {
-                Text("Limpiar")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(palette.accInk.color)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(Capsule().fill(palette.acc1.color))
+            SaturnChipButton(title: "Limpiar", isActive: true, spec: spec, compact: true) {
+                selection = []
             }
-            .buttonStyle(.plain)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .background(
-            Capsule()
-                .fill(palette.appBg.color.opacity(0.95))
-                .overlay(Capsule().stroke(palette.mu.color.opacity(0.3), lineWidth: 1))
-                .shadow(color: .black.opacity(0.25), radius: 8, y: 2)
-        )
-        .padding(.bottom, 14)
+        .saturnPanel(spec, radius: spec.controlRadius)
+        .padding(.bottom, 16)
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 }

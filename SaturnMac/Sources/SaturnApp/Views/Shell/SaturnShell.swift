@@ -7,62 +7,82 @@ import SaturnDesign
 import SaturnMedia
 import SaturnStorage
 
-// Hito M3/M4 (§7): shell nativo de macOS. Sidebar colapsable con las 9 secciones oficiales,
-// barra superior con búsqueda (Cmd+K), apertura directa en visor (Cmd+O), selector de tema/modo,
-// botón deshacer (Cmd+Z), historial de navegación por botones laterales del ratón y visor
-// nativo de fotos/vídeos (`MediaViewerSheet`, M4).
+// Shell principal fiel a Saturn Windows (`index.html` + `app.css` + `css/themes.css`):
+//  - Sin `NavigationSplitView` gris genérico de macOS ni acentos morados del sistema.
+//  - Fondo maestro `SaturnWindowBackground` con los 5 temas (Aurora mesh, Vaporwave neon/grid,
+//    Neumorphism dual-light, Horror Neo sangre/hueso y HyperGlass cristal continuo).
+//  - Sidebar flotante `.col-side.glass` colapsable (orbe Saturn + 9 secciones con contadores +
+//    tarjeta «Biblioteca local»), barra superior `.topbar.glass` (buscador Cmd+K, pill Local,
+//    popover de Apariencia con los 5 swatches + Claro/Oscuro, Cmd+O, Cmd+Z y panel derecho).
 
-/// Puente de color compartido por todas las vistas del Shell y el Visor de este módulo.
 extension RGB {
     var color: Color { Color(red: r, green: g, blue: b) }
 }
 
 struct SaturnShell: View {
-    /// Hook opcional de deshacer; si es nil, usa `store.performUndo()` (tabla `corrections` §4/§7 M5).
     var onUndo: (() -> Void)? = nil
 
     @StateObject private var store = CatalogStore()
 
     @State private var kind: ThemeKind = SaturnTheme.defaultSelection.kind
     @State private var mode: AppearanceMode = SaturnTheme.defaultSelection.mode
-    /// Historial de navegación (Atrás/Adelante + botones laterales del ratón).
+    @State private var isSidebarCollapsed = false
+    @State private var isRightPanelVisible = false
+    @State private var isAppearancePopoverPresented = false
+
     @State private var history: [SidebarSection] = [.gallery]
     @State private var historyIndex = 0
     @State private var searchText = ""
     @FocusState private var searchFocused: Bool
 
-    // Estado por vista de la galería (barra de tamaño independiente, §7 M3).
     @State private var galleryMode: GalleryGridMode = .masonry
     @State private var galleryTileWidth: CGFloat = GalleryTilePreset.m.targetWidth
     @State private var selection: [String] = []
 
-    // Estado del visor nativo a pantalla completa (§7 M4).
     @State private var viewerItems: [ViewerItemDetail] = []
     @State private var viewerInitialIndex: Int = 0
     @State private var isViewerPresented = false
 
     private var palette: ThemePalette { ThemeSelection(kind: kind, mode: mode).palette }
+    private var spec: SaturnThemeSpec { SaturnThemeSpec(kind: kind, mode: mode, palette: palette) }
     private var currentSection: SidebarSection { history[historyIndex] }
     private var canGoBack: Bool { historyIndex > 0 }
     private var canGoForward: Bool { historyIndex < history.count - 1 }
     private var undoEnabled: Bool { onUndo != nil || store.canUndo }
 
     var body: some View {
-        let p = palette
+        let s = spec
+        let p = s.palette
+
         ZStack {
-            NavigationSplitView {
-                sidebar
-            } detail: {
-                VStack(spacing: 0) {
-                    topBar(p)
-                    Rectangle()
-                        .fill(p.mu.color.opacity(0.25))
-                        .frame(height: 1)
-                    contentArea(p)
+            SaturnWindowBackground(spec: s)
+
+            // Arquitectura de 3 zonas de Saturn Windows (.col-side | .col-mid | .col-right)
+            HStack(spacing: s.outerGap) {
+                sidebarPanel(s)
+                    .frame(width: isSidebarCollapsed ? 68 : 224)
+
+                VStack(spacing: s.isHyperGlass ? 0 : 12) {
+                    topBar(s)
+                    contentArea(s)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(themedBackground(p, hyperGlassVeil: 0.6))
+                        .clipShape(RoundedRectangle(cornerRadius: s.cardRadius, style: .continuous))
+                        .saturnPanel(s)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                if isRightPanelVisible {
+                    rightContextualPanel(s)
+                        .frame(width: 268)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
+            // Margen superior libre para los botones semáforo con `.windowStyle(.hiddenTitleBar)`.
+            .padding(.top, s.isHyperGlass ? 28 : max(32, s.outerPadding + 14))
+            .padding(.horizontal, s.outerPadding)
+            .padding(.bottom, s.outerPadding)
+            .animation(.snappy(duration: 0.22), value: isSidebarCollapsed)
+            .animation(.snappy(duration: 0.22), value: isRightPanelVisible)
 
             if isViewerPresented, !viewerItems.isEmpty {
                 MediaViewerSheet(
@@ -118,17 +138,12 @@ struct SaturnShell: View {
                         Image(systemName: "info.circle.fill")
                             .foregroundStyle(p.acc1.color)
                         Text(toast)
-                            .font(.system(size: 12, weight: .medium))
+                            .font(s.bodyFont(size: 12, weight: .medium))
                             .foregroundStyle(p.tx.color)
                     }
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(
-                        Capsule()
-                            .fill(p.appBg.color.opacity(0.96))
-                            .overlay(Capsule().stroke(p.acc1.color.opacity(0.5), lineWidth: 1))
-                            .shadow(color: .black.opacity(0.28), radius: 10, y: 3)
-                    )
+                    .padding(.vertical, 9)
+                    .saturnPanel(s, radius: s.controlRadius)
                     .padding(.bottom, 18)
                 }
                 .allowsHitTesting(false)
@@ -141,147 +156,501 @@ struct SaturnShell: View {
             MouseNavigationMonitor(onSideButton: handleSideButton)
                 .frame(width: 0, height: 0)
         }
-        // Los 5 temas tienen su propio claro/oscuro independiente del sistema (§5).
+        .tint(p.acc1.color)
         .preferredColorScheme(mode == .dark ? .dark : .light)
     }
 
-    // MARK: - Sidebar
+    // MARK: - Sidebar flotante `.col-side.glass` fiel a Saturn Windows
 
-    private var sidebar: some View {
-        List(selection: sectionSelection) {
-            ForEach(SidebarSection.allCases) { section in
-                Label(section.title, systemImage: section.systemImage).tag(section)
-            }
-        }
-        .listStyle(.sidebar)
-    }
-
-    /// Selección que alimenta al historial: elegir sección trunca el forward y empuja.
-    private var sectionSelection: Binding<SidebarSection?> {
-        Binding(
-            get: { currentSection },
-            set: { newValue in
-                guard let newValue, newValue != currentSection else { return }
-                if historyIndex < history.count - 1 {
-                    history.removeSubrange((historyIndex + 1)...)
+    private func sidebarPanel(_ s: SaturnThemeSpec) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            // Cabecera `.side-head`: Orbe Saturn + marca + botón colapsar
+            HStack(spacing: 8) {
+                SaturnOrbView(spec: s, size: 20)
+                if !isSidebarCollapsed {
+                    Text(s.isVaporwave ? "SATURN" : "Saturn")
+                        .font(s.displayFont(size: s.isHorror ? 20 : 16, weight: .bold))
+                        .foregroundStyle(s.palette.tx.color)
+                        .shadow(color: s.isVaporwave ? s.palette.acc1.color.opacity(0.55) : .clear, radius: 8)
+                    Spacer(minLength: 4)
                 }
-                history.append(newValue)
-                historyIndex = history.count - 1
-            }
-        )
-    }
-
-    // MARK: - Barra superior (§7 M3/M4: búsqueda, abrir en visor, apariencia, deshacer)
-
-    private func topBar(_ p: ThemePalette) -> some View {
-        HStack(spacing: 10) {
-            navButton(p, "chevron.left", "Atrás", enabled: canGoBack) { historyIndex -= 1 }
-            navButton(p, "chevron.right", "Adelante", enabled: canGoForward) { historyIndex += 1 }
-
-            searchField(p)
-
-            Spacer(minLength: 12)
-
-            Button(action: openLocalMediaPanel) {
-                Label("Abrir archivo", systemImage: "play.rectangle")
-                    .font(.system(size: 12, weight: .medium))
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(p.tx.color)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .background(Capsule().fill(p.mu.color.opacity(0.14)))
-            .help("Abrir fotos o vídeos reales en el visor (Cmd+O)")
-            .keyboardShortcut("o", modifiers: .command)
-
-            Button(action: {
-                if let onUndo {
-                    onUndo()
-                } else {
-                    store.performUndo()
+                Button(action: { isSidebarCollapsed.toggle() }) {
+                    Image(systemName: isSidebarCollapsed ? "chevron.right" : "chevron.left")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(s.palette.mu.color)
+                        .frame(width: 24, height: 24)
                 }
-            }) {
-                Image(systemName: "arrow.uturn.backward")
-                    .font(.system(size: 13, weight: .medium))
+                .buttonStyle(.plain)
+                .help(isSidebarCollapsed ? "Expandir barra lateral" : "Colapsar barra lateral")
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(undoEnabled ? p.tx.color : p.mu.color.opacity(0.45))
-            .disabled(!undoEnabled)
-            .help("Deshacer (Cmd+Z)")
-            .keyboardShortcut("z", modifiers: .command)
+            .padding(.horizontal, isSidebarCollapsed ? 6 : 8)
+            .padding(.top, 4)
 
-            appearanceMenu(p)
+            // 9 secciones oficiales con contadores
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 3) {
+                    ForEach(SidebarSection.allCases) { section in
+                        sidebarNavItem(section, spec: s)
+                    }
+                }
+            }
+
+            Spacer(minLength: 6)
+
+            // Bloque inferior `.user`: Biblioteca local
+            if !isSidebarCollapsed {
+                HStack(spacing: 10) {
+                    Image(systemName: "cylinder.split.1x2")
+                        .font(.system(size: 16))
+                        .foregroundStyle(s.palette.acc1.color)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Biblioteca local")
+                            .font(s.bodyFont(size: 12, weight: .semibold))
+                            .foregroundStyle(s.palette.tx.color)
+                        Text(
+                            store.hasRealLibrary
+                                ? "\(store.facets.active) elementos · \(store.linkedFolders.count) carpeta(s)"
+                                : "Modo demo 50.000"
+                        )
+                        .font(s.bodyFont(size: 10))
+                        .monospacedDigit()
+                        .foregroundStyle(s.palette.mu.color)
+                        .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 9)
+                .background {
+                    let shape = RoundedRectangle(cornerRadius: s.innerCardRadius, style: .continuous)
+                    shape.fill(s.isNeumorphic ? s.palette.appBg.color : s.surfaceSoft)
+                        .overlay(shape.stroke(s.borderColor, lineWidth: s.isNeumorphic ? 0 : 1))
+                        .shadow(color: s.isNeumorphic ? s.shadowDark.opacity(0.8) : .clear, radius: 3, x: 2, y: 2)
+                }
+            }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background {
-            themedBackground(p, hyperGlassVeil: 0.28)
+        .padding(.horizontal, isSidebarCollapsed ? 8 : 12)
+        .padding(.vertical, 14)
+        .frame(maxHeight: .infinity)
+        .saturnPanel(s)
+        .overlay(alignment: .trailing) {
+            if s.isHyperGlass {
+                Rectangle().fill(s.borderColor).frame(width: 1)
+            }
         }
     }
 
-    private func navButton(
-        _ p: ThemePalette, _ symbol: String, _ help: String, enabled: Bool, action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 12, weight: .semibold))
+    private func sidebarNavItem(_ section: SidebarSection, spec s: SaturnThemeSpec) -> some View {
+        let isActive = currentSection == section
+        let countText = navCount(for: section)
+        let label = s.isVaporwave ? section.title.uppercased() : section.title
+
+        return Button(action: { navigateTo(section) }) {
+            HStack(spacing: 10) {
+                Image(systemName: section.systemImage)
+                    .font(.system(size: 14, weight: isActive ? .semibold : .regular))
+                    .foregroundStyle(isActive ? s.palette.acc1.color : s.palette.mu.color)
+                    .frame(width: 20)
+
+                if !isSidebarCollapsed {
+                    Text(label)
+                        .font(s.bodyFont(size: s.isVaporwave ? 11.5 : 13, weight: isActive ? .semibold : .medium))
+                        .tracking(s.isVaporwave ? 1.0 : 0)
+                        .foregroundStyle(
+                            isActive
+                                ? (s.isNeumorphic || s.isVaporwave ? s.palette.acc1.color : s.palette.tx.color)
+                                : s.palette.tx.color
+                        )
+                        .shadow(
+                            color: (isActive && (s.isHorror || s.isVaporwave) && s.isDark)
+                                ? s.palette.acc1.color.opacity(0.45) : .clear,
+                            radius: 6)
+                        .lineLimit(1)
+
+                    Spacer(minLength: 4)
+
+                    if let countText {
+                        Text(countText)
+                            .font(s.bodyFont(size: 10.5, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(section == .duplicates ? s.palette.accInk.color : s.palette.mu.color)
+                            .padding(.horizontal, section == .duplicates ? 6 : 0)
+                            .padding(.vertical, section == .duplicates ? 2 : 0)
+                            .background {
+                                if section == .duplicates {
+                                    Capsule().fill(s.palette.acc1.color)
+                                }
+                            }
+                    }
+                }
+            }
+            .padding(.horizontal, isSidebarCollapsed ? 8 : 11)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: isSidebarCollapsed ? .center : .leading)
+            .background {
+                let shape = RoundedRectangle(cornerRadius: s.isVaporwave ? 4 : 12, style: .continuous)
+                if isActive {
+                    if s.isNeumorphic {
+                        shape.fill(s.palette.appBg.color)
+                            .overlay(shape.stroke(s.palette.acc1.color.opacity(0.32), lineWidth: 1))
+                            .shadow(color: s.shadowDark.opacity(0.85), radius: 3, x: 2, y: 2)
+                    } else if s.isVaporwave {
+                        shape.fill(s.palette.acc1.color.opacity(0.16))
+                            .overlay(shape.stroke(s.palette.acc1.color.opacity(0.65), lineWidth: 1))
+                            .shadow(color: s.palette.acc1.color.opacity(0.35), radius: 8)
+                    } else {
+                        shape.fill(
+                            LinearGradient(
+                                colors: [s.palette.acc1.color.opacity(0.24), s.palette.acc2.color.opacity(0.14)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .overlay(shape.stroke(s.palette.acc1.color.opacity(0.32), lineWidth: 1))
+                    }
+                }
+            }
         }
         .buttonStyle(.plain)
-        .foregroundStyle(enabled ? p.tx.color : p.mu.color.opacity(0.5))
-        .disabled(!enabled)
-        .help(help)
+        .help(section.title)
     }
 
-    private func searchField(_ p: ThemePalette) -> some View {
-        HStack(spacing: 6) {
-            Button(action: { searchFocused = true }) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 12))
+    private func navCount(for section: SidebarSection) -> String? {
+        switch section {
+        case .gallery: return store.hasRealLibrary ? "\(store.facets.active)" : "50k"
+        case .albums: return store.albums.isEmpty ? nil : "\(store.albums.count)"
+        case .people: return store.persons.isEmpty ? nil : "\(store.persons.count)"
+        case .duplicates:
+            guard let dup = store.lastDedupReport, dup.totalGroupCount > 0 else { return nil }
+            return "\(dup.totalGroupCount)"
+        case .folders: return store.linkedFolders.isEmpty ? nil : "\(store.linkedFolders.count)"
+        case .trash: return store.trashedFiles.isEmpty ? nil : "\(store.trashedFiles.count)"
+        default: return nil
+        }
+    }
+
+    private func navigateTo(_ section: SidebarSection) {
+        guard section != currentSection else { return }
+        if historyIndex < history.count - 1 {
+            history.removeSubrange((historyIndex + 1)...)
+        }
+        history.append(section)
+        historyIndex = history.count - 1
+    }
+
+    // MARK: - Barra superior flotante `.topbar.glass` fiel a Saturn Windows
+
+    private func topBar(_ s: SaturnThemeSpec) -> some View {
+        HStack(spacing: 10) {
+            SaturnIconButton(systemImage: "chevron.left", help: "Atrás", spec: s, isEnabled: canGoBack) {
+                historyIndex -= 1
+            }
+            SaturnIconButton(systemImage: "chevron.right", help: "Adelante", spec: s, isEnabled: canGoForward) {
+                historyIndex += 1
+            }
+
+            // `.search` pill con `Global` y `Cmd+K`
+            HStack(spacing: 8) {
+                Button(action: { searchFocused = true }) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 13))
+                        .foregroundStyle(s.palette.mu.color)
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut("k", modifiers: .command)
+
+                TextField("Buscar por nombre, temática, persona…", text: $searchText)
+                    .textFieldStyle(.plain)
+                    .font(s.bodyFont(size: 12.5))
+                    .foregroundStyle(s.palette.tx.color)
+                    .focused($searchFocused)
+
+                Text(s.isVaporwave ? "GLOBAL" : "Global")
+                    .font(s.bodyFont(size: 10, weight: .semibold))
+                    .foregroundStyle(s.palette.mu.color)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(s.palette.mu.color.opacity(0.14)))
+
+                Text("⌘K")
+                    .font(s.bodyFont(size: 10, weight: .medium))
+                    .foregroundStyle(s.palette.mu.color)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(RoundedRectangle(cornerRadius: 5).fill(s.palette.mu.color.opacity(0.12)))
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 36)
+            .frame(maxWidth: .infinity)
+            .background {
+                let shape = RoundedRectangle(cornerRadius: s.controlRadius, style: .continuous)
+                shape.fill(s.isNeumorphic ? s.palette.appBg.color : s.surfaceSoft)
+                    .overlay(
+                        shape.stroke(
+                            searchFocused ? s.palette.acc1.color : s.borderColor,
+                            lineWidth: searchFocused ? 1.5 : 1
+                        )
+                    )
+                    .shadow(color: s.isNeumorphic ? s.shadowDark.opacity(0.7) : .clear, radius: 3, x: 2, y: 2)
+            }
+
+            // Pill `● Local` (fiel a `#pillLocal`)
+            Button(action: { navigateTo(.settings) }) {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(s.greenDot)
+                        .frame(width: 7, height: 7)
+                        .shadow(color: s.greenDot.opacity(0.7), radius: 4)
+                    Text(s.isVaporwave ? "LOCAL" : "Local")
+                        .font(s.bodyFont(size: 11, weight: .semibold))
+                        .foregroundStyle(s.palette.tx.color)
+                }
+                .padding(.horizontal, 11)
+                .frame(height: 32)
+                .background {
+                    let shape = RoundedRectangle(cornerRadius: s.controlRadius, style: .continuous)
+                    shape.fill(s.surfaceSoft)
+                        .overlay(shape.stroke(s.borderColor, lineWidth: 1))
+                }
             }
             .buttonStyle(.plain)
-            .foregroundStyle(p.mu.color)
-            .keyboardShortcut("k", modifiers: .command)
+            .help("Servicio 100 % local — pulsa para configurar Cliente Remoto")
 
-            TextField("Buscar en Saturn", text: $searchText)
-                .textFieldStyle(.plain)
-                .font(.system(size: 12))
-                .focused($searchFocused)
+            SaturnIconButton(systemImage: "play.rectangle", help: "Abrir archivo en visor (Cmd+O)", spec: s) {
+                openLocalMediaPanel()
+            }
+            .keyboardShortcut("o", modifiers: .command)
+
+            // Popover consolidado de Apariencia (`#ddApariencia`: 5 swatches + toggle Claro/Oscuro)
+            SaturnIconButton(
+                systemImage: "paintpalette",
+                help: "Apariencia: tema y modo",
+                spec: s,
+                isActive: isAppearancePopoverPresented
+            ) {
+                isAppearancePopoverPresented.toggle()
+            }
+            .popover(isPresented: $isAppearancePopoverPresented, arrowEdge: .bottom) {
+                appearancePopover(s)
+            }
+
+            SaturnIconButton(
+                systemImage: "arrow.uturn.backward",
+                help: "Deshacer (Cmd+Z)",
+                spec: s,
+                isEnabled: undoEnabled
+            ) {
+                if let onUndo { onUndo() } else { store.performUndo() }
+            }
+            .keyboardShortcut("z", modifiers: .command)
+
+            SaturnIconButton(
+                systemImage: "sidebar.right",
+                help: isRightPanelVisible ? "Ocultar panel derecho" : "Mostrar panel derecho",
+                spec: s,
+                isActive: isRightPanelVisible
+            ) {
+                isRightPanelVisible.toggle()
+            }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(Capsule().fill(p.mu.color.opacity(searchFocused ? 0.22 : 0.13)))
-        .frame(width: 300)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .saturnPanel(s)
+        .overlay(alignment: .bottom) {
+            if s.isHyperGlass {
+                Rectangle().fill(s.borderColor).frame(height: 1)
+            }
+        }
     }
 
-    private func appearanceMenu(_ p: ThemePalette) -> some View {
-        Menu {
-            Section("Tema") {
+    /// Popover `#popApariencia` de Saturn Windows: 5 swatches de tema + botón único Claro/Oscuro.
+    private func appearancePopover(_ s: SaturnThemeSpec) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("TEMA")
+                .font(s.bodyFont(size: 10, weight: .bold))
+                .tracking(1.2)
+                .foregroundStyle(s.palette.mu.color)
+
+            VStack(spacing: 5) {
                 ForEach(ThemeKind.allCases, id: \.self) { option in
-                    Button(option.displayName) { kind = option }
+                    let previewSpec = SaturnThemeSpec(
+                        kind: option, mode: mode, palette: SaturnTheme.palette(kind: option, mode: mode))
+                    let isOn = option == kind
+                    Button(action: { kind = option }) {
+                        HStack(spacing: 10) {
+                            Circle()
+                                .fill(previewSpec.swatchColor)
+                                .frame(width: 12, height: 12)
+                                .overlay(Circle().stroke(Color.white.opacity(0.5), lineWidth: 1))
+                            Text(option.displayName)
+                                .font(s.bodyFont(size: 12.5, weight: isOn ? .semibold : .regular))
+                                .foregroundStyle(isOn ? s.palette.acc1.color : s.palette.tx.color)
+                            Spacer()
+                            if isOn {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(s.palette.acc1.color)
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8)
+                                .fill(isOn ? s.palette.acc1.color.opacity(0.16) : Color.clear)
+                        )
+                    }
+                    .buttonStyle(.plain)
                 }
             }
-            Section("Modo") {
-                ForEach(AppearanceMode.allCases, id: \.self) { option in
-                    Button(option.displayName) { mode = option }
-                }
+
+            Divider().overlay(s.borderColor)
+
+            Text("MODO")
+                .font(s.bodyFont(size: 10, weight: .bold))
+                .tracking(1.2)
+                .foregroundStyle(s.palette.mu.color)
+
+            SaturnChipButton(
+                title: mode == .dark ? "Oscuro · Cambiar a claro" : "Claro · Cambiar a oscuro",
+                systemImage: mode == .dark ? "moon.fill" : "sun.max.fill",
+                isActive: true,
+                spec: s
+            ) {
+                mode = (mode == .dark) ? .light : .dark
             }
-        } label: {
-            Label(ThemeSelection(kind: kind, mode: mode).displayName, systemImage: "circle.lefthalf.filled")
-                .font(.system(size: 12))
         }
-        .fixedSize()
-        .foregroundStyle(p.tx.color)
+        .padding(14)
+        .frame(width: 230)
+        .background(s.palette.appBg.color)
     }
 
-    // MARK: - Área de contenido y apertura del visor M4
+    // MARK: - Panel derecho contextual (`.col-right` de Saturn Windows)
+
+    private func rightContextualPanel(_ s: SaturnThemeSpec) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                // Tarjeta Resumen rápido
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("RESUMEN")
+                        .font(s.bodyFont(size: 10.5, weight: .bold))
+                        .tracking(1.0)
+                        .foregroundStyle(s.palette.mu.color)
+
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(store.hasRealLibrary ? store.facets.active : 50_000)")
+                                .font(s.displayFont(size: 22))
+                                .monospacedDigit()
+                                .foregroundStyle(s.palette.tx.color)
+                            Text(store.hasRealLibrary ? "elementos activos" : "ítems demo")
+                                .font(s.bodyFont(size: 11))
+                                .foregroundStyle(s.palette.mu.color)
+                        }
+                        Spacer()
+                        Image(systemName: "photo.stack")
+                            .font(.system(size: 20))
+                            .foregroundStyle(s.palette.acc1.color)
+                    }
+
+                    // Barra temática de estado
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(s.palette.mu.color.opacity(0.2))
+                            Capsule()
+                                .fill(
+                                    LinearGradient(
+                                        colors: [s.palette.acc1.color, s.palette.acc2.color],
+                                        startPoint: .leading, endPoint: .trailing
+                                    )
+                                )
+                                .frame(width: geo.size.width * (store.hasRealLibrary ? 0.72 : 0.35))
+                        }
+                    }
+                    .frame(height: 6)
+
+                    HStack {
+                        Text("Favoritos: \(store.facets.favorites)")
+                        Spacer()
+                        Text("Vídeos: \(store.facets.videos)")
+                    }
+                    .font(s.bodyFont(size: 11))
+                    .monospacedDigit()
+                    .foregroundStyle(s.palette.mu.color)
+                }
+                .padding(14)
+                .saturnPanel(s, radius: s.innerCardRadius)
+
+                // Tarjeta Acciones rápidas
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("ACCIONES RÁPIDAS")
+                        .font(s.bodyFont(size: 10.5, weight: .bold))
+                        .tracking(1.0)
+                        .foregroundStyle(s.palette.mu.color)
+
+                    quickActionRow("Vincular carpeta", icon: "folder.badge.plus", spec: s) { navigateTo(.folders) }
+                    quickActionRow("Abrir foto o vídeo", icon: "play.rectangle", spec: s) { openLocalMediaPanel() }
+                    quickActionRow("Buscar duplicados", icon: "doc.on.doc", spec: s) { navigateTo(.duplicates) }
+                    quickActionRow("Analizar con Vision IA", icon: "sparkles", spec: s) { store.runLibraryAIAnalysis() }
+                }
+                .padding(14)
+                .saturnPanel(s, radius: s.innerCardRadius)
+
+                // Tarjeta Hardware M1
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("HARDWARE M1")
+                        .font(s.bodyFont(size: 10.5, weight: .bold))
+                        .tracking(1.0)
+                        .foregroundStyle(s.palette.mu.color)
+                    let hw = HardwareProfile.machine
+                    Text("Perfil \(hw.tier.displayName) · techo \(String(format: "%.1f GiB", hw.ramCeilingGiB))")
+                        .font(s.bodyFont(size: 11.5, weight: .medium))
+                        .foregroundStyle(s.palette.tx.color)
+                    Text("Neural Engine activo · 1 modelo CoreML máximo")
+                        .font(s.bodyFont(size: 10.5))
+                        .foregroundStyle(s.palette.mu.color)
+                }
+                .padding(14)
+                .saturnPanel(s, radius: s.innerCardRadius)
+            }
+            .padding(2)
+        }
+    }
+
+    private func quickActionRow(_ title: String, icon: String, spec s: SaturnThemeSpec, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 12))
+                    .foregroundStyle(s.palette.acc1.color)
+                    .frame(width: 18)
+                Text(title)
+                    .font(s.bodyFont(size: 12, weight: .medium))
+                    .foregroundStyle(s.palette.tx.color)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10))
+                    .foregroundStyle(s.palette.mu.color)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: s.isVaporwave ? 4 : 10, style: .continuous)
+                    .fill(s.surfaceSoft)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Área de contenido (9/9 secciones activas)
 
     @ViewBuilder
-    private func contentArea(_ p: ThemePalette) -> some View {
+    private func contentArea(_ s: SaturnThemeSpec) -> some View {
+        let p = s.palette
         switch currentSection {
         case .gallery:
             GalleryScreen(
                 store: store,
-                palette: p,
+                spec: s,
                 mode: $galleryMode,
                 tileWidth: $galleryTileWidth,
                 selection: $selection,
@@ -291,6 +660,9 @@ struct SaturnShell: View {
                 },
                 onOpenFilesInViewer: { files, index in
                     openRealFilesInViewer(files: files, startIndex: index)
+                },
+                onGoToFolders: {
+                    navigateTo(.folders)
                 })
         case .albums:
             AlbumsView(store: store, palette: p) { files, index in
@@ -328,6 +700,8 @@ struct SaturnShell: View {
         }
     }
 
+    // MARK: - Visor y helpers
+
     private func openRealFilesInViewer(files: [FileRow], startIndex: Int) {
         guard files.indices.contains(startIndex) else { return }
         let windowRadius = 100
@@ -348,8 +722,6 @@ struct SaturnShell: View {
         }
     }
 
-    /// Abre una ventana deslizante razonable alrededor del ítem elegido para el visor M4
-    /// (evita materializar 50.000 `ViewerItemDetail` en memoria al abrir desde la demo).
     private func openGalleryItemsInViewer(items: [GalleryItem], startIndex: Int) {
         guard items.indices.contains(startIndex) else { return }
         let windowRadius = 100
@@ -363,8 +735,6 @@ struct SaturnShell: View {
         isViewerPresented = true
     }
 
-    /// Abre un `NSOpenPanel` nativo para inspeccionar fotos/vídeos reales (.MOV HEVC, .MP4,
-    /// .HEIC, .JPG, etc.) directamente en `MediaViewerSheet` (aceptación M4 en dispositivo).
     private func openLocalMediaPanel() {
         let panel = NSOpenPanel()
         panel.title = "Abrir fotos o vídeos en Saturn"
@@ -388,7 +758,6 @@ struct SaturnShell: View {
         }
     }
 
-    /// Extrae metadatos ligeros (cabecera ImageIO / tamaño) fuera del main actor (§8.5).
     private nonisolated static func buildLocalViewerDetail(for url: URL) -> ViewerItemDetail? {
         let std = url.standardizedFileURL
         let ext = "." + std.pathExtension.lowercased()
@@ -436,38 +805,6 @@ struct SaturnShell: View {
         }
     }
 
-    @ViewBuilder
-    private func themedBackground(_ p: ThemePalette, hyperGlassVeil: Double) -> some View {
-        let metrics = ThemeSurfaceMetrics.metrics(for: kind)
-        if metrics.usesGlassBackdrop {
-            ZStack {
-                HyperGlassBackground()
-                p.appBg.color.opacity(hyperGlassVeil)
-            }
-        } else if metrics.hasAmbientMesh {
-            // Fondo ambiental distintivo (§5): mesh lavanda en Aurora, neón en Vaporwave,
-            // viñeta carmesí en Horror Neo — manteniendo el contraste AA del texto intacto.
-            ZStack {
-                p.appBg.color
-                RadialGradient(
-                    colors: [p.acc1.color.opacity(mode == .dark ? 0.14 : 0.18), .clear],
-                    center: .topLeading,
-                    startRadius: 20,
-                    endRadius: 560
-                )
-                RadialGradient(
-                    colors: [p.acc2.color.opacity(mode == .dark ? 0.10 : 0.14), .clear],
-                    center: .bottomTrailing,
-                    startRadius: 30,
-                    endRadius: 520
-                )
-            }
-        } else {
-            p.appBg.color
-        }
-    }
-
-    /// Botones laterales del ratón: 3 = Atrás, 4 = Adelante (deshabilitados si el visor está encima).
     private func handleSideButton(_ buttonNumber: Int) {
         guard !isViewerPresented else { return }
         switch buttonNumber {
@@ -559,15 +896,15 @@ private struct CollapsibleProgressStrip: View {
                     )
                 }
             }
-            .padding(.top, 56)
-            .padding(.trailing, 14)
+            .padding(.top, 76)
+            .padding(.trailing, 16)
             Spacer()
         }
         .animation(.snappy(duration: 0.2), value: isCollapsed)
     }
 }
 
-// MARK: - Soporte HyperGlass y ratón (§7 M3)
+// MARK: - Soporte HyperGlass y ratón
 
 struct HyperGlassBackground: NSViewRepresentable {
     func makeNSView(context: Context) -> NSVisualEffectView {
