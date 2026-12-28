@@ -4,14 +4,16 @@ import SaturnCore
 import SaturnDesign
 import SaturnRemote
 
-// Hito M7 (§6 y §7) + Paridad 1:1 Saturn Windows: vista «Ajustes» con tarjetas de los
-// 5 temas mostrando su tipografía/radio real, chips de modo Claro/Oscuro (sin Picker
-// genérico de macOS), perfil Apple Silicon y Cliente Remoto RTX 5070 Ti.
+// Hito M7 (§6 y §7) + Paridad 1:1 Saturn Windows (`10-ajustes` + `themes.css` `.hg-tuning`):
+//  - Tarjetas de los 5 temas con franja de degradado superior idéntica a Saturn Windows.
+//  - Panel de calibración en vivo de HyperGlass (Escarcha, Tinte, Refracción, Velo y Cristal en vivo).
+//  - Perfil Apple Silicon M1 8 GB, Cliente Remoto RTX 5070 Ti y catálogo local.
 
 struct SettingsView: View {
     @ObservedObject var store: CatalogStore
     @Binding var selectedKind: ThemeKind
     @Binding var selectedMode: AppearanceMode
+    @Binding var hgTuning: HyperGlassTuning
     let spec: SaturnThemeSpec
     var onOpenRemoteItemsInViewer: ([ViewerItemDetail], Int) -> Void
 
@@ -34,11 +36,14 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 18) {
                 SaturnSectionTitle(
                     title: "Ajustes",
-                    subtitle: "Apariencia, hardware Apple Silicon y servidor remoto",
+                    subtitle: "Apariencia, catálogo y privacidad. Todo se guarda en este equipo.",
                     spec: spec
                 )
 
                 appearanceSection
+                if selectedKind == .hyperGlass {
+                    hyperGlassTuningSection
+                }
                 hardwareSection
                 remoteServerSection
                 storageSection
@@ -47,13 +52,66 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - 1. Apariencia (5 temas × claro/oscuro + temas custom JSON §5)
+    // MARK: - 1. Apariencia (tarjetas con franja degradada 1:1 con `10-ajustes` Windows)
 
     private var appearanceSection: some View {
-        settingsCard(title: "Apariencia y temas oficiales (§5)", icon: "paintpalette") {
+        settingsCard(title: "Apariencia · Cinco temas en claro y oscuro", icon: "paintpalette") {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 185, maximum: 245), spacing: 12)], spacing: 12) {
+                ForEach(ThemeKind.allCases, id: \.self) { kind in
+                    let preview = SaturnTheme.palette(kind: kind, mode: selectedMode)
+                    let previewSpec = SaturnThemeSpec(kind: kind, mode: selectedMode, palette: preview)
+                    let isSelected = selectedKind == kind
+                    Button(action: { selectedKind = kind }) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ZStack(alignment: .topTrailing) {
+                                RoundedRectangle(cornerRadius: max(4, previewSpec.innerCardRadius - 6), style: .continuous)
+                                    .fill(previewSpec.swatchGradient)
+                                    .frame(height: 36)
+                                if isSelected {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .font(.system(size: 14))
+                                        .foregroundStyle(.white)
+                                        .shadow(color: .black.opacity(0.45), radius: 3)
+                                        .padding(6)
+                                }
+                            }
+
+                            Text(previewSpec.isVaporwave ? kind.displayName.uppercased() : kind.displayName)
+                                .font(previewSpec.displayFont(size: previewSpec.isHorror ? 15 : 13.5, weight: .bold))
+                                .foregroundStyle(palette.tx.color)
+                                .lineLimit(1)
+
+                            Text(previewSpec.themeDescription)
+                                .font(spec.bodyFont(size: 10.5))
+                                .foregroundStyle(palette.mu.color)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(11)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background {
+                            let shape = RoundedRectangle(cornerRadius: spec.innerCardRadius, style: .continuous)
+                            shape
+                                .fill(spec.surfaceSoft)
+                                .overlay(
+                                    shape.stroke(
+                                        isSelected ? palette.acc1.color : spec.borderColor,
+                                        lineWidth: isSelected ? 2 : 1
+                                    )
+                                )
+                        }
+                        .contentShape(RoundedRectangle(cornerRadius: spec.innerCardRadius, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            Divider().overlay(spec.dividerColor)
+
             HStack(spacing: 8) {
-                Text("Modo:")
-                    .font(spec.bodyFont(size: 12, weight: .medium))
+                Text("MODO")
+                    .font(spec.bodyFont(size: 10.5, weight: .bold))
+                    .tracking(1.0)
                     .foregroundStyle(palette.mu.color)
                 ForEach(AppearanceMode.allCases, id: \.self) { m in
                     SaturnChipButton(
@@ -76,50 +134,60 @@ struct SettingsView: View {
                     action: openCustomThemesFolder
                 )
             }
+        }
+    }
 
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 175, maximum: 230), spacing: 12)], spacing: 12) {
-                ForEach(ThemeKind.allCases, id: \.self) { kind in
-                    let preview = SaturnTheme.palette(kind: kind, mode: selectedMode)
-                    let previewSpec = SaturnThemeSpec(kind: kind, mode: selectedMode, palette: preview)
-                    let isSelected = selectedKind == kind
-                    Button(action: { selectedKind = kind }) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack(spacing: 6) {
-                                Circle().fill(preview.appBg.color).frame(width: 15, height: 15)
-                                    .overlay(Circle().stroke(preview.tx.color.opacity(0.4), lineWidth: 1))
-                                Circle().fill(preview.acc1.color).frame(width: 15, height: 15)
-                                Circle().fill(preview.acc2.color).frame(width: 15, height: 15)
-                                Spacer()
-                                if isSelected {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundStyle(preview.acc1.color)
-                                }
-                            }
-                            Text(previewSpec.isVaporwave ? kind.displayName.uppercased() : kind.displayName)
-                                .font(previewSpec.displayFont(size: previewSpec.isHorror ? 15 : 13, weight: .bold))
-                                .foregroundStyle(preview.tx.color)
-                                .lineLimit(1)
-                            Text("WCAG AA ≥ 4,5:1")
-                                .font(previewSpec.bodyFont(size: 10))
-                                .foregroundStyle(preview.mu.color)
-                        }
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background {
-                            let shape = RoundedRectangle(cornerRadius: previewSpec.innerCardRadius, style: .continuous)
-                            shape
-                                .fill(preview.appBg.color)
-                                .overlay(
-                                    shape.stroke(
-                                        isSelected ? palette.acc1.color : preview.mu.color.opacity(0.28),
-                                        lineWidth: isSelected ? 2 : 1
-                                    )
-                                )
-                        }
-                    }
-                    .buttonStyle(.plain)
+    // MARK: - 1b. Calibración en vivo de HyperGlass (`themes.css` `.hg-tuning`)
+
+    private var hyperGlassTuningSection: some View {
+        settingsCard(title: "Calibración HyperGlass en vivo", icon: "sparkles") {
+            HStack(spacing: 10) {
+                SaturnChipButton(
+                    title: hgTuning.liveDesktop ? "Cristal escritorio activo" : "Fondo ondas de estudio",
+                    systemImage: hgTuning.liveDesktop ? "macwindow.on.rectangle" : "waveform.path",
+                    isActive: hgTuning.liveDesktop,
+                    spec: spec,
+                    compact: true
+                ) {
+                    hgTuning.liveDesktop.toggle()
+                }
+                Spacer()
+                SaturnChipButton(
+                    title: "Restablecer",
+                    systemImage: "arrow.counterclockwise",
+                    isActive: false,
+                    spec: spec,
+                    compact: true
+                ) {
+                    hgTuning = HyperGlassTuning()
                 }
             }
+
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 16)], spacing: 12) {
+                hgSlider("Escarcha / ondas", value: $hgTuning.frost)
+                hgSlider("Tinte lateral y barra", value: $hgTuning.tint)
+                hgSlider("Refracción perimetral (-135°)", value: $hgTuning.refract)
+                hgSlider("Velo de contenido", value: $hgTuning.veil)
+            }
+        }
+    }
+
+    private func hgSlider(_ label: String, value: Binding<Double>) -> some View {
+        let cg = Binding<CGFloat>(
+            get: { CGFloat(value.wrappedValue) },
+            set: { value.wrappedValue = Double($0) }
+        )
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(label)
+                    .font(spec.bodyFont(size: 11.5, weight: .semibold))
+                    .foregroundStyle(palette.tx.color)
+                Spacer()
+                Text("\(Int((value.wrappedValue * 100).rounded())) %")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(palette.mu.color)
+            }
+            SaturnThemedSlider(value: cg, range: 0...1, spec: spec)
         }
     }
 
@@ -174,14 +242,18 @@ struct SettingsView: View {
                     .foregroundStyle(palette.tx.color)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)
-                    .background(
-                        RoundedRectangle(cornerRadius: min(10, spec.innerCardRadius), style: .continuous)
-                            .fill(spec.surfaceSoft)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: min(10, spec.innerCardRadius), style: .continuous)
-                                    .stroke(spec.borderColor, lineWidth: 1)
-                            )
-                    )
+                    .background {
+                        if spec.isNeumorphic {
+                            SaturnInsetSurface(spec: spec, radius: 10)
+                        } else {
+                            RoundedRectangle(cornerRadius: min(10, spec.innerCardRadius), style: .continuous)
+                                .fill(spec.surfaceSoft)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: min(10, spec.innerCardRadius), style: .continuous)
+                                        .stroke(spec.borderColor, lineWidth: 1)
+                                )
+                        }
+                    }
 
                 SecureField("PIN", text: $remotePIN)
                     .textFieldStyle(.plain)
@@ -190,14 +262,18 @@ struct SettingsView: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)
                     .frame(width: 110)
-                    .background(
-                        RoundedRectangle(cornerRadius: min(10, spec.innerCardRadius), style: .continuous)
-                            .fill(spec.surfaceSoft)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: min(10, spec.innerCardRadius), style: .continuous)
-                                    .stroke(spec.borderColor, lineWidth: 1)
-                            )
-                    )
+                    .background {
+                        if spec.isNeumorphic {
+                            SaturnInsetSurface(spec: spec, radius: 10)
+                        } else {
+                            RoundedRectangle(cornerRadius: min(10, spec.innerCardRadius), style: .continuous)
+                                .fill(spec.surfaceSoft)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: min(10, spec.innerCardRadius), style: .continuous)
+                                        .stroke(spec.borderColor, lineWidth: 1)
+                                )
+                        }
+                    }
 
                 SaturnChipButton(
                     title: isConnectingRemote ? "Conectando…" : "Conectar",
@@ -244,7 +320,7 @@ struct SettingsView: View {
             }
 
             if !remoteItems.isEmpty {
-                Divider().overlay(spec.borderColor)
+                Divider().overlay(spec.dividerColor)
                 Text("Elementos remotos (\(remoteItems.count)) — clic para reproducir por streaming:")
                     .font(spec.bodyFont(size: 11, weight: .semibold))
                     .foregroundStyle(palette.mu.color)

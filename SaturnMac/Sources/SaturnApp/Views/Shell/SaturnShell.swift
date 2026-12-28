@@ -7,13 +7,14 @@ import SaturnDesign
 import SaturnMedia
 import SaturnStorage
 
-// Shell principal fiel a Saturn Windows (`index.html` + `app.css` + `css/themes.css`):
-//  - Sin `NavigationSplitView` gris genérico de macOS ni acentos morados del sistema.
-//  - Fondo maestro `SaturnWindowBackground` con los 5 temas (Aurora mesh, Vaporwave neon/grid,
-//    Neumorphism dual-light, Horror Neo sangre/hueso y HyperGlass cristal continuo).
-//  - Sidebar flotante `.col-side.glass` colapsable (orbe Saturn + 9 secciones con contadores +
-//    tarjeta «Biblioteca local»), barra superior `.topbar.glass` (buscador Cmd+K, pill Local,
-//    popover de Apariencia con los 5 swatches + Claro/Oscuro, Cmd+O, Cmd+Z y panel derecho).
+// Shell principal 1:1 con Saturn Windows (`index.html` + `app.css` + `css/themes.css`):
+//  - Arquitectura fiel de 3 columnas (`.col-side` | `.col-mid` | `.col-right`):
+//    • En Aurora, Vaporwave, Neumorphism y Horror Neo: sidebar flotante `.glass`, barra
+//      superior flotante `.glass`, área central DIRECTAMENTE sobre el fondo maestro (sin caja
+//      opaca cubriendo la malla/rejilla/relieve) y panel derecho con tarjetas `.glass` flotantes.
+//    • En HyperGlass (`rf-glass` / rustyfiles): hoja de cristal continua de borde a borde
+//      (`padding = 0`, `gap = 0`, divisores arquitectónicos de 1 px), transparencia real del
+//      escritorio (`NSVisualEffectView`), refracción perimetral -135° y lentes elevadas `ApplyLens`.
 
 extension RGB {
     var color: Color { Color(red: r, green: g, blue: b) }
@@ -24,8 +25,14 @@ struct SaturnShell: View {
 
     @StateObject private var store = CatalogStore()
 
-    @State private var kind: ThemeKind = SaturnTheme.defaultSelection.kind
-    @State private var mode: AppearanceMode = SaturnTheme.defaultSelection.mode
+    @AppStorage("saturn.theme.kind") private var storedKind: String = SaturnTheme.defaultSelection.kind.rawValue
+    @AppStorage("saturn.theme.mode") private var storedMode: String = SaturnTheme.defaultSelection.mode.rawValue
+    @AppStorage("saturn.hg.frost") private var hgFrost: Double = 0.72
+    @AppStorage("saturn.hg.tint") private var hgTint: Double = 0.42
+    @AppStorage("saturn.hg.refract") private var hgRefract: Double = 0.72
+    @AppStorage("saturn.hg.veil") private var hgVeil: Double = 0.42
+    @AppStorage("saturn.hg.liveDesktop") private var hgLiveDesktop: Bool = true
+
     @State private var isSidebarCollapsed = false
     @State private var isRightPanelVisible = false
     @State private var isAppearancePopoverPresented = false
@@ -43,8 +50,43 @@ struct SaturnShell: View {
     @State private var viewerInitialIndex: Int = 0
     @State private var isViewerPresented = false
 
+    private var kindBinding: Binding<ThemeKind> {
+        Binding(
+            get: { ThemeKind(rawValue: storedKind) ?? SaturnTheme.defaultSelection.kind },
+            set: { storedKind = $0.rawValue }
+        )
+    }
+
+    private var modeBinding: Binding<AppearanceMode> {
+        Binding(
+            get: { AppearanceMode(rawValue: storedMode) ?? SaturnTheme.defaultSelection.mode },
+            set: { storedMode = $0.rawValue }
+        )
+    }
+
+    private var hgTuningBinding: Binding<HyperGlassTuning> {
+        Binding(
+            get: {
+                HyperGlassTuning(
+                    frost: hgFrost, tint: hgTint, refract: hgRefract,
+                    veil: hgVeil, liveDesktop: hgLiveDesktop)
+            },
+            set: {
+                hgFrost = $0.frost
+                hgTint = $0.tint
+                hgRefract = $0.refract
+                hgVeil = $0.veil
+                hgLiveDesktop = $0.liveDesktop
+            }
+        )
+    }
+
+    private var kind: ThemeKind { kindBinding.wrappedValue }
+    private var mode: AppearanceMode { modeBinding.wrappedValue }
     private var palette: ThemePalette { ThemeSelection(kind: kind, mode: mode).palette }
-    private var spec: SaturnThemeSpec { SaturnThemeSpec(kind: kind, mode: mode, palette: palette) }
+    private var spec: SaturnThemeSpec {
+        SaturnThemeSpec(kind: kind, mode: mode, palette: palette, hgTuning: hgTuningBinding.wrappedValue)
+    }
     private var currentSection: SidebarSection { history[historyIndex] }
     private var canGoBack: Bool { historyIndex > 0 }
     private var canGoForward: Bool { historyIndex < history.count - 1 }
@@ -60,29 +102,37 @@ struct SaturnShell: View {
             // Arquitectura de 3 zonas de Saturn Windows (.col-side | .col-mid | .col-right)
             HStack(spacing: s.outerGap) {
                 sidebarPanel(s)
-                    .frame(width: isSidebarCollapsed ? 68 : 224)
+                    .frame(width: isSidebarCollapsed ? 66 : 224)
 
                 VStack(spacing: s.isHyperGlass ? 0 : 12) {
                     topBar(s)
+                    // Fiel a Saturn Windows: `.mid-scroll` NO lleva una caja `.glass` opaca
+                    // envolviéndolo; en Aurora/Vaporwave/Neu/Horror flota directo sobre el
+                    // fondo maestro y en HyperGlass ocupa el lienzo continuo `--hg-content-bg`.
                     contentArea(s)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .clipShape(RoundedRectangle(cornerRadius: s.cardRadius, style: .continuous))
-                        .saturnPanel(s)
+                        .background(s.isHyperGlass ? s.hgContentFill : Color.clear)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                 if isRightPanelVisible {
                     rightContextualPanel(s)
-                        .frame(width: 268)
+                        .frame(width: 278)
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
-            // Margen superior libre para los botones semáforo con `.windowStyle(.hiddenTitleBar)`.
-            .padding(.top, s.isHyperGlass ? 28 : max(32, s.outerPadding + 14))
+            // En HyperGlass la hoja de cristal llega hasta y = 0 bajo los semáforos; en los
+            // demás temas dejamos respiración superior para los semáforos y las sombras duales.
+            .padding(.top, s.isHyperGlass ? 0 : max(32, s.outerPadding + 10))
             .padding(.horizontal, s.outerPadding)
             .padding(.bottom, s.outerPadding)
             .animation(.snappy(duration: 0.22), value: isSidebarCollapsed)
             .animation(.snappy(duration: 0.22), value: isRightPanelVisible)
+
+            if s.isHyperGlass {
+                HyperGlassPerimeterRefraction(spec: s)
+                    .zIndex(5)
+            }
 
             if isViewerPresented, !viewerItems.isEmpty {
                 MediaViewerSheet(
@@ -136,15 +186,15 @@ struct SaturnShell: View {
                 VStack {
                     Spacer()
                     HStack(spacing: 8) {
-                        Image(systemName: "info.circle.fill")
-                            .foregroundStyle(p.acc1.color)
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(s.greenDot)
                         Text(toast)
-                            .font(s.bodyFont(size: 12, weight: .medium))
+                            .font(s.bodyFont(size: 12.5, weight: .medium))
                             .foregroundStyle(p.tx.color)
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
-                    .saturnPanel(s, radius: s.controlRadius)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .saturnPanel(s, radius: s.innerCardRadius)
                     .padding(.bottom, 18)
                 }
                 .allowsHitTesting(false)
@@ -154,6 +204,13 @@ struct SaturnShell: View {
         }
         .animation(.snappy(duration: 0.2), value: store.toastMessage)
         .background {
+            WindowGlassConfigurator(
+                isHyperGlass: s.isHyperGlass,
+                liveDesktop: s.hgTuning.liveDesktop,
+                isDark: s.isDark,
+                appBg: p.appBg
+            )
+            .frame(width: 0, height: 0)
             MouseNavigationMonitor(onSideButton: handleSideButton)
                 .frame(width: 0, height: 0)
         }
@@ -161,18 +218,18 @@ struct SaturnShell: View {
         .preferredColorScheme(mode == .dark ? .dark : .light)
     }
 
-    // MARK: - Sidebar flotante `.col-side.glass` fiel a Saturn Windows
+    // MARK: - Sidebar `.col-side` fiel a Saturn Windows
 
     private func sidebarPanel(_ s: SaturnThemeSpec) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             // Cabecera `.side-head`: Orbe Saturn + marca + botón colapsar
             HStack(spacing: 8) {
-                SaturnOrbView(spec: s, size: 20)
+                SaturnOrbView(spec: s, size: 21)
                 if !isSidebarCollapsed {
                     Text(s.isVaporwave ? "SATURN" : "Saturn")
                         .font(s.displayFont(size: s.isHorror ? 20 : 16, weight: .bold))
                         .foregroundStyle(s.palette.tx.color)
-                        .shadow(color: s.isVaporwave ? s.palette.acc1.color.opacity(0.55) : .clear, radius: 8)
+                        .shadow(color: s.isVaporwave ? s.palette.acc1.color.opacity(s.isDark ? 0.55 : 0.22) : .clear, radius: 8)
                     Spacer(minLength: 4)
                 }
                 Button(action: { isSidebarCollapsed.toggle() }) {
@@ -180,12 +237,13 @@ struct SaturnShell: View {
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(s.palette.mu.color)
                         .frame(width: 24, height: 24)
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .help(isSidebarCollapsed ? "Expandir barra lateral" : "Colapsar barra lateral")
             }
             .padding(.horizontal, isSidebarCollapsed ? 6 : 8)
-            .padding(.top, 4)
+            .padding(.top, s.isHyperGlass ? 32 : 4)
 
             // 9 secciones oficiales con contadores
             ScrollView(.vertical, showsIndicators: false) {
@@ -194,49 +252,68 @@ struct SaturnShell: View {
                         sidebarNavItem(section, spec: s)
                     }
                 }
+                .padding(.vertical, 2)
             }
 
             Spacer(minLength: 6)
 
-            // Bloque inferior `.user`: Biblioteca local
+            // Bloque inferior `.user`: Biblioteca local (cóncavo en Neu/Horror, cristal en Aurora/HG)
             if !isSidebarCollapsed {
                 HStack(spacing: 10) {
                     Image(systemName: "cylinder.split.1x2")
                         .font(.system(size: 16))
-                        .foregroundStyle(s.palette.acc1.color)
+                        .foregroundStyle(s.palette.mu.color)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Biblioteca local")
-                            .font(s.bodyFont(size: 12, weight: .semibold))
+                            .font(s.bodyFont(size: 12.5, weight: .semibold))
                             .foregroundStyle(s.palette.tx.color)
                         Text(
                             store.hasRealLibrary
-                                ? "\(store.facets.active) elementos · \(store.linkedFolders.count) carpeta(s)"
+                                ? "\(max(0, store.facets.active - store.facets.videos)) fotos · \(store.facets.videos) vídeos"
                                 : "Modo demo 50.000"
                         )
-                        .font(s.bodyFont(size: 10))
+                        .font(s.bodyFont(size: 10.5))
                         .monospacedDigit()
                         .foregroundStyle(s.palette.mu.color)
                         .lineLimit(1)
                     }
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 9)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 10)
                 .background {
-                    let shape = RoundedRectangle(cornerRadius: s.innerCardRadius, style: .continuous)
-                    shape.fill(s.isNeumorphic ? s.palette.appBg.color : s.surfaceSoft)
-                        .overlay(shape.stroke(s.borderColor, lineWidth: s.isNeumorphic ? 0 : 1))
-                        .shadow(color: s.isNeumorphic ? s.shadowDark.opacity(0.8) : .clear, radius: 3, x: 2, y: 2)
+                    if s.isNeumorphic {
+                        SaturnInsetSurface(spec: s, radius: 16)
+                    } else if s.isHyperGlass {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(s.isDark ? Color.white.opacity(0.04) : Color.white.opacity(0.42))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .stroke(s.dividerColor, lineWidth: 1)
+                            )
+                    } else {
+                        RoundedRectangle(cornerRadius: s.isVaporwave ? 4 : 14, style: .continuous)
+                            .fill(s.surfaceSoft)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: s.isVaporwave ? 4 : 14, style: .continuous)
+                                    .stroke(s.borderColor.opacity(0.7), lineWidth: 1)
+                            )
+                    }
                 }
             }
         }
         .padding(.horizontal, isSidebarCollapsed ? 8 : 12)
         .padding(.vertical, 14)
         .frame(maxHeight: .infinity)
-        .saturnPanel(s)
+        .background {
+            if s.isHyperGlass {
+                s.hgSideFill
+            }
+        }
+        .modifier(ConditionalPanelModifier(enabled: !s.isHyperGlass, spec: s))
         .overlay(alignment: .trailing) {
             if s.isHyperGlass {
-                Rectangle().fill(s.borderColor).frame(width: 1)
+                Rectangle().fill(s.dividerColor).frame(width: 1)
             }
         }
     }
@@ -245,23 +322,24 @@ struct SaturnShell: View {
         let isActive = currentSection == section
         let countText = navCount(for: section)
         let label = s.isVaporwave ? section.title.uppercased() : section.title
+        let navRadius: CGFloat = s.isVaporwave ? 4 : (s.isNeumorphic || s.isHyperGlass ? 999 : 12)
 
         return Button(action: { navigateTo(section) }) {
             HStack(spacing: 10) {
                 Image(systemName: section.systemImage)
                     .font(.system(size: 14, weight: isActive ? .semibold : .regular))
-                    .foregroundStyle(isActive ? s.palette.acc1.color : s.palette.mu.color)
+                    .foregroundStyle(
+                        isActive
+                            ? (s.isHyperGlass || s.isNeumorphic || s.isVaporwave ? s.palette.acc1.color : s.palette.tx.color)
+                            : s.palette.mu.color
+                    )
                     .frame(width: 20)
 
                 if !isSidebarCollapsed {
                     Text(label)
                         .font(s.bodyFont(size: s.isVaporwave ? 11.5 : 13, weight: isActive ? .semibold : .medium))
-                        .tracking(s.isVaporwave ? 1.0 : 0)
-                        .foregroundStyle(
-                            isActive
-                                ? (s.isNeumorphic || s.isVaporwave ? s.palette.acc1.color : s.palette.tx.color)
-                                : s.palette.tx.color
-                        )
+                        .tracking(s.isVaporwave ? 1.5 : 0)
+                        .foregroundStyle(navTextColor(isActive: isActive, spec: s))
                         .shadow(
                             color: (isActive && (s.isHorror || s.isVaporwave) && s.isDark)
                                 ? s.palette.acc1.color.opacity(0.45) : .clear,
@@ -272,10 +350,10 @@ struct SaturnShell: View {
 
                     if let countText {
                         Text(countText)
-                            .font(s.bodyFont(size: 10.5, weight: .semibold))
+                            .font(s.bodyFont(size: 10.5, weight: section == .duplicates ? .bold : .medium))
                             .monospacedDigit()
                             .foregroundStyle(section == .duplicates ? s.palette.accInk.color : s.palette.mu.color)
-                            .padding(.horizontal, section == .duplicates ? 6 : 0)
+                            .padding(.horizontal, section == .duplicates ? 6.5 : 0)
                             .padding(.vertical, section == .duplicates ? 2 : 0)
                             .background {
                                 if section == .duplicates {
@@ -285,35 +363,55 @@ struct SaturnShell: View {
                     }
                 }
             }
-            .padding(.horizontal, isSidebarCollapsed ? 8 : 11)
-            .padding(.vertical, 8)
+            .padding(.horizontal, isSidebarCollapsed ? 8 : 12)
+            .padding(.vertical, 8.5)
             .frame(maxWidth: .infinity, alignment: isSidebarCollapsed ? .center : .leading)
             .background {
-                let shape = RoundedRectangle(cornerRadius: s.isVaporwave ? 4 : 12, style: .continuous)
+                let shape = RoundedRectangle(cornerRadius: navRadius, style: .continuous)
                 if isActive {
-                    if s.isNeumorphic {
-                        shape.fill(s.palette.appBg.color)
-                            .overlay(shape.stroke(s.palette.acc1.color.opacity(0.32), lineWidth: 1))
-                            .shadow(color: s.shadowDark.opacity(0.85), radius: 3, x: 2, y: 2)
+                    if s.isHyperGlass {
+                        // Lente de cristal claro elevado (`ApplyLens` de `themes.css`)
+                        SaturnHyperGlassLens(spec: s, radius: 999)
+                    } else if s.isNeumorphic {
+                        // Tallado cóncavo real (`nav a.on` en Neu y Horror Neo)
+                        SaturnInsetSurface(spec: s, radius: 999)
                     } else if s.isVaporwave {
-                        shape.fill(s.palette.acc1.color.opacity(0.16))
-                            .overlay(shape.stroke(s.palette.acc1.color.opacity(0.65), lineWidth: 1))
-                            .shadow(color: s.palette.acc1.color.opacity(0.35), radius: 8)
+                        shape.fill(s.palette.acc1.color.opacity(s.isDark ? 0.14 : 0.12))
+                            .overlay(shape.stroke(s.palette.acc1.color.opacity(0.55), lineWidth: 1))
+                            .shadow(color: s.palette.acc1.color.opacity(s.isDark ? 0.35 : 0.22), radius: 8)
                     } else {
+                        // Aurora `.pill1 → .pill2`
                         shape.fill(
                             LinearGradient(
-                                colors: [s.palette.acc1.color.opacity(0.24), s.palette.acc2.color.opacity(0.14)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
+                                colors: s.isDark
+                                    ? [Color.white.opacity(0.14), s.palette.acc1.color.opacity(0.22)]
+                                    : [Color.white, Color(red: 241/255, green: 234/255, blue: 251/255)],
+                                startPoint: .topLeading, endPoint: .bottomTrailing
                             )
                         )
-                        .overlay(shape.stroke(s.palette.acc1.color.opacity(0.32), lineWidth: 1))
+                        .overlay(shape.stroke(s.borderColor.opacity(0.8), lineWidth: 1))
+                        .shadow(color: Color.black.opacity(s.isDark ? 0.18 : 0.06), radius: 6, y: 2)
                     }
                 }
             }
+            .contentShape(RoundedRectangle(cornerRadius: navRadius, style: .continuous))
         }
         .buttonStyle(.plain)
         .help(section.title)
+    }
+
+    private func navTextColor(isActive: Bool, spec s: SaturnThemeSpec) -> Color {
+        guard isActive else { return s.palette.tx.color }
+        if s.isHyperGlass {
+            return s.isDark ? .white : Color(red: 17/255, green: 18/255, blue: 22/255)
+        }
+        if s.isNeumorphic {
+            return s.palette.acc1.color
+        }
+        if s.isVaporwave {
+            return s.isDark ? Color(red: 1, green: 217/255, blue: 242/255) : Color(red: 160/255, green: 37/255, blue: 112/255)
+        }
+        return s.palette.tx.color
     }
 
     private func navCount(for section: SidebarSection) -> String? {
@@ -339,7 +437,7 @@ struct SaturnShell: View {
         historyIndex = history.count - 1
     }
 
-    // MARK: - Barra superior flotante `.topbar.glass` fiel a Saturn Windows
+    // MARK: - Barra superior `.topbar` fiel a Saturn Windows
 
     private func topBar(_ s: SaturnThemeSpec) -> some View {
         HStack(spacing: 10) {
@@ -350,7 +448,7 @@ struct SaturnShell: View {
                 historyIndex += 1
             }
 
-            // `.search` pill con `Global` y `Cmd+K`
+            // `.search`: cóncavo en Neu/Horror, 10 px en HyperGlass, 4 px en Vaporwave, pill en Aurora
             HStack(spacing: 8) {
                 Button(action: { searchFocused = true }) {
                     Image(systemName: "magnifyingglass")
@@ -362,57 +460,78 @@ struct SaturnShell: View {
 
                 TextField("Buscar por nombre, temática, persona…", text: $searchText)
                     .textFieldStyle(.plain)
-                    .font(s.bodyFont(size: 12.5))
+                    .font(s.bodyFont(size: 13))
                     .foregroundStyle(s.palette.tx.color)
                     .focused($searchFocused)
 
                 Text(s.isVaporwave ? "GLOBAL" : "Global")
                     .font(s.bodyFont(size: 10, weight: .semibold))
+                    .tracking(s.isVaporwave ? 1.2 : 0)
                     .foregroundStyle(s.palette.mu.color)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
                     .background(Capsule().fill(s.palette.mu.color.opacity(0.14)))
 
                 Text("⌘K")
-                    .font(s.bodyFont(size: 10, weight: .medium))
+                    .font(s.bodyFont(size: 10.5, weight: .medium))
                     .foregroundStyle(s.palette.mu.color)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .background(RoundedRectangle(cornerRadius: 5).fill(s.palette.mu.color.opacity(0.12)))
+                    .background(
+                        RoundedRectangle(cornerRadius: 5)
+                            .fill(s.palette.mu.color.opacity(0.12))
+                            .overlay(RoundedRectangle(cornerRadius: 5).stroke(s.borderColor.opacity(0.7), lineWidth: 1))
+                    )
             }
             .padding(.horizontal, 14)
-            .frame(height: 36)
+            .frame(height: s.isHyperGlass ? 36 : 40)
             .frame(maxWidth: .infinity)
             .background {
-                let shape = RoundedRectangle(cornerRadius: s.controlRadius, style: .continuous)
-                shape.fill(s.isNeumorphic ? s.palette.appBg.color : s.surfaceSoft)
-                    .overlay(
-                        shape.stroke(
-                            searchFocused ? s.palette.acc1.color : s.borderColor,
-                            lineWidth: searchFocused ? 1.5 : 1
-                        )
+                if s.isNeumorphic {
+                    SaturnInsetSurface(
+                        spec: s,
+                        radius: s.searchRadius,
+                        ringColor: searchFocused ? s.palette.acc1.color : nil
                     )
-                    .shadow(color: s.isNeumorphic ? s.shadowDark.opacity(0.7) : .clear, radius: 3, x: 2, y: 2)
+                } else {
+                    let shape = RoundedRectangle(cornerRadius: s.searchRadius, style: .continuous)
+                    shape
+                        .fill(s.isHyperGlass ? (s.isDark ? Color.white.opacity(0.055) : Color.white.opacity(0.58)) : s.surfaceSoft)
+                        .overlay(
+                            shape.stroke(
+                                searchFocused ? s.palette.acc1.color : s.borderColor,
+                                lineWidth: searchFocused ? 1.5 : 1
+                            )
+                        )
+                }
             }
 
-            // Pill `● Local` (fiel a `#pillLocal`)
+            // Pill `● Local` (`#pillLocal`)
             Button(action: { navigateTo(.settings) }) {
                 HStack(spacing: 6) {
                     Circle()
                         .fill(s.greenDot)
-                        .frame(width: 7, height: 7)
-                        .shadow(color: s.greenDot.opacity(0.7), radius: 4)
+                        .frame(width: 6.5, height: 6.5)
+                        .shadow(color: s.greenDot.opacity(0.75), radius: 4)
                     Text(s.isVaporwave ? "LOCAL" : "Local")
                         .font(s.bodyFont(size: 11, weight: .semibold))
+                        .tracking(s.isVaporwave ? 1.2 : 0)
                         .foregroundStyle(s.palette.tx.color)
                 }
                 .padding(.horizontal, 11)
-                .frame(height: 32)
+                .frame(height: 34)
                 .background {
                     let shape = RoundedRectangle(cornerRadius: s.controlRadius, style: .continuous)
-                    shape.fill(s.surfaceSoft)
-                        .overlay(shape.stroke(s.borderColor, lineWidth: 1))
+                    if s.isNeumorphic {
+                        shape.fill(s.surfaceSoft)
+                            .shadow(color: s.shadowDark, radius: 5, x: 3.5, y: 3.5)
+                            .shadow(color: s.shadowLight, radius: 5, x: -3.5, y: -3.5)
+                    } else {
+                        shape.fill(s.surfaceSoft)
+                            .overlay(shape.stroke(s.borderColor, lineWidth: 1))
+                    }
                 }
+                .contentShape(RoundedRectangle(cornerRadius: s.controlRadius, style: .continuous))
             }
             .buttonStyle(.plain)
             .help("Servicio 100 % local — pulsa para configurar Cliente Remoto")
@@ -422,7 +541,7 @@ struct SaturnShell: View {
             }
             .keyboardShortcut("o", modifiers: .command)
 
-            // Popover consolidado de Apariencia (`#ddApariencia`: 5 swatches + toggle Claro/Oscuro)
+            // Popover consolidado de Apariencia (`#ddApariencia`: 5 swatches + botón único Claro/Oscuro)
             SaturnIconButton(
                 systemImage: "paintpalette",
                 help: "Apariencia: tema y modo",
@@ -454,37 +573,44 @@ struct SaturnShell: View {
                 isRightPanelVisible.toggle()
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .saturnPanel(s)
+        .padding(.horizontal, s.isHyperGlass ? 18 : 14)
+        .padding(.top, s.isHyperGlass ? 10 : 9)
+        .padding(.bottom, 9)
+        .frame(minHeight: s.isHyperGlass ? 54 : 56)
+        .background {
+            if s.isHyperGlass {
+                s.hgBarFill
+            }
+        }
+        .modifier(ConditionalPanelModifier(enabled: !s.isHyperGlass, spec: s))
         .overlay(alignment: .bottom) {
             if s.isHyperGlass {
-                Rectangle().fill(s.borderColor).frame(height: 1)
+                Rectangle().fill(s.dividerColor).frame(height: 1)
             }
         }
     }
 
-    /// Popover `#popApariencia` de Saturn Windows: 5 swatches de tema + botón único Claro/Oscuro.
+    /// Popover `#popApariencia` fiel a `css/apariencia.css`: 5 swatches en gradiente + modo único.
     private func appearancePopover(_ s: SaturnThemeSpec) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             Text("TEMA")
                 .font(s.bodyFont(size: 10, weight: .bold))
                 .tracking(1.2)
                 .foregroundStyle(s.palette.mu.color)
 
-            VStack(spacing: 5) {
+            VStack(spacing: 3) {
                 ForEach(ThemeKind.allCases, id: \.self) { option in
                     let previewSpec = SaturnThemeSpec(
                         kind: option, mode: mode, palette: SaturnTheme.palette(kind: option, mode: mode))
                     let isOn = option == kind
-                    Button(action: { kind = option }) {
+                    Button(action: { kindBinding.wrappedValue = option }) {
                         HStack(spacing: 10) {
                             Circle()
-                                .fill(previewSpec.swatchColor)
-                                .frame(width: 12, height: 12)
-                                .overlay(Circle().stroke(Color.white.opacity(0.5), lineWidth: 1))
+                                .fill(previewSpec.swatchGradient)
+                                .frame(width: 18, height: 18)
+                                .overlay(Circle().stroke(Color.white.opacity(0.45), lineWidth: 1))
                             Text(option.displayName)
-                                .font(s.bodyFont(size: 12.5, weight: isOn ? .semibold : .regular))
+                                .font(s.bodyFont(size: 13, weight: isOn ? .semibold : .regular))
                                 .foregroundStyle(isOn ? s.palette.acc1.color : s.palette.tx.color)
                             Spacer()
                             if isOn {
@@ -494,17 +620,22 @@ struct SaturnShell: View {
                             }
                         }
                         .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
+                        .padding(.vertical, 7)
                         .background(
-                            RoundedRectangle(cornerRadius: 8)
-                                .fill(isOn ? s.palette.acc1.color.opacity(0.16) : Color.clear)
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .fill(isOn ? s.palette.acc1.color.opacity(0.14) : Color.clear)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                        .stroke(isOn ? s.palette.acc1.color.opacity(0.6) : .clear, lineWidth: 1.2)
+                                )
                         )
+                        .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                     }
                     .buttonStyle(.plain)
                 }
             }
 
-            Divider().overlay(s.borderColor)
+            Divider().overlay(s.dividerColor)
 
             Text("MODO")
                 .font(s.bodyFont(size: 10, weight: .bold))
@@ -517,104 +648,135 @@ struct SaturnShell: View {
                 isActive: true,
                 spec: s
             ) {
-                mode = (mode == .dark) ? .light : .dark
+                modeBinding.wrappedValue = (mode == .dark) ? .light : .dark
             }
         }
         .padding(14)
-        .frame(width: 230)
+        .frame(width: 236)
         .background(s.palette.appBg.color)
     }
 
-    // MARK: - Panel derecho contextual (`.col-right` de Saturn Windows)
+    // MARK: - Panel derecho contextual (`.col-right` fiel a `01-galeria.png`)
 
     private func rightContextualPanel(_ s: SaturnThemeSpec) -> some View {
-        ScrollView {
+        ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
-                // Tarjeta Resumen rápido
+                // Tarjeta 1: Etiquetas / Resumen
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("RESUMEN")
-                        .font(s.bodyFont(size: 10.5, weight: .bold))
-                        .tracking(1.0)
+                    Text(s.isHorror || s.isVaporwave ? "RESUMEN" : "Resumen")
+                        .font(s.bodyFont(size: s.isHorror ? 10 : 12.5, weight: .semibold))
+                        .tracking(s.isHorror || s.isVaporwave ? 1.8 : 0)
                         .foregroundStyle(s.palette.mu.color)
 
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("\(store.hasRealLibrary ? store.facets.active : 50_000)")
-                                .font(s.displayFont(size: 22))
-                                .monospacedDigit()
-                                .foregroundStyle(s.palette.tx.color)
-                            Text(store.hasRealLibrary ? "elementos activos" : "ítems demo")
-                                .font(s.bodyFont(size: 11))
-                                .foregroundStyle(s.palette.mu.color)
-                        }
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("\(store.hasRealLibrary ? store.facets.active : 50_000)")
+                            .font(s.displayFont(size: 22))
+                            .monospacedDigit()
+                            .foregroundStyle(s.palette.tx.color)
+                        Text(store.hasRealLibrary ? "elementos" : "ítems demo")
+                            .font(s.bodyFont(size: 11.5))
+                            .foregroundStyle(s.palette.mu.color)
                         Spacer()
-                        Image(systemName: "photo.stack")
-                            .font(.system(size: 20))
-                            .foregroundStyle(s.palette.acc1.color)
                     }
 
-                    // Barra temática de estado
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(s.palette.mu.color.opacity(0.2))
-                            Capsule()
-                                .fill(
-                                    LinearGradient(
-                                        colors: [s.palette.acc1.color, s.palette.acc2.color],
-                                        startPoint: .leading, endPoint: .trailing
-                                    )
-                                )
-                                .frame(width: geo.size.width * (store.hasRealLibrary ? 0.72 : 0.35))
-                        }
-                    }
-                    .frame(height: 6)
-
                     HStack {
-                        Text("Favoritos: \(store.facets.favorites)")
+                        Label("\(store.facets.favorites)", systemImage: "heart.fill")
                         Spacer()
-                        Text("Vídeos: \(store.facets.videos)")
+                        Label("\(store.facets.videos)", systemImage: "film")
+                        Spacer()
+                        Label("\(store.linkedFolders.count)", systemImage: "folder")
                     }
                     .font(s.bodyFont(size: 11))
                     .monospacedDigit()
                     .foregroundStyle(s.palette.mu.color)
                 }
-                .padding(14)
+                .padding(15)
                 .saturnPanel(s, radius: s.innerCardRadius)
 
-                // Tarjeta Acciones rápidas
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("ACCIONES RÁPIDAS")
-                        .font(s.bodyFont(size: 10.5, weight: .bold))
-                        .tracking(1.0)
+                // Tarjeta 2: Categorías (con barras de progreso fieles a `01-galeria.png`)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(s.isHorror || s.isVaporwave ? "CATEGORÍAS" : "Categorías")
+                        .font(s.bodyFont(size: s.isHorror ? 10 : 12.5, weight: .semibold))
+                        .tracking(s.isHorror || s.isVaporwave ? 1.8 : 0)
                         .foregroundStyle(s.palette.mu.color)
 
+                    if store.reportSnapshot.categoryBreakdown.isEmpty {
+                        Text("Se rellenan al analizar la biblioteca con Apple Vision IA.")
+                            .font(s.bodyFont(size: 11.5))
+                            .foregroundStyle(s.palette.mu.color)
+                    } else {
+                        let maxCount = max(1, store.reportSnapshot.categoryBreakdown.map(\.count).max() ?? 1)
+                        VStack(spacing: 8) {
+                            ForEach(store.reportSnapshot.categoryBreakdown.prefix(8), id: \.category) { entry in
+                                HStack(spacing: 8) {
+                                    Text(entry.category)
+                                        .font(s.bodyFont(size: 11.5, weight: .medium))
+                                        .foregroundStyle(s.palette.tx.color)
+                                        .lineLimit(1)
+                                        .frame(width: 82, alignment: .leading)
+                                    GeometryReader { geo in
+                                        let ratio = CGFloat(entry.count) / CGFloat(maxCount)
+                                        ZStack(alignment: .leading) {
+                                            if s.isNeumorphic {
+                                                SaturnInsetSurface(spec: s, radius: 999)
+                                            } else {
+                                                Capsule().fill(s.palette.mu.color.opacity(0.18))
+                                            }
+                                            Capsule()
+                                                .fill(
+                                                    LinearGradient(
+                                                        colors: s.barGradientColors,
+                                                        startPoint: .leading, endPoint: .trailing
+                                                    )
+                                                )
+                                                .frame(width: max(6, geo.size.width * ratio))
+                                        }
+                                    }
+                                    .frame(height: 8)
+                                    Text("\(entry.count)")
+                                        .font(s.bodyFont(size: 11))
+                                        .monospacedDigit()
+                                        .foregroundStyle(s.palette.mu.color)
+                                        .frame(width: 34, alignment: .trailing)
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(15)
+                .saturnPanel(s, radius: s.innerCardRadius)
+
+                // Tarjeta 3: Consejo / Acciones rápidas
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(s.isHorror || s.isVaporwave ? "CONSEJO" : "Consejo")
+                        .font(s.bodyFont(size: s.isHorror ? 10 : 12.5, weight: .semibold))
+                        .tracking(s.isHorror || s.isVaporwave ? 1.8 : 0)
+                        .foregroundStyle(s.palette.mu.color)
+
+                    Text("Haz clic en una foto para ver el detalle o selecciona varias para acciones por lotes; todo es reversible con ⌘Z.")
+                        .font(s.bodyFont(size: 11.5))
+                        .foregroundStyle(s.palette.mu.color)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Divider().overlay(s.dividerColor)
+
                     quickActionRow("Vincular carpeta", icon: "folder.badge.plus", spec: s) { navigateTo(.folders) }
-                    quickActionRow("Abrir foto o vídeo", icon: "play.rectangle", spec: s) { openLocalMediaPanel() }
                     quickActionRow("Buscar duplicados", icon: "doc.on.doc", spec: s) { navigateTo(.duplicates) }
                     quickActionRow("Analizar con Vision IA", icon: "sparkles", spec: s) { store.runLibraryAIAnalysis() }
                 }
-                .padding(14)
-                .saturnPanel(s, radius: s.innerCardRadius)
-
-                // Tarjeta Hardware M1
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("HARDWARE M1")
-                        .font(s.bodyFont(size: 10.5, weight: .bold))
-                        .tracking(1.0)
-                        .foregroundStyle(s.palette.mu.color)
-                    let hw = HardwareProfile.machine
-                    Text("Perfil \(hw.tier.displayName) · techo \(String(format: "%.1f GiB", hw.ramCeilingGiB))")
-                        .font(s.bodyFont(size: 11.5, weight: .medium))
-                        .foregroundStyle(s.palette.tx.color)
-                    Text("Neural Engine activo · 1 modelo CoreML máximo")
-                        .font(s.bodyFont(size: 10.5))
-                        .foregroundStyle(s.palette.mu.color)
-                }
-                .padding(14)
+                .padding(15)
                 .saturnPanel(s, radius: s.innerCardRadius)
             }
-            .padding(2)
+            .padding(s.isHyperGlass ? 14 : 2)
+            .padding(.top, s.isHyperGlass ? 26 : 0)
         }
+        .background(s.isHyperGlass ? s.hgSideFill : Color.clear)
+        .overlay(alignment: .leading) {
+            if s.isHyperGlass {
+                Rectangle().fill(s.dividerColor).frame(width: 1)
+            }
+        }
+        .onAppear { store.refreshReportSnapshot() }
     }
 
     private func quickActionRow(_ title: String, icon: String, spec s: SaturnThemeSpec, action: @escaping () -> Void) -> some View {
@@ -632,12 +794,13 @@ struct SaturnShell: View {
                     .font(.system(size: 10))
                     .foregroundStyle(s.palette.mu.color)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
             .background(
                 RoundedRectangle(cornerRadius: s.isVaporwave ? 4 : 10, style: .continuous)
                     .fill(s.surfaceSoft)
             )
+            .contentShape(RoundedRectangle(cornerRadius: s.isVaporwave ? 4 : 10, style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -689,8 +852,9 @@ struct SaturnShell: View {
         case .settings:
             SettingsView(
                 store: store,
-                selectedKind: $kind,
-                selectedMode: $mode,
+                selectedKind: kindBinding,
+                selectedMode: modeBinding,
+                hgTuning: hgTuningBinding,
                 spec: s
             ) { remoteDetails, startIdx in
                 viewerItems = remoteDetails
@@ -815,6 +979,19 @@ struct SaturnShell: View {
     }
 }
 
+private struct ConditionalPanelModifier: ViewModifier {
+    let enabled: Bool
+    let spec: SaturnThemeSpec
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.saturnPanel(spec)
+        } else {
+            content
+        }
+    }
+}
+
 // MARK: - Tira de progreso colapsable hacia el borde derecho (§5 DESIGN_SYSTEM.md)
 
 private struct CollapsibleProgressStrip: View {
@@ -882,7 +1059,7 @@ private struct CollapsibleProgressStrip: View {
                                 Capsule()
                                     .fill(
                                         LinearGradient(
-                                            colors: [palette.acc1.color, palette.acc2.color],
+                                            colors: spec.barGradientColors,
                                             startPoint: .leading,
                                             endPoint: .trailing
                                         )
@@ -917,25 +1094,7 @@ private struct CollapsibleProgressStrip: View {
     }
 }
 
-// MARK: - Soporte HyperGlass y ratón
-
-struct HyperGlassBackground: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        Self.applyGlass(to: view)
-        return view
-    }
-
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
-        Self.applyGlass(to: nsView)
-    }
-
-    private static func applyGlass(to view: NSVisualEffectView) {
-        view.material = .underWindowBackground
-        view.blendingMode = .behindWindow
-        view.state = .active
-    }
-}
+// MARK: - Botones laterales de ratón (Atrás / Adelante)
 
 struct MouseNavigationMonitor: NSViewRepresentable {
     var onSideButton: ((Int) -> Void)?

@@ -207,6 +207,7 @@ struct GalleryScreen: View {
             ? store.makeThumbnailLoader(for: realByID)
             : DemoGallerySource.demoThumbnailLoader
 
+        let hPad: CGFloat = spec.isHyperGlass ? 18 : 6
         VStack(spacing: 0) {
             // Cabecera `.greet` fiel a Saturn Windows
             HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -232,8 +233,8 @@ struct GalleryScreen: View {
                     )
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
+            .padding(.horizontal, hPad)
+            .padding(.top, spec.isHyperGlass ? 14 : 6)
             .padding(.bottom, 8)
 
             // Fila de filtros + orden + barra `.galeria-tam` alineada a la derecha
@@ -268,18 +269,22 @@ struct GalleryScreen: View {
                             .font(.system(size: 10, weight: .semibold))
                         Text(spec.isVaporwave ? sortLabel(sortOrder).uppercased() : sortLabel(sortOrder))
                             .font(spec.bodyFont(size: 11, weight: .medium))
+                            .tracking(spec.isVaporwave ? 1.2 : 0)
                     }
                     .foregroundStyle(spec.palette.tx.color)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
-                    .background(
-                        RoundedRectangle(cornerRadius: spec.controlRadius, style: .continuous)
-                            .fill(spec.surfaceSoft)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: spec.controlRadius, style: .continuous)
-                                    .stroke(spec.borderColor, lineWidth: 1)
-                            )
-                    )
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5.5)
+                    .background {
+                        let shape = RoundedRectangle(cornerRadius: spec.controlRadius, style: .continuous)
+                        if spec.isNeumorphic {
+                            shape.fill(spec.surfaceSoft)
+                                .shadow(color: spec.shadowDark, radius: 5, x: 3.5, y: 3.5)
+                                .shadow(color: spec.shadowLight, radius: 5, x: -3.5, y: -3.5)
+                        } else {
+                            shape.fill(spec.surfaceSoft)
+                                .overlay(shape.stroke(spec.borderColor, lineWidth: 1))
+                        }
+                    }
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
@@ -288,7 +293,7 @@ struct GalleryScreen: View {
                 Spacer(minLength: 10)
                 SizeControlBar(mode: $mode, tileWidth: $tileWidth, spec: spec)
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, hPad)
             .padding(.bottom, 10)
 
             VirtualGalleryView(
@@ -307,7 +312,7 @@ struct GalleryScreen: View {
                         onOpenDemoInViewer?(items, index)
                     }
                 })
-            .padding(.horizontal, 16)
+            .padding(.horizontal, hPad)
         }
         .overlay(alignment: .bottom) {
             if !selection.isEmpty {

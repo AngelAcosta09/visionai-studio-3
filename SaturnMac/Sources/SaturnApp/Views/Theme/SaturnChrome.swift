@@ -3,17 +3,32 @@ import SwiftUI
 import SaturnCore
 import SaturnDesign
 
-// Sistema visual fiel a Saturn Windows (`src/visionai/gui_web/web/app.css` + `css/themes.css`):
-//  - Tokens completos por tema × modo (Aurora, Vaporwave, Neumorphism, Horror Neo, HyperGlass).
-//  - Superficies `.glass`, relieves dual-light (Neumorphism / Horror Neo), sombras offset
-//    neón (Vaporwave), hoja continua con lentes elevadas (HyperGlass) y fondo mesh animado.
-//  - Orbe de Saturn con anillo inclinado, botones `.icon-btn`, `.chip`, `.pill` y slider propio
-//    sin heredar jamás el color de acento genérico del sistema macOS.
+// Sistema visual 1:1 con Saturn Windows (`src/visionai/gui_web/web/app.css` + `css/themes.css`):
+//  - Aurora: malla de 6 radiales vivos + cristal translúcido `.glass` con filo superior especular.
+//  - Vaporwave: fondo #0D0221 / #F7F2FB + scanlines/rejilla en toda la ventana + tarjetas 4 px
+//    con sombra dura desplazada en 2 colores (+3 cian / -3 rosa) + tipografía Space Grotesk / Mono.
+//  - Neumorphism: monocromo #26292F / #E0E5EC sin bordes, doble luz exterior convexa y tallado
+//    cóncavo real (`shadow(.inner)`) en buscador, elemento activo y barra de progreso.
+//  - Horror Neo: sangre profunda #1A0000 / hueso #E4DCD2 + grano real `grain.jpg` + viñeta +
+//    relieve dual convexo/cóncavo + blackletter Pirata One + JetBrains Mono.
+//  - HyperGlass (fiel a `rf-glass` / rustyfiles en `themes.css`): hoja continua sin burbujas,
+//    transparencia acromática real del escritorio (`NSVisualEffectView` + `isOpaque = false`),
+//    ondas de seda monocromas, refracción perimetral -135°, lentes de cristal claro elevado
+//    (`ApplyLens`) y 5 controles de calibración en vivo.
+
+struct HyperGlassTuning: Equatable {
+    var frost: Double = 0.72      // Escarcha / intensidad de ondas
+    var tint: Double = 0.42       // Tinte de panel lateral/barra
+    var refract: Double = 0.72    // Refracción óptica perimetral (-135°)
+    var veil: Double = 0.42       // Velo del lienzo de contenido
+    var liveDesktop: Bool = true  // Cristal real detrás de la ventana (NSVisualEffectView)
+}
 
 struct SaturnThemeSpec {
     let kind: ThemeKind
     let mode: AppearanceMode
     let palette: ThemePalette
+    var hgTuning: HyperGlassTuning = HyperGlassTuning()
 
     var isDark: Bool { mode == .dark }
     var isNeumorphic: Bool { kind == .neumorphism || kind == .horrorNeo }
@@ -24,20 +39,26 @@ struct SaturnThemeSpec {
     var outerPadding: CGFloat {
         switch kind {
         case .hyperGlass: return 0
-        case .neumorphism, .horrorNeo: return 18
-        case .aurora, .vaporwave: return 14
+        case .neumorphism, .horrorNeo: return 22
+        case .aurora: return 16
+        case .vaporwave: return 14
         }
     }
 
     var outerGap: CGFloat {
-        kind == .hyperGlass ? 0 : 14
+        switch kind {
+        case .hyperGlass: return 0
+        case .neumorphism, .horrorNeo: return 18
+        case .aurora: return 16
+        case .vaporwave: return 14
+        }
     }
 
     var cardRadius: CGFloat {
         switch kind {
         case .aurora: return 16
         case .vaporwave: return 4
-        case .neumorphism: return 22
+        case .neumorphism: return 24
         case .horrorNeo: return 16
         case .hyperGlass: return 0
         }
@@ -46,9 +67,10 @@ struct SaturnThemeSpec {
     var innerCardRadius: CGFloat {
         switch kind {
         case .vaporwave: return 4
-        case .neumorphism: return 18
-        case .horrorNeo: return 14
-        case .aurora, .hyperGlass: return 14
+        case .neumorphism: return 20
+        case .horrorNeo: return 16
+        case .aurora: return 16
+        case .hyperGlass: return 12
         }
     }
 
@@ -56,55 +78,114 @@ struct SaturnThemeSpec {
         kind == .vaporwave ? 4 : 999
     }
 
+    var searchRadius: CGFloat {
+        switch kind {
+        case .vaporwave: return 4
+        case .hyperGlass: return 10
+        default: return 999
+        }
+    }
+
     var tileRadius: CGFloat {
         switch kind {
         case .vaporwave: return 4
         case .neumorphism: return 16
-        case .aurora, .horrorNeo, .hyperGlass: return 12
+        case .aurora: return 14
+        case .horrorNeo, .hyperGlass: return 12
         }
     }
 
+    // MARK: - Superficies (exactas a `app.css` y `css/themes.css`)
+
     var surfaceFill: Color {
         switch (kind, mode) {
-        case (.aurora, .dark): return Color(red: 31/255, green: 28/255, blue: 50/255).opacity(0.62)
-        case (.aurora, .light): return Color.white.opacity(0.62)
-        case (.vaporwave, .dark): return Color(red: 23/255, green: 7/255, blue: 46/255).opacity(0.78)
-        case (.vaporwave, .light): return Color.white.opacity(0.70)
-        case (.neumorphism, .dark): return palette.appBg.color
-        case (.neumorphism, .light): return palette.appBg.color
-        case (.horrorNeo, .dark): return palette.appBg.color
-        case (.horrorNeo, .light): return palette.appBg.color
-        case (.hyperGlass, .dark): return Color(red: 24/255, green: 24/255, blue: 28/255).opacity(0.42)
-        case (.hyperGlass, .light): return Color.white.opacity(0.64)
+        case (.aurora, .dark): return Color(red: 31/255, green: 28/255, blue: 50/255).opacity(0.56)
+        case (.aurora, .light): return Color.white.opacity(0.58)
+        case (.vaporwave, .dark): return Color(red: 255/255, green: 113/255, blue: 206/255).opacity(0.065)
+        case (.vaporwave, .light): return Color.white.opacity(0.64)
+        case (.neumorphism, _): return palette.appBg.color
+        case (.horrorNeo, _): return palette.appBg.color
+        case (.hyperGlass, .dark): return Color.white.opacity(0.052)
+        case (.hyperGlass, .light): return Color.white.opacity(0.58)
         }
     }
 
     var surfaceSoft: Color {
         switch (kind, mode) {
-        case (.aurora, .dark): return Color(red: 31/255, green: 28/255, blue: 50/255).opacity(0.45)
-        case (.aurora, .light): return Color.white.opacity(0.50)
-        case (.vaporwave, .dark): return Color(red: 1.0, green: 113/255, blue: 206/255).opacity(0.08)
-        case (.vaporwave, .light): return Color.white.opacity(0.55)
+        case (.aurora, .dark): return Color(red: 31/255, green: 28/255, blue: 50/255).opacity(0.38)
+        case (.aurora, .light): return Color.white.opacity(0.42)
+        case (.vaporwave, .dark): return Color(red: 1, green: 113/255, blue: 206/255).opacity(0.055)
+        case (.vaporwave, .light): return Color.white.opacity(0.50)
         case (.neumorphism, .dark): return Color(red: 46/255, green: 50/255, blue: 58/255)
         case (.neumorphism, .light): return palette.appBg.color
         case (.horrorNeo, .dark): return Color(red: 36/255, green: 5/255, blue: 5/255)
         case (.horrorNeo, .light): return Color(red: 234/255, green: 226/255, blue: 216/255)
-        case (.hyperGlass, .dark): return Color.white.opacity(0.065)
-        case (.hyperGlass, .light): return Color.white.opacity(0.72)
+        case (.hyperGlass, .dark): return Color.white.opacity(0.068)
+        case (.hyperGlass, .light): return Color.white.opacity(0.56)
+        }
+    }
+
+    /// Fondos arquitectónicos dedicados de HyperGlass (`--hg-side-bg`, `--hg-bar-bg`, `--hg-content-bg`).
+    var hgSideFill: Color {
+        let scale = max(0.25, min(1.8, hgTuning.tint / 0.42))
+        if isDark {
+            return Color(red: 20/255, green: 20/255, blue: 24/255).opacity(min(0.85, (hgTuning.liveDesktop ? 0.22 : 0.44) * scale))
+        } else {
+            return Color(red: 244/255, green: 245/255, blue: 248/255).opacity(min(0.85, (hgTuning.liveDesktop ? 0.24 : 0.42) * scale))
+        }
+    }
+
+    var hgBarFill: Color {
+        let scale = max(0.25, min(1.8, hgTuning.tint / 0.42))
+        if isDark {
+            return Color(red: 18/255, green: 18/255, blue: 22/255).opacity(min(0.88, (hgTuning.liveDesktop ? 0.28 : 0.52) * scale))
+        } else {
+            return Color(red: 248/255, green: 249/255, blue: 251/255).opacity(min(0.88, (hgTuning.liveDesktop ? 0.34 : 0.54) * scale))
+        }
+    }
+
+    var hgContentFill: Color {
+        let base = max(0.08, min(0.82, hgTuning.veil))
+        if isDark {
+            return Color(red: 14/255, green: 14/255, blue: 18/255).opacity(hgTuning.liveDesktop ? base * 0.78 : base)
+        } else {
+            return Color.white.opacity(hgTuning.liveDesktop ? base * 0.82 : min(0.80, base + 0.08))
         }
     }
 
     var borderColor: Color {
         switch (kind, mode) {
         case (.aurora, .dark): return Color.white.opacity(0.14)
-        case (.aurora, .light): return Color.white.opacity(0.72)
-        case (.vaporwave, .dark): return Color(red: 1/255, green: 205/255, blue: 254/255).opacity(0.36)
-        case (.vaporwave, .light): return Color(red: 185/255, green: 103/255, blue: 255/255).opacity(0.36)
+        case (.aurora, .light): return Color.white.opacity(0.68)
+        case (.vaporwave, .dark): return Color(red: 1/255, green: 205/255, blue: 254/255).opacity(0.32)
+        case (.vaporwave, .light): return Color(red: 185/255, green: 103/255, blue: 255/255).opacity(0.34)
         case (.neumorphism, _): return .clear
-        case (.horrorNeo, .dark): return Color(red: 1.0, green: 80/255, blue: 80/255).opacity(0.10)
-        case (.horrorNeo, .light): return Color.white.opacity(0.45)
-        case (.hyperGlass, .dark): return Color.white.opacity(0.12)
+        case (.horrorNeo, .dark): return .clear
+        case (.horrorNeo, .light): return Color.white.opacity(0.50)
+        case (.hyperGlass, .dark): return Color.white.opacity(0.11)
         case (.hyperGlass, .light): return Color.black.opacity(0.09)
+        }
+    }
+
+    var dividerColor: Color {
+        switch (kind, mode) {
+        case (.hyperGlass, .dark): return Color.white.opacity(0.085)
+        case (.hyperGlass, .light): return Color.black.opacity(0.08)
+        case (.neumorphism, .dark): return Color.black.opacity(0.32)
+        case (.neumorphism, .light): return Color(red: 184/255, green: 188/255, blue: 194/255).opacity(0.35)
+        case (.horrorNeo, .dark): return Color.black.opacity(0.55)
+        case (.horrorNeo, .light): return Color(red: 120/255, green: 100/255, blue: 90/255).opacity(0.25)
+        default: return borderColor.opacity(0.8)
+        }
+    }
+
+    var insetHighlight: Color {
+        switch (kind, mode) {
+        case (.aurora, .dark): return Color.white.opacity(0.09)
+        case (.aurora, .light): return Color.white.opacity(0.65)
+        case (.hyperGlass, .dark): return Color.white.opacity(0.14)
+        case (.hyperGlass, .light): return Color.white.opacity(0.92)
+        default: return .clear
         }
     }
 
@@ -114,9 +195,11 @@ struct SaturnThemeSpec {
         case (.neumorphism, .light): return Color(red: 184/255, green: 188/255, blue: 194/255)
         case (.horrorNeo, .dark): return Color(red: 5/255, green: 0, blue: 0)
         case (.horrorNeo, .light): return Color(red: 191/255, green: 178/255, blue: 164/255)
-        case (.vaporwave, .dark): return Color(red: 1/255, green: 205/255, blue: 254/255).opacity(0.45)
-        case (.vaporwave, .light): return Color(red: 11/255, green: 110/255, blue: 148/255).opacity(0.28)
-        default: return Color.black.opacity(isDark ? 0.35 : 0.08)
+        case (.vaporwave, .dark): return Color(red: 1/255, green: 205/255, blue: 254/255).opacity(0.50)
+        case (.vaporwave, .light): return Color(red: 11/255, green: 110/255, blue: 148/255).opacity(0.34)
+        case (.hyperGlass, .dark): return Color.black.opacity(0.30)
+        case (.hyperGlass, .light): return Color.black.opacity(0.08)
+        default: return Color.black.opacity(isDark ? 0.30 : 0.08)
         }
     }
 
@@ -126,28 +209,100 @@ struct SaturnThemeSpec {
         case (.neumorphism, .light): return Color.white
         case (.horrorNeo, .dark): return Color(red: 58/255, green: 8/255, blue: 8/255)
         case (.horrorNeo, .light): return Color(red: 247/255, green: 242/255, blue: 234/255)
-        case (.vaporwave, .dark): return Color(red: 1.0, green: 113/255, blue: 206/255).opacity(0.35)
-        case (.vaporwave, .light): return Color(red: 194/255, green: 42/255, blue: 136/255).opacity(0.22)
-        default: return Color.white.opacity(isDark ? 0.06 : 0.7)
+        case (.vaporwave, .dark): return Color(red: 1.0, green: 113/255, blue: 206/255).opacity(0.40)
+        case (.vaporwave, .light): return Color(red: 194/255, green: 42/255, blue: 136/255).opacity(0.28)
+        default: return Color.white.opacity(isDark ? 0.06 : 0.72)
+        }
+    }
+
+    var barGradientColors: [Color] {
+        switch (kind, mode) {
+        case (.vaporwave, _):
+            return [
+                Color(red: 1, green: 113/255, blue: 206/255),
+                Color(red: 185/255, green: 103/255, blue: 1),
+                Color(red: 1/255, green: 205/255, blue: 254/255),
+            ]
+        case (.horrorNeo, .dark):
+            return [Color(red: 128/255, green: 0, blue: 0), Color(red: 192/255, green: 57/255, blue: 43/255)]
+        case (.horrorNeo, .light):
+            return [Color(red: 122/255, green: 12/255, blue: 24/255), Color(red: 163/255, green: 18/255, blue: 32/255)]
+        default:
+            return [palette.acc1.color, palette.acc2.color]
         }
     }
 
     var greenDot: Color {
         switch (kind, mode) {
         case (.vaporwave, .dark): return Color(red: 5/255, green: 1.0, blue: 161/255)
-        case (.horrorNeo, .dark): return Color(red: 1.0, green: 80/255, blue: 80/255)
+        case (.vaporwave, .light): return Color(red: 14/255, green: 159/255, blue: 110/255)
+        case (.horrorNeo, .dark): return Color(red: 158/255, green: 59/255, blue: 59/255)
         case (.horrorNeo, .light): return Color(red: 95/255, green: 122/255, blue: 90/255)
+        case (.neumorphism, .light): return Color(red: 58/255, green: 167/255, blue: 158/255)
+        case (.hyperGlass, .dark): return Color(red: 48/255, green: 209/255, blue: 88/255)
+        case (.hyperGlass, .light): return Color(red: 30/255, green: 142/255, blue: 62/255)
         default: return Color(red: 62/255, green: 207/255, blue: 106/255)
         }
     }
 
-    var swatchColor: Color {
+    var swatchGradient: LinearGradient {
         switch kind {
-        case .aurora: return Color(red: 183/255, green: 159/255, blue: 224/255)
-        case .vaporwave: return Color(red: 1.0, green: 113/255, blue: 206/255)
-        case .neumorphism: return Color(red: 157/255, green: 140/255, blue: 255/255)
-        case .horrorNeo: return Color(red: 1.0, green: 80/255, blue: 80/255)
-        case .hyperGlass: return Color(red: 210/255, green: 214/255, blue: 224/255)
+        case .aurora:
+            return LinearGradient(
+                colors: [
+                    Color(red: 233/255, green: 216/255, blue: 242/255),
+                    Color(red: 247/255, green: 218/255, blue: 225/255),
+                    Color(red: 220/255, green: 231/255, blue: 246/255),
+                ],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+        case .vaporwave:
+            return LinearGradient(
+                colors: [
+                    Color(red: 1, green: 113/255, blue: 206/255),
+                    Color(red: 185/255, green: 103/255, blue: 1),
+                    Color(red: 1/255, green: 205/255, blue: 254/255),
+                ],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+        case .neumorphism:
+            return LinearGradient(
+                colors: [
+                    Color(red: 224/255, green: 229/255, blue: 236/255),
+                    Color(red: 85/255, green: 70/255, blue: 224/255),
+                ],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+        case .horrorNeo:
+            return LinearGradient(
+                colors: [
+                    Color(red: 26/255, green: 0, blue: 0),
+                    Color(red: 139/255, green: 0, blue: 0),
+                    Color(red: 1, green: 80/255, blue: 80/255),
+                ],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+        case .hyperGlass:
+            return LinearGradient(
+                colors: [
+                    Color(red: 16/255, green: 16/255, blue: 20/255),
+                    Color(red: 52/255, green: 54/255, blue: 62/255),
+                    Color(red: 180/255, green: 155/255, blue: 255/255),
+                    Color(red: 232/255, green: 234/255, blue: 240/255),
+                    Color.white,
+                ],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+        }
+    }
+
+    var themeDescription: String {
+        switch kind {
+        case .aurora: return "Luz pastel, cristales esmerilados y acentos lilas."
+        case .vaporwave: return "Neón retro, scanlines sobre índigo, glow fantasma y 4 px."
+        case .neumorphism: return "Monocromo suave con relieve dual y acento índigo."
+        case .horrorNeo: return "Sangre profunda o hueso con relieve gótico y Pirata One."
+        case .hyperGlass: return "Cristal acromático continuo con lentes elevadas y refracción."
         }
     }
 
@@ -190,7 +345,45 @@ struct SaturnThemeSpec {
     }
 }
 
-// MARK: - Fondo maestro de ventana (los 5 temas × claro/oscuro fieles a CSS)
+// MARK: - Configurador nativo de NSWindow (transparencia real para HyperGlass)
+
+struct WindowGlassConfigurator: NSViewRepresentable {
+    let isHyperGlass: Bool
+    let liveDesktop: Bool
+    let isDark: Bool
+    let appBg: RGB
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async { [weak view] in
+            Self.apply(to: view?.window, isHyperGlass: isHyperGlass, liveDesktop: liveDesktop, isDark: isDark, appBg: appBg)
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        DispatchQueue.main.async { [weak nsView] in
+            Self.apply(to: nsView?.window, isHyperGlass: isHyperGlass, liveDesktop: liveDesktop, isDark: isDark, appBg: appBg)
+        }
+    }
+
+    @MainActor
+    private static func apply(to window: NSWindow?, isHyperGlass: Bool, liveDesktop: Bool, isDark: Bool, appBg: RGB) {
+        guard let window else { return }
+        window.titlebarAppearsTransparent = true
+        window.appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)
+        if isHyperGlass && liveDesktop {
+            window.isOpaque = false
+            window.backgroundColor = .clear
+            window.hasShadow = true
+        } else {
+            window.isOpaque = true
+            window.backgroundColor = NSColor(srgbRed: appBg.r, green: appBg.g, blue: appBg.b, alpha: 1.0)
+        }
+    }
+}
+
+// MARK: - Fondo maestro de ventana (los 5 temas × claro/oscuro fieles a `themes.css`)
 
 struct SaturnWindowBackground: View {
     let spec: SaturnThemeSpec
@@ -198,15 +391,7 @@ struct SaturnWindowBackground: View {
     var body: some View {
         ZStack {
             if spec.isHyperGlass {
-                HyperGlassBackground()
-                spec.palette.appBg.color.opacity(spec.isDark ? 0.56 : 0.62)
-                // Ondas acromáticas suaves de HyperGlass
-                RadialGradient(
-                    colors: [Color.white.opacity(spec.isDark ? 0.08 : 0.45), .clear],
-                    center: UnitPoint(x: 0.24, y: 0.18), startRadius: 10, endRadius: 560)
-                RadialGradient(
-                    colors: [Color.white.opacity(spec.isDark ? 0.06 : 0.35), .clear],
-                    center: UnitPoint(x: 0.82, y: 0.80), startRadius: 10, endRadius: 520)
+                hyperGlassBackdrop
             } else {
                 spec.palette.appBg.color
 
@@ -225,52 +410,139 @@ struct SaturnWindowBackground: View {
         .ignoresSafeArea()
     }
 
+    /// Fondo HyperGlass acromático fiel a `themes.css` (`rf-glass` / rustyfiles):
+    /// cristal vivo real detrás de la ventana (`NSVisualEffectView`) + ondas de seda
+    /// monocromas con dispersión 0 (sin lavado morado).
+    private var hyperGlassBackdrop: some View {
+        ZStack {
+            if spec.hgTuning.liveDesktop {
+                HyperGlassLiveBlurView(isDark: spec.isDark, frost: spec.hgTuning.frost)
+                // Velo acromático muy limpio para que el escritorio se refracte detrás
+                (spec.isDark
+                    ? Color(red: 14/255, green: 14/255, blue: 18/255).opacity(0.18 + spec.hgTuning.tint * 0.28)
+                    : Color(red: 242/255, green: 243/255, blue: 246/255).opacity(0.22 + spec.hgTuning.tint * 0.30))
+            } else {
+                // Fondo estático de estudio de `themes.css` (obsidiana #0A0A0C / platino #C8C9CB→#E4E4E6)
+                if spec.isDark {
+                    Color(red: 10/255, green: 10/255, blue: 12/255)
+                } else {
+                    LinearGradient(
+                        colors: [
+                            Color(red: 200/255, green: 201/255, blue: 203/255),
+                            Color(red: 228/255, green: 228/255, blue: 230/255),
+                            Color(red: 207/255, green: 208/255, blue: 210/255),
+                        ],
+                        startPoint: .topLeading, endPoint: .bottomTrailing
+                    )
+                }
+            }
+
+            // Ondas de seda monocromas (`themes.css`: SVG paths con blur 22 px)
+            Canvas { ctx, size in
+                let w = size.width
+                let h = size.height
+                let ribbonOpacity = spec.hgTuning.liveDesktop ? (0.34 * spec.hgTuning.frost) : (0.78 * max(0.3, spec.hgTuning.frost))
+
+                var path1 = Path()
+                path1.move(to: CGPoint(x: -w * 0.08, y: h * 0.76))
+                path1.addCurve(
+                    to: CGPoint(x: w * 0.70, y: h * 0.09),
+                    control1: CGPoint(x: w * 0.15, y: h * 0.61),
+                    control2: CGPoint(x: w * 0.34, y: h * 0.18)
+                )
+                path1.addCurve(
+                    to: CGPoint(x: w * 1.08, y: h * 0.04),
+                    control1: CGPoint(x: w * 0.84, y: h * 0.055),
+                    control2: CGPoint(x: w * 0.94, y: h * 0.16)
+                )
+
+                var path2 = Path()
+                path2.move(to: CGPoint(x: w * 0.08, y: h * 1.04))
+                path2.addCurve(
+                    to: CGPoint(x: w * 0.80, y: h * 0.68),
+                    control1: CGPoint(x: w * 0.30, y: h * 0.84),
+                    control2: CGPoint(x: w * 0.59, y: h * 0.94)
+                )
+                path2.addCurve(
+                    to: CGPoint(x: w * 1.06, y: h * 0.36),
+                    control1: CGPoint(x: w * 0.91, y: h * 0.54),
+                    control2: CGPoint(x: w * 0.98, y: h * 0.44)
+                )
+
+                let gradColors: [Color] = spec.isDark
+                    ? [.clear, Color.white.opacity(0.18 * ribbonOpacity), Color.white.opacity(0.32 * ribbonOpacity), Color.white.opacity(0.10 * ribbonOpacity), .clear]
+                    : [.clear, Color(white: 0.44).opacity(0.22 * ribbonOpacity), Color.white.opacity(0.82 * ribbonOpacity), Color(white: 0.55).opacity(0.18 * ribbonOpacity), .clear]
+                let shading = GraphicsContext.Shading.linearGradient(
+                    Gradient(colors: gradColors),
+                    startPoint: CGPoint(x: 0, y: h),
+                    endPoint: CGPoint(x: w, y: 0)
+                )
+                ctx.stroke(path1, with: shading, style: StrokeStyle(lineWidth: 88, lineCap: .round))
+                ctx.stroke(path2, with: shading, style: StrokeStyle(lineWidth: 68, lineCap: .round))
+            }
+            .blur(radius: 26)
+            .allowsHitTesting(false)
+        }
+    }
+
     private var auroraMesh: some View {
         ZStack {
             if spec.isDark {
-                RadialGradient(colors: [Color(red: 122/255, green: 92/255, blue: 205/255).opacity(0.55), .clear],
-                               center: UnitPoint(x: 0.12, y: 0.18), startRadius: 10, endRadius: 540)
-                RadialGradient(colors: [Color(red: 198/255, green: 98/255, blue: 146/255).opacity(0.45), .clear],
-                               center: UnitPoint(x: 0.88, y: 0.10), startRadius: 10, endRadius: 480)
-                RadialGradient(colors: [Color(red: 196/255, green: 136/255, blue: 84/255).opacity(0.36), .clear],
-                               center: UnitPoint(x: 0.74, y: 0.90), startRadius: 10, endRadius: 560)
-                RadialGradient(colors: [Color(red: 76/255, green: 112/255, blue: 200/255).opacity(0.46), .clear],
-                               center: UnitPoint(x: 0.20, y: 0.92), startRadius: 10, endRadius: 480)
+                RadialGradient(colors: [Color(red: 122/255, green: 92/255, blue: 205/255).opacity(0.70), .clear],
+                               center: UnitPoint(x: 0.12, y: 0.18), startRadius: 10, endRadius: 560)
+                RadialGradient(colors: [Color(red: 198/255, green: 98/255, blue: 146/255).opacity(0.58), .clear],
+                               center: UnitPoint(x: 0.88, y: 0.10), startRadius: 10, endRadius: 500)
+                RadialGradient(colors: [Color(red: 196/255, green: 136/255, blue: 84/255).opacity(0.46), .clear],
+                               center: UnitPoint(x: 0.74, y: 0.90), startRadius: 10, endRadius: 580)
+                RadialGradient(colors: [Color(red: 76/255, green: 112/255, blue: 200/255).opacity(0.58), .clear],
+                               center: UnitPoint(x: 0.20, y: 0.92), startRadius: 10, endRadius: 500)
+                RadialGradient(colors: [Color(red: 122/255, green: 92/255, blue: 205/255).opacity(0.42), .clear],
+                               center: UnitPoint(x: 0.48, y: 0.34), startRadius: 10, endRadius: 460)
+                RadialGradient(colors: [Color(red: 198/255, green: 98/255, blue: 146/255).opacity(0.32), .clear],
+                               center: UnitPoint(x: 0.62, y: 0.78), startRadius: 10, endRadius: 440)
             } else {
-                RadialGradient(colors: [Color(red: 233/255, green: 216/255, blue: 242/255).opacity(0.85), .clear],
-                               center: UnitPoint(x: 0.12, y: 0.18), startRadius: 10, endRadius: 520)
-                RadialGradient(colors: [Color(red: 247/255, green: 218/255, blue: 225/255).opacity(0.80), .clear],
-                               center: UnitPoint(x: 0.88, y: 0.10), startRadius: 10, endRadius: 460)
-                RadialGradient(colors: [Color(red: 251/255, green: 228/255, blue: 207/255).opacity(0.80), .clear],
-                               center: UnitPoint(x: 0.74, y: 0.90), startRadius: 10, endRadius: 540)
-                RadialGradient(colors: [Color(red: 220/255, green: 231/255, blue: 246/255).opacity(0.85), .clear],
-                               center: UnitPoint(x: 0.20, y: 0.92), startRadius: 10, endRadius: 460)
+                RadialGradient(colors: [Color(red: 233/255, green: 216/255, blue: 242/255).opacity(0.92), .clear],
+                               center: UnitPoint(x: 0.12, y: 0.18), startRadius: 10, endRadius: 540)
+                RadialGradient(colors: [Color(red: 247/255, green: 218/255, blue: 225/255).opacity(0.88), .clear],
+                               center: UnitPoint(x: 0.88, y: 0.10), startRadius: 10, endRadius: 480)
+                RadialGradient(colors: [Color(red: 251/255, green: 228/255, blue: 207/255).opacity(0.88), .clear],
+                               center: UnitPoint(x: 0.74, y: 0.90), startRadius: 10, endRadius: 560)
+                RadialGradient(colors: [Color(red: 220/255, green: 231/255, blue: 246/255).opacity(0.92), .clear],
+                               center: UnitPoint(x: 0.20, y: 0.92), startRadius: 10, endRadius: 480)
+                RadialGradient(colors: [Color(red: 233/255, green: 216/255, blue: 242/255).opacity(0.75), .clear],
+                               center: UnitPoint(x: 0.48, y: 0.34), startRadius: 10, endRadius: 480)
             }
         }
     }
 
     private var vaporwaveMeshAndGrid: some View {
         ZStack {
-            let op: Double = spec.isDark ? 0.30 : 0.18
+            let op: Double = spec.isDark ? 0.32 : 0.20
             RadialGradient(colors: [Color(red: 1, green: 113/255, blue: 206/255).opacity(op), .clear],
-                           center: UnitPoint(x: 0.14, y: 0.08), startRadius: 10, endRadius: 560)
-            RadialGradient(colors: [Color(red: 1/255, green: 205/255, blue: 254/255).opacity(op * 0.8), .clear],
-                           center: UnitPoint(x: 0.86, y: 0.10), startRadius: 10, endRadius: 500)
+                           center: UnitPoint(x: 0.14, y: 0.08), startRadius: 10, endRadius: 580)
+            RadialGradient(colors: [Color(red: 1/255, green: 205/255, blue: 254/255).opacity(op * 0.78), .clear],
+                           center: UnitPoint(x: 0.86, y: 0.10), startRadius: 10, endRadius: 520)
             RadialGradient(colors: [Color(red: 185/255, green: 103/255, blue: 1).opacity(op), .clear],
-                           center: UnitPoint(x: 0.70, y: 0.92), startRadius: 10, endRadius: 560)
-            // Scanlines + cuadrícula sutil Vaporwave (`themes.css`: .app::after)
+                           center: UnitPoint(x: 0.70, y: 0.92), startRadius: 10, endRadius: 580)
+            RadialGradient(colors: [Color(red: 5/255, green: 1, blue: 161/255).opacity(0.10), .clear],
+                           center: UnitPoint(x: 0.24, y: 0.86), startRadius: 10, endRadius: 460)
+            // Scanlines + cuadrícula exactas de `themes.css` (.app::after: 4 px H / 40 px V)
             Canvas { ctx, size in
-                let cyan = Color(red: 1/255, green: 205/255, blue: 254/255).opacity(spec.isDark ? 0.06 : 0.04)
-                let pink = Color(red: 1, green: 113/255, blue: 206/255).opacity(spec.isDark ? 0.06 : 0.04)
+                let hColor = spec.isDark
+                    ? Color(red: 1/255, green: 205/255, blue: 254/255).opacity(0.11)
+                    : Color(red: 122/255, green: 63/255, blue: 209/255).opacity(0.065)
+                let vColor = spec.isDark
+                    ? Color(red: 1, green: 113/255, blue: 206/255).opacity(0.11)
+                    : Color(red: 194/255, green: 42/255, blue: 136/255).opacity(0.065)
                 var y: CGFloat = 0
                 while y < size.height {
-                    ctx.fill(Path(CGRect(x: 0, y: y, width: size.width, height: 1)), with: .color(cyan))
-                    y += 6
+                    ctx.fill(Path(CGRect(x: 0, y: y, width: size.width, height: 1)), with: .color(hColor))
+                    y += 4
                 }
                 var x: CGFloat = 0
                 while x < size.width {
-                    ctx.fill(Path(CGRect(x: x, y: 0, width: 1, height: size.height)), with: .color(pink))
-                    x += 44
+                    ctx.fill(Path(CGRect(x: x, y: 0, width: 1, height: size.height)), with: .color(vColor))
+                    x += 40
                 }
             }
             .allowsHitTesting(false)
@@ -280,20 +552,20 @@ struct SaturnWindowBackground: View {
     private var horrorVignette: some View {
         ZStack {
             if spec.isDark {
-                RadialGradient(colors: [Color(red: 68/255, green: 0, blue: 0).opacity(0.45), .clear],
-                               center: UnitPoint(x: 0.5, y: 0.28), startRadius: 10, endRadius: 560)
-                RadialGradient(colors: [.clear, Color.black.opacity(0.65)],
-                               center: .center, startRadius: 220, endRadius: 900)
+                RadialGradient(colors: [Color(red: 51/255, green: 0, blue: 0).opacity(0.42), .clear],
+                               center: UnitPoint(x: 0.5, y: 0.28), startRadius: 10, endRadius: 580)
+                RadialGradient(colors: [.clear, Color.black.opacity(0.64)],
+                               center: .center, startRadius: 220, endRadius: 920)
             } else {
-                RadialGradient(colors: [Color.white.opacity(0.45), .clear],
-                               center: UnitPoint(x: 0.5, y: 0.25), startRadius: 10, endRadius: 520)
-                RadialGradient(colors: [.clear, Color(red: 94/255, green: 74/255, blue: 64/255).opacity(0.28)],
-                               center: .center, startRadius: 240, endRadius: 900)
+                RadialGradient(colors: [Color(red: 1, green: 252/255, blue: 246/255).opacity(0.55), .clear],
+                               center: UnitPoint(x: 0.5, y: 0.28), startRadius: 10, endRadius: 560)
+                RadialGradient(colors: [.clear, Color(red: 94/255, green: 74/255, blue: 64/255).opacity(0.30)],
+                               center: .center, startRadius: 240, endRadius: 920)
             }
             if let grain = SaturnResources.grainImage {
                 Image(nsImage: grain)
                     .resizable(resizingMode: .tile)
-                    .opacity(spec.isDark ? 0.08 : 0.055)
+                    .opacity(spec.isDark ? 0.07 : 0.05)
                     .blendMode(spec.isDark ? .overlay : .multiply)
                     .allowsHitTesting(false)
             }
@@ -301,7 +573,65 @@ struct SaturnWindowBackground: View {
     }
 }
 
-// MARK: - Modificador de superficie `.glass` fiel a los 5 temas
+/// Overlay de refracción óptica perimetral -135° de HyperGlass (`body[data-th=hyperglass] .app::after`).
+struct HyperGlassPerimeterRefraction: View {
+    let spec: SaturnThemeSpec
+
+    var body: some View {
+        let op = spec.hgTuning.refract
+        ZStack {
+            // Filo especular arriba-izquierda y bisel inferior-derecho
+            Rectangle()
+                .strokeBorder(
+                    LinearGradient(
+                        colors: spec.isDark
+                            ? [Color.white.opacity(0.28 * op), Color.white.opacity(0.06 * op), Color.white.opacity(0.12 * op)]
+                            : [Color.white.opacity(0.92 * op), Color.black.opacity(0.08 * op), Color.black.opacity(0.12 * op)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1.5
+                )
+            // Brillo suave interior perimetral
+            Rectangle()
+                .strokeBorder(
+                    (spec.isDark ? Color.white.opacity(0.055 * op) : Color.white.opacity(0.30 * op)),
+                    lineWidth: 10
+                )
+                .blur(radius: 12)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
+}
+
+/// `NSVisualEffectView` nativo detrás de la ventana para HyperGlass en vivo.
+struct HyperGlassLiveBlurView: NSViewRepresentable {
+    let isDark: Bool
+    let frost: Double
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        Self.configure(view, isDark: isDark, frost: frost)
+        return view
+    }
+
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
+        Self.configure(nsView, isDark: isDark, frost: frost)
+    }
+
+    private static func configure(_ view: NSVisualEffectView, isDark: Bool, frost: Double) {
+        view.blendingMode = .behindWindow
+        view.state = .active
+        if isDark {
+            view.material = frost > 0.55 ? .hudWindow : .underWindowBackground
+        } else {
+            view.material = frost > 0.55 ? .underWindowBackground : .headerView
+        }
+    }
+}
+
+// MARK: - Superficie elevada `.glass` y superficie tallada cóncava `.inset` (1:1 con CSS)
 
 struct SaturnPanelSurface: ViewModifier {
     let spec: SaturnThemeSpec
@@ -312,26 +642,114 @@ struct SaturnPanelSurface: ViewModifier {
             .background {
                 let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
                 if spec.isNeumorphic {
-                    // Relieve neumórfico dual-light (Neumorphism y Horror Neo)
+                    let off: CGFloat = spec.isHorror ? 8 : 7
+                    let blur: CGFloat = spec.isHorror ? 16 : 13
                     shape
                         .fill(spec.surfaceFill)
-                        .shadow(color: spec.shadowDark, radius: 10, x: 6, y: 6)
-                        .shadow(color: spec.shadowLight, radius: 10, x: -6, y: -6)
+                        .shadow(color: spec.shadowDark, radius: blur, x: off, y: off)
+                        .shadow(color: spec.shadowLight, radius: blur, x: -off, y: -off)
                 } else if spec.isVaporwave {
-                    // Sombras offset duras rosa/cian de Vaporwave (`themes.css`)
                     shape
                         .fill(spec.surfaceFill)
+                        .background(shape.fill(.ultraThinMaterial).opacity(spec.isDark ? 0.35 : 0.45))
                         .overlay(shape.stroke(spec.borderColor, lineWidth: 1))
                         .shadow(color: spec.shadowDark, radius: 0, x: 3, y: 3)
-                        .shadow(color: spec.shadowLight, radius: 0, x: -2, y: -2)
-                } else {
-                    // Cristal Aurora / HyperGlass con filo especular
+                        .shadow(color: spec.shadowLight, radius: 0, x: -3, y: -3)
+                } else if spec.isHyperGlass {
                     shape
                         .fill(spec.surfaceFill)
                         .overlay(shape.stroke(spec.borderColor, lineWidth: 1))
-                        .shadow(color: spec.shadowDark, radius: spec.isHyperGlass ? 0 : 12, x: 0, y: 4)
+                        .overlay(
+                            shape.stroke(
+                                LinearGradient(
+                                    colors: [spec.insetHighlight, .clear],
+                                    startPoint: .top, endPoint: .center
+                                ),
+                                lineWidth: 1
+                            )
+                        )
+                        .shadow(color: spec.shadowDark, radius: 10, x: 0, y: 2)
+                } else {
+                    // Aurora `.glass`: blur + filo superior especular + sombra suave
+                    shape
+                        .fill(spec.surfaceFill)
+                        .background(shape.fill(.ultraThinMaterial).opacity(spec.isDark ? 0.45 : 0.65))
+                        .overlay(shape.stroke(spec.borderColor, lineWidth: 1))
+                        .overlay(
+                            shape.stroke(
+                                LinearGradient(
+                                    colors: [spec.insetHighlight, .clear],
+                                    startPoint: .top, endPoint: .center
+                                ),
+                                lineWidth: 1
+                            )
+                        )
+                        .shadow(color: spec.shadowDark, radius: 12, x: 0, y: 5)
                 }
             }
+    }
+}
+
+/// Superficie cóncava real tallada hacia adentro (`box-shadow: inset ...`) para
+/// Neumorphism y Horror Neo (`.search`, `nav a.on`, `.chip.on`, `.user`, `.bar`).
+struct SaturnInsetSurface: View {
+    let spec: SaturnThemeSpec
+    let radius: CGFloat
+    var ringColor: Color? = nil
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        if spec.isNeumorphic {
+            let depth: CGFloat = spec.isHorror ? 4.5 : 3.5
+            let blur: CGFloat = spec.isHorror ? 7 : 5.5
+            ZStack {
+                shape
+                    .fill(
+                        spec.palette.appBg.color
+                            .shadow(.inner(color: spec.shadowDark, radius: blur, x: depth, y: depth))
+                            .shadow(.inner(color: spec.shadowLight, radius: blur, x: -depth, y: -depth))
+                    )
+                if let ringColor {
+                    shape.strokeBorder(ringColor, lineWidth: 1.5)
+                }
+            }
+        } else {
+            shape
+                .fill(spec.surfaceSoft)
+                .overlay(shape.stroke(ringColor ?? spec.borderColor, lineWidth: ringColor != nil ? 1.5 : 1))
+        }
+    }
+}
+
+/// Lente de cristal claro elevado de HyperGlass (`ApplyLens` en `themes.css`: `--hg-lens-bg`,
+/// `--hg-lens-bd`, `--hg-lens-sh`) para elemento activo en sidebar, chips y presets.
+struct SaturnHyperGlassLens: View {
+    let spec: SaturnThemeSpec
+    let radius: CGFloat
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let fillGrad = LinearGradient(
+            colors: spec.isDark
+                ? [Color.white.opacity(0.16), Color.white.opacity(0.072), Color.white.opacity(0.036)]
+                : [Color.white.opacity(0.94), Color.white.opacity(0.76), Color(red: 244/255, green: 245/255, blue: 248/255).opacity(0.70)],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+        let bevelGrad = LinearGradient(
+            colors: spec.isDark
+                ? [Color.white.opacity(0.36), Color.white.opacity(0.14), Color.black.opacity(0.42)]
+                : [Color.white, Color.white.opacity(0.85), Color.black.opacity(0.12)],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+        shape
+            .fill(fillGrad)
+            .overlay(shape.strokeBorder(bevelGrad, lineWidth: 1.1))
+            .shadow(
+                color: Color.black.opacity(spec.isDark ? 0.36 : 0.13),
+                radius: 7, x: 0, y: 2
+            )
     }
 }
 
@@ -350,19 +768,38 @@ struct SaturnOrbView: View {
     private var orbColors: [Color] {
         switch (spec.kind, spec.mode) {
         case (.aurora, _):
-            return [Color(red: 1, green: 246/255, blue: 251/255), spec.palette.acc1.color, spec.palette.acc2.color]
+            return [
+                Color(red: 1, green: 246/255, blue: 251/255),
+                Color(red: 243/255, green: 201/255, blue: 226/255),
+                Color(red: 201/255, green: 182/255, blue: 242/255),
+                Color(red: 169/255, green: 198/255, blue: 238/255),
+            ]
         case (.vaporwave, _):
-            return [.white, Color(red: 1, green: 113/255, blue: 206/255), Color(red: 1/255, green: 205/255, blue: 254/255)]
+            return [.white, Color(red: 1, green: 113/255, blue: 206/255), Color(red: 185/255, green: 103/255, blue: 1), Color(red: 1/255, green: 205/255, blue: 254/255)]
         case (.horrorNeo, .dark):
-            return [Color(red: 1, green: 138/255, blue: 138/255), Color(red: 1, green: 80/255, blue: 80/255), Color(red: 90/255, green: 0, blue: 0)]
+            return [Color(red: 1, green: 138/255, blue: 138/255), Color(red: 1, green: 80/255, blue: 80/255), Color(red: 139/255, green: 0, blue: 0), Color(red: 26/255, green: 0, blue: 0)]
         case (.horrorNeo, .light):
-            return [Color(red: 245/255, green: 239/255, blue: 231/255), Color(red: 163/255, green: 18/255, blue: 32/255), Color(red: 74/255, green: 6/255, blue: 12/255)]
+            return [Color(red: 245/255, green: 239/255, blue: 231/255), Color(red: 217/255, green: 167/255, blue: 158/255), Color(red: 163/255, green: 18/255, blue: 32/255), Color(red: 74/255, green: 6/255, blue: 12/255)]
         case (.neumorphism, .dark):
-            return [Color(red: 74/255, green: 80/255, blue: 92/255), Color(red: 46/255, green: 50/255, blue: 58/255)]
+            return [Color(red: 74/255, green: 80/255, blue: 92/255), Color(red: 51/255, green: 56/255, blue: 66/255), Color(red: 34/255, green: 37/255, blue: 43/255)]
         case (.neumorphism, .light):
-            return [.white, Color(red: 205/255, green: 210/255, blue: 220/255)]
-        case (.hyperGlass, _):
-            return [.white.opacity(0.95), spec.palette.acc1.color.opacity(0.85), spec.palette.acc2.color.opacity(0.9)]
+            return [.white, Color(red: 238/255, green: 240/255, blue: 244/255), Color(red: 198/255, green: 204/255, blue: 214/255)]
+        case (.hyperGlass, .dark):
+            return [.white, Color(red: 216/255, green: 212/255, blue: 236/255), Color(red: 142/255, green: 131/255, blue: 184/255), Color(red: 38/255, green: 37/255, blue: 48/255)]
+        case (.hyperGlass, .light):
+            return [.white, Color(red: 228/255, green: 226/255, blue: 236/255), Color(red: 142/255, green: 124/255, blue: 184/255), Color(red: 59/255, green: 54/255, blue: 76/255)]
+        }
+    }
+
+    private var ringColor: Color {
+        switch (spec.kind, spec.mode) {
+        case (.vaporwave, _): return Color(red: 1/255, green: 205/255, blue: 254/255).opacity(0.85)
+        case (.horrorNeo, .dark): return Color(red: 1, green: 80/255, blue: 80/255).opacity(0.45)
+        case (.horrorNeo, .light): return Color(red: 163/255, green: 18/255, blue: 32/255).opacity(0.48)
+        case (.neumorphism, _): return spec.palette.acc1.color.opacity(0.48)
+        case (.hyperGlass, .dark): return Color.white.opacity(0.55)
+        case (.hyperGlass, .light): return Color(red: 110/255, green: 86/255, blue: 184/255).opacity(0.55)
+        default: return Color(red: 201/255, green: 182/255, blue: 242/255).opacity(0.85)
         }
     }
 
@@ -378,14 +815,14 @@ struct SaturnOrbView: View {
                     )
                 )
                 .frame(width: size, height: size)
-                .shadow(color: spec.palette.acc1.color.opacity(0.45), radius: 5)
+                .shadow(color: spec.isVaporwave ? spec.palette.acc1.color.opacity(0.65) : Color.black.opacity(0.28), radius: 5)
 
             Ellipse()
-                .stroke(spec.palette.acc1.color.opacity(0.85), lineWidth: 1.5)
-                .frame(width: size * 1.55, height: size * 0.42)
+                .stroke(ringColor, lineWidth: 1.5)
+                .frame(width: size * 1.58, height: size * 0.42)
                 .rotationEffect(.degrees(-18))
         }
-        .frame(width: size * 1.55, height: size)
+        .frame(width: size * 1.58, height: size)
     }
 }
 
@@ -405,15 +842,16 @@ struct SaturnChipButton: View {
                 if let systemImage {
                     Image(systemName: systemImage)
                         .font(.system(size: compact ? 10 : 11, weight: .semibold))
+                        .foregroundStyle(iconColor)
                 }
                 Text(spec.isVaporwave ? title.uppercased() : title)
                     .font(spec.bodyFont(size: compact ? 11 : 12, weight: isActive ? .semibold : .medium))
-                    .tracking(spec.isVaporwave ? 1.1 : 0)
+                    .tracking(spec.isVaporwave ? 1.4 : 0)
                     .lineLimit(1)
             }
             .foregroundStyle(foregroundColor)
-            .padding(.horizontal, compact ? 9 : 11)
-            .padding(.vertical, compact ? 5 : 6)
+            .padding(.horizontal, compact ? 10 : 13)
+            .padding(.vertical, compact ? 5.5 : 6.5)
             .fixedSize(horizontal: true, vertical: false)
             .background { backgroundShape }
             .contentShape(RoundedRectangle(cornerRadius: spec.controlRadius, style: .continuous))
@@ -423,29 +861,46 @@ struct SaturnChipButton: View {
 
     private var foregroundColor: Color {
         if isActive {
-            if spec.isNeumorphic || spec.isVaporwave {
+            if spec.isHyperGlass {
+                return spec.isDark ? .white : Color(red: 17/255, green: 18/255, blue: 22/255)
+            }
+            if spec.isNeumorphic {
                 return spec.palette.acc1.color
+            }
+            if spec.isVaporwave {
+                return spec.isDark ? Color(red: 1, green: 217/255, blue: 242/255) : Color(red: 160/255, green: 37/255, blue: 112/255)
             }
             return spec.palette.accInk.color
         }
         return spec.palette.tx.color
     }
 
+    private var iconColor: Color {
+        if isActive && spec.isHyperGlass {
+            return spec.palette.acc1.color
+        }
+        return foregroundColor
+    }
+
     @ViewBuilder
     private var backgroundShape: some View {
         let shape = RoundedRectangle(cornerRadius: spec.controlRadius, style: .continuous)
         if isActive {
-            if spec.isNeumorphic {
-                // Cóncavo/hundido con halo de acento (`themes.css`: .chip.on)
-                shape
-                    .fill(spec.palette.appBg.color)
-                    .overlay(shape.stroke(spec.palette.acc1.color.opacity(0.45), lineWidth: 1.25))
-                    .shadow(color: spec.shadowDark.opacity(0.75), radius: 2, x: 2, y: 2)
+            if spec.isHyperGlass {
+                // Lente clara elevada (`ApplyLens` de `themes.css`)
+                SaturnHyperGlassLens(spec: spec, radius: spec.controlRadius)
+            } else if spec.isNeumorphic {
+                // Cóncavo tallado real con aro sutil en Horror Neo
+                SaturnInsetSurface(
+                    spec: spec,
+                    radius: spec.controlRadius,
+                    ringColor: spec.isHorror ? spec.palette.acc1.color.opacity(0.40) : nil
+                )
             } else if spec.isVaporwave {
                 shape
-                    .fill(spec.palette.acc1.color.opacity(0.18))
+                    .fill(spec.palette.acc1.color.opacity(spec.isDark ? 0.16 : 0.13))
                     .overlay(shape.stroke(spec.palette.acc1.color, lineWidth: 1))
-                    .shadow(color: spec.palette.acc1.color.opacity(0.45), radius: 8)
+                    .shadow(color: spec.palette.acc1.color.opacity(spec.isDark ? 0.45 : 0.25), radius: 8)
             } else {
                 shape
                     .fill(
@@ -459,10 +914,37 @@ struct SaturnChipButton: View {
             }
         } else {
             if spec.isNeumorphic {
+                if spec.isHorror && !spec.isDark {
+                    // Botón hueso con degradado 145° y hairline (`themes.css` hneu.light)
+                    shape
+                        .fill(
+                            LinearGradient(
+                                colors: [Color(red: 240/255, green: 232/255, blue: 222/255), Color(red: 217/255, green: 207/255, blue: 194/255)],
+                                startPoint: .topLeading, endPoint: .bottomTrailing
+                            )
+                        )
+                        .overlay(shape.stroke(Color.white.opacity(0.55), lineWidth: 1))
+                        .shadow(color: Color(red: 180/255, green: 167/255, blue: 152/255), radius: 6, x: 4, y: 4)
+                        .shadow(color: Color(red: 251/255, green: 247/255, blue: 240/255), radius: 6, x: -4, y: -4)
+                } else {
+                    shape
+                        .fill(spec.surfaceSoft)
+                        .shadow(color: spec.shadowDark, radius: 5, x: 3.5, y: 3.5)
+                        .shadow(color: spec.shadowLight, radius: 5, x: -3.5, y: -3.5)
+                }
+            } else if spec.isHyperGlass {
                 shape
-                    .fill(spec.surfaceSoft)
-                    .shadow(color: spec.shadowDark, radius: 4, x: 3, y: 3)
-                    .shadow(color: spec.shadowLight, radius: 4, x: -3, y: -3)
+                    .fill(spec.isDark ? Color.white.opacity(0.07) : Color.white.opacity(0.56))
+                    .overlay(shape.stroke(spec.borderColor, lineWidth: 1))
+                    .overlay(
+                        shape.stroke(
+                            LinearGradient(
+                                colors: [spec.insetHighlight, .clear],
+                                startPoint: .top, endPoint: .center
+                            ),
+                            lineWidth: 1
+                        )
+                    )
             } else {
                 shape
                     .fill(spec.surfaceSoft)
@@ -489,21 +971,33 @@ struct SaturnIconButton: View {
                         ? spec.palette.mu.color.opacity(0.42)
                         : (isActive ? spec.palette.acc1.color : spec.palette.tx.color)
                 )
-                .frame(width: 32, height: 32)
+                .frame(width: 34, height: 34)
                 .background {
                     let shape = RoundedRectangle(cornerRadius: spec.controlRadius, style: .continuous)
-                    if spec.isNeumorphic {
-                        shape
-                            .fill(isActive ? spec.palette.appBg.color : spec.surfaceSoft)
-                            .overlay(shape.stroke(isActive ? spec.palette.acc1.color.opacity(0.45) : .clear, lineWidth: 1))
-                            .shadow(color: spec.shadowDark, radius: isActive ? 1 : 4, x: 2, y: 2)
-                            .shadow(color: spec.shadowLight, radius: isActive ? 1 : 4, x: -2, y: -2)
+                    if spec.isHyperGlass {
+                        if isActive {
+                            SaturnHyperGlassLens(spec: spec, radius: spec.controlRadius)
+                        } else {
+                            shape
+                                .fill(spec.isDark ? Color.white.opacity(0.07) : Color.white.opacity(0.56))
+                                .overlay(shape.stroke(spec.borderColor, lineWidth: 1))
+                        }
+                    } else if spec.isNeumorphic {
+                        if isActive {
+                            SaturnInsetSurface(spec: spec, radius: spec.controlRadius)
+                        } else {
+                            shape
+                                .fill(spec.surfaceSoft)
+                                .shadow(color: spec.shadowDark, radius: 5, x: 3.5, y: 3.5)
+                                .shadow(color: spec.shadowLight, radius: 5, x: -3.5, y: -3.5)
+                        }
                     } else {
                         shape
                             .fill(isActive ? spec.palette.acc1.color.opacity(0.20) : spec.surfaceSoft)
                             .overlay(shape.stroke(isActive ? spec.palette.acc1.color : spec.borderColor, lineWidth: 1))
                     }
                 }
+                .contentShape(RoundedRectangle(cornerRadius: spec.controlRadius, style: .continuous))
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled)
@@ -511,8 +1005,8 @@ struct SaturnIconButton: View {
     }
 }
 
-/// Slider propio tematizado (`.gt-range` de `app.css`): pista 4 px pintada con `acc1` y
-/// pulgar circular `acc2` — nunca usa el azul/morado del sistema macOS.
+/// Slider propio tematizado (`.gt-range` de `app.css` y `themes.css`):
+/// en HyperGlass usa el pulgar blanco refinado de 14 px con aro `--acc1`.
 struct SaturnThemedSlider: View {
     @Binding var value: CGFloat
     let range: ClosedRange<CGFloat>
@@ -526,30 +1020,39 @@ struct SaturnThemedSlider: View {
     var body: some View {
         GeometryReader { geo in
             let w = max(1, geo.size.width)
-            let thumbSize: CGFloat = 15
+            let thumbSize: CGFloat = spec.isHyperGlass ? 14 : 16
             let usable = max(1, w - thumbSize)
             let xPos = progress * usable
 
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(spec.palette.mu.color.opacity(0.24))
+                    .fill(spec.palette.mu.color.opacity(0.22))
                     .frame(height: 4)
                 Capsule()
                     .fill(
                         LinearGradient(
-                            colors: [spec.palette.acc1.color, spec.palette.acc2.color],
+                            colors: spec.barGradientColors,
                             startPoint: .leading,
                             endPoint: .trailing
                         )
                     )
                     .frame(width: max(4, xPos + thumbSize * 0.5), height: 4)
 
-                Circle()
-                    .fill(spec.palette.acc1.color)
-                    .frame(width: thumbSize, height: thumbSize)
-                    .overlay(Circle().stroke(spec.palette.appBg.color.opacity(0.85), lineWidth: 2))
-                    .shadow(color: spec.palette.acc1.color.opacity(0.45), radius: 4)
-                    .offset(x: xPos)
+                if spec.isHyperGlass {
+                    Circle()
+                        .fill(Color(red: 244/255, green: 242/255, blue: 1))
+                        .frame(width: thumbSize, height: thumbSize)
+                        .overlay(Circle().stroke(spec.palette.acc1.color, lineWidth: 1.5))
+                        .shadow(color: .black.opacity(0.32), radius: 3, y: 1)
+                        .offset(x: xPos)
+                } else {
+                    Circle()
+                        .fill(spec.palette.acc1.color)
+                        .frame(width: thumbSize, height: thumbSize)
+                        .overlay(Circle().stroke(spec.palette.appBg.color.opacity(0.85), lineWidth: 2))
+                        .shadow(color: spec.palette.acc1.color.opacity(0.45), radius: 4)
+                        .offset(x: xPos)
+                }
             }
             .frame(height: 24)
             .contentShape(Rectangle())
@@ -565,8 +1068,7 @@ struct SaturnThemedSlider: View {
     }
 }
 
-/// Cabecera `.greet` reutilizable en todas las secciones (Pirata One en Horror Neo,
-/// gradiente rosa→cian en Vaporwave, display limpio en Aurora/Neumorphism/HyperGlass).
+/// Cabecera `.greet` reutilizable en todas las secciones.
 struct SaturnSectionTitle: View {
     let title: String
     var subtitle: String? = nil
@@ -579,20 +1081,18 @@ struct SaturnSectionTitle: View {
                     .font(spec.displayFont(size: 24))
                     .foregroundStyle(
                         LinearGradient(
-                            colors: [
-                                Color(red: 1, green: 113/255, blue: 206/255),
-                                Color(red: 185/255, green: 103/255, blue: 1),
-                                Color(red: 1/255, green: 205/255, blue: 254/255),
-                            ],
+                            colors: spec.isDark
+                                ? [Color(red: 1, green: 113/255, blue: 206/255), Color(red: 185/255, green: 103/255, blue: 1), Color(red: 1/255, green: 205/255, blue: 254/255)]
+                                : [Color(red: 194/255, green: 42/255, blue: 136/255), Color(red: 122/255, green: 63/255, blue: 209/255), Color(red: 11/255, green: 110/255, blue: 148/255)],
                             startPoint: .leading, endPoint: .trailing
                         )
                     )
-                    .shadow(color: spec.palette.acc1.color.opacity(0.45), radius: 8)
+                    .shadow(color: spec.palette.acc1.color.opacity(spec.isDark ? 0.55 : 0.25), radius: 8)
             } else if spec.isHorror {
                 Text(title)
                     .font(spec.displayFont(size: 26))
                     .foregroundStyle(spec.palette.tx.color)
-                    .shadow(color: spec.isDark ? spec.palette.acc1.color.opacity(0.45) : .clear, radius: 10)
+                    .shadow(color: spec.isDark ? Color(red: 1, green: 0, blue: 0).opacity(0.45) : spec.palette.acc1.color.opacity(0.18), radius: 10)
             } else {
                 Text(title)
                     .font(spec.displayFont(size: 22, weight: .bold))
@@ -600,15 +1100,14 @@ struct SaturnSectionTitle: View {
             }
             if let subtitle {
                 Text(subtitle)
-                    .font(spec.bodyFont(size: 12))
+                    .font(spec.bodyFont(size: 12.5))
                     .foregroundStyle(spec.palette.mu.color)
             }
         }
     }
 }
 
-/// Miniatura real asíncrona desde `ThumbnailPipeline` (ImageIO/AVFoundation fuera de `@MainActor`)
-/// para tarjetas de Álbumes, Personas, Carpetas, Duplicados y Papelera.
+/// Miniatura real asíncrona desde `ThumbnailPipeline` (ImageIO/AVFoundation fuera de `@MainActor`).
 struct AsyncFileThumbnailView: View {
     @ObservedObject var store: CatalogStore
     let path: String?
