@@ -19,6 +19,7 @@ let saturnSuites: [(String, [(String, () throws -> Void)])] = [
     ("ViewerTests", ViewerTests.cases), // Hito M4 (§7): visor nativo, AVFoundation/VideoToolbox y FaceOverlay.
     ("M5OperationsTests", M5OperationsTests.cases), // Hito M5 (§7): álbumes, personas, carpetas en disco, papelera y Cmd+Z.
     ("SaturnAITests", SaturnAITests.cases), // Hito M6 (§7): AIModelCoordinator, QualityEngine, DedupEngine, VisionClassifier y FaceEngine.
+    ("M7EnhanceRemoteTests", M7EnhanceRemoteTests.cases), // Hito M7 (§6/§7): EnhanceEngine Metal/tiles y SaturnRemoteClient.
 ]
 
 let filter = CommandLine.arguments.dropFirst().first

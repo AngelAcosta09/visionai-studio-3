@@ -122,6 +122,12 @@ public actor AIModelCoordinator {
         return loaded
     }
 
+    /// Variante `Sendable` para preparar el slot del modelo desde fuera del actor sin exponer `MLModel`.
+    @discardableResult
+    public func prepareModel(kind: LoadedModel, compiledURL: URL) throws -> Bool {
+        return try acquireModel(kind: kind, compiledURL: compiledURL) != nil
+    }
+
     /// Marca uso lógico de un slot (útil para tests y coordinación exclusiva sin `.mlmodelc` en disco).
     public func activateLogicalSlot(_ kind: LoadedModel) {
         if currentKind != .none && currentKind != kind {

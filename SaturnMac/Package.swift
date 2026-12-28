@@ -30,11 +30,11 @@ let package = Package(
         .target(name: "SaturnCore"),
         // 5 Temas (claro/oscuro), tokens WCAG AA, modificadores SwiftUI/AppKit (§3)
         .target(name: "SaturnDesign"),
-        // Ejecutable macOS: @main App + menú nativo + galería M3 + visor M4 + M5 + IA M6 (§3, SaturnApp/)
+        // Ejecutable macOS: @main App + menú nativo + M3–M7 (§3, SaturnApp/)
         .executableTarget(
             name: "SaturnApp",
             dependencies: [
-                "SaturnCore", "SaturnDesign", "SaturnStorage", "SaturnMedia", "SaturnAI",
+                "SaturnCore", "SaturnDesign", "SaturnStorage", "SaturnMedia", "SaturnAI", "SaturnRemote",
                 .product(name: "GRDB", package: "grdb.swift"),
             ]
         ),
@@ -68,6 +68,11 @@ let package = Package(
                 .product(name: "GRDB", package: "grdb.swift"),
             ]
         ),
+        // Hito M7 (§6/§7): cliente HTTP nativo compatible con `saturn_server.py` (LAN/Tailscale RTX 5070 Ti).
+        .target(
+            name: "SaturnRemote",
+            dependencies: ["SaturnCore"]
+        ),
         // Aceptación de hitos (§7) SIN XCTest: las CLT del Mac (sin Xcode) no
         // incluyen XCTest ni Swift Testing ('no such module', verificado 28-dic-2026).
         // Mismas suites y mismos gates; descubrimiento explícito en Sources/SaturnTestRunner.
@@ -80,6 +85,7 @@ let package = Package(
                 "SaturnStorage",
                 "SaturnMedia",
                 "SaturnAI",
+                "SaturnRemote",
                 .product(name: "GRDB", package: "grdb.swift"),
             ]
         ),

@@ -299,12 +299,23 @@ struct SaturnShell: View {
             FoldersView(store: store, palette: p) { files, index in
                 openRealFilesInViewer(files: files, startIndex: index)
             }
+        case .enhanceAI:
+            EnhanceView(store: store, palette: p)
         case .trash:
             TrashView(store: store, palette: p)
         case .report:
             ReportView(store: store, palette: p)
-        default:
-            SectionPlaceholder(section: currentSection, palette: p)
+        case .settings:
+            SettingsView(
+                store: store,
+                selectedKind: $kind,
+                selectedMode: $mode,
+                palette: p
+            ) { remoteDetails, startIdx in
+                viewerItems = remoteDetails
+                viewerInitialIndex = startIdx
+                isViewerPresented = true
+            }
         }
     }
 
@@ -436,31 +447,6 @@ struct SaturnShell: View {
         case 4 where canGoForward: historyIndex += 1
         default: break
         }
-    }
-}
-
-/// Placeholder para secciones que aún no tienen vista propia (§7 las asigna a hitos posteriores).
-private struct SectionPlaceholder: View {
-    let section: SidebarSection
-    let palette: ThemePalette
-
-    var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: section.systemImage)
-                .font(.system(size: 40, weight: .light))
-                .foregroundStyle(palette.acc1.color)
-            Text(section.title)
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(palette.tx.color)
-            if let hint = section.placeholderHint {
-                Text(hint)
-                    .font(.callout)
-                    .foregroundStyle(palette.mu.color)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 380)
-            }
-        }
-        .padding(24)
     }
 }
 
