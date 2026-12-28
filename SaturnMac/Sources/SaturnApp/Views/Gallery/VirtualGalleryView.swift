@@ -84,14 +84,16 @@ struct VirtualGalleryView: NSViewRepresentable {
         // Fondo transparente: el tema (incluido HyperGlass con NSVisualEffectView)
         // pinta detrás desde el Shell.
         collectionView.backgroundColors = [.clear]
-        collectionView.register(
-            GalleryItemView.self, forItemWithIdentifier: GalleryItemView.reuseIdentifier)
-        collectionView.dataSource = context.coordinator
-        collectionView.delegate = context.coordinator
         collectionView.onActivateSelected = { [weak coordinator = context.coordinator] in
             coordinator?.activateFirstSelected()
         }
+
+        // CRÍTICO en AppKit: asignar `collectionViewLayout` ANTES de `register(_:forItemWithIdentifier:)`.
+        // `_NSCollectionViewCore` nace al fijar el layout; registrar antes descarta el identificador
+        // y crashea en el primer `makeItem(withIdentifier:for:)`.
         context.coordinator.attach(collectionView: collectionView)
+        collectionView.dataSource = context.coordinator
+        collectionView.delegate = context.coordinator
 
         let scrollView = NSScrollView()
         scrollView.documentView = collectionView
@@ -139,6 +141,8 @@ struct VirtualGalleryView: NSViewRepresentable {
             let layout = makeConfiguredLayout()
             self.masonryLayout = layout
             collectionView.collectionViewLayout = layout
+            collectionView.register(
+                GalleryItemView.self, forItemWithIdentifier: GalleryItemView.reuseIdentifier)
             applyUpdates(collectionView: collectionView, forceReload: true)
         }
 
@@ -199,6 +203,8 @@ struct VirtualGalleryView: NSViewRepresentable {
             layout.itemCount = view.items.count
             if collectionView.collectionViewLayout !== layout {
                 collectionView.collectionViewLayout = layout
+                collectionView.register(
+                    GalleryItemView.self, forItemWithIdentifier: GalleryItemView.reuseIdentifier)
             }
 
             if dataChanged {

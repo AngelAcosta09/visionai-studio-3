@@ -1,12 +1,23 @@
+import AppKit
 import SwiftUI
 
-// Hito M3 (§7): punto de entrada del ejecutable macOS — hospeda el Shell nativo (sidebar con
-// las 9 secciones, barra superior y galería virtualizada NSCollectionView). La demo M0 cumplió
-// su función: los controles de apariencia/tema viven ahora en el selector de la barra superior,
-// y las tarjetas de hardware/WCAG volverán cuando llegue su panel. Reglas §1 y trampas §8.
+// Hito M3/M4 (§7): punto de entrada del ejecutable macOS — hospeda el Shell nativo (sidebar con
+// las 9 secciones, barra superior, galería virtualizada NSCollectionView y visor nativo M4).
+// Como ejecutable SPM sin bundle `.app` (hasta M8), el delegado fija política `.regular` y
+// activa la ventana al arrancar para recibir barra de menús y foco de teclado.
+
+@MainActor
+final class SaturnAppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate()
+    }
+}
 
 @main
 struct SaturnMacApp: App {
+    @NSApplicationDelegateAdaptor(SaturnAppDelegate.self) private var appDelegate
+
     var body: some Scene {
         WindowGroup("Saturn") {
             SaturnShell()
