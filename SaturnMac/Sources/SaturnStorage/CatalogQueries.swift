@@ -183,6 +183,13 @@ extension CatalogDB {
         public var favorites: Int = 0
         public var videos: Int = 0
         public var trashed: Int = 0
+
+        public init(active: Int = 0, favorites: Int = 0, videos: Int = 0, trashed: Int = 0) {
+            self.active = active
+            self.favorites = favorites
+            self.videos = videos
+            self.trashed = trashed
+        }
     }
 
     public func facets() throws -> CatalogFacets {

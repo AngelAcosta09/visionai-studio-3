@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 import SaturnCore
 import SaturnDesign
 import SaturnMedia
+import SaturnStorage
 
 // Hito M3/M4 (§7): shell nativo de macOS. Sidebar colapsable con las 9 secciones oficiales,
 // barra superior con búsqueda (Cmd+K), apertura directa en visor (Cmd+O), selector de tema/modo,
@@ -17,9 +18,10 @@ extension RGB {
 }
 
 struct SaturnShell: View {
-    /// Hook de deshacer (§7): el cableado real con `CatalogDB.undoLastCorrection` llega con M5;
-    /// mientras tanto se queda en nil y el botón aparece deshabilitado.
+    /// Hook opcional de deshacer; si es nil, usa `store.performUndo()` (tabla `corrections` §4/§7 M5).
     var onUndo: (() -> Void)? = nil
+
+    @StateObject private var store = CatalogStore()
 
     @State private var kind: ThemeKind = SaturnTheme.defaultSelection.kind
     @State private var mode: AppearanceMode = SaturnTheme.defaultSelection.mode
@@ -43,6 +45,7 @@ struct SaturnShell: View {
     private var currentSection: SidebarSection { history[historyIndex] }
     private var canGoBack: Bool { historyIndex > 0 }
     private var canGoForward: Bool { historyIndex < history.count - 1 }
+    private var undoEnabled: Bool { onUndo != nil || store.canUndo }
 
     var body: some View {
         let p = palette
@@ -70,8 +73,26 @@ struct SaturnShell: View {
                         DemoGallerySource.syntheticImage(
                             forID: detail.id, pixelSize: 960, aspect: detail.aspect)
                     },
+                    onToggleFavorite: { detail in
+                        if let fileId = detail.fileId {
+                            store.setFavorite(fileId: fileId, favorite: detail.favorite)
+                        }
+                    },
                     onMoveToTrash: { detail in
+                        if let fileId = detail.fileId {
+                            store.moveToTrash(fileIds: [fileId])
+                        }
                         removeFromViewer(detail)
+                    },
+                    onUpdateTematica: { detail, tematica in
+                        if let fileId = detail.fileId {
+                            store.updateTematica(fileId: fileId, tematica: tematica)
+                        }
+                    },
+                    onAddManualFace: { detail, box in
+                        if let fileId = detail.fileId {
+                            store.addManualFace(fileId: fileId, box: box)
+                        }
                     },
                     onClose: {
                         isViewerPresented = false
@@ -80,7 +101,33 @@ struct SaturnShell: View {
                 .transition(.opacity)
                 .zIndex(10)
             }
+
+            if let toast = store.toastMessage {
+                VStack {
+                    Spacer()
+                    HStack(spacing: 8) {
+                        Image(systemName: "info.circle.fill")
+                            .foregroundStyle(p.acc1.color)
+                        Text(toast)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(p.tx.color)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(
+                        Capsule()
+                            .fill(p.appBg.color.opacity(0.96))
+                            .overlay(Capsule().stroke(p.acc1.color.opacity(0.5), lineWidth: 1))
+                            .shadow(color: .black.opacity(0.28), radius: 10, y: 3)
+                    )
+                    .padding(.bottom, 18)
+                }
+                .allowsHitTesting(false)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .zIndex(20)
+            }
         }
+        .animation(.snappy(duration: 0.2), value: store.toastMessage)
         .background {
             MouseNavigationMonitor(onSideButton: handleSideButton)
                 .frame(width: 0, height: 0)
@@ -138,13 +185,19 @@ struct SaturnShell: View {
             .help("Abrir fotos o vídeos reales en el visor (Cmd+O)")
             .keyboardShortcut("o", modifiers: .command)
 
-            Button(action: { onUndo?() }) {
+            Button(action: {
+                if let onUndo {
+                    onUndo()
+                } else {
+                    store.performUndo()
+                }
+            }) {
                 Image(systemName: "arrow.uturn.backward")
                     .font(.system(size: 13, weight: .medium))
             }
             .buttonStyle(.plain)
-            .foregroundStyle(p.tx.color)
-            .disabled(onUndo == nil)
+            .foregroundStyle(undoEnabled ? p.tx.color : p.mu.color.opacity(0.45))
+            .disabled(!undoEnabled)
             .help("Deshacer (Cmd+Z)")
             .keyboardShortcut("z", modifiers: .command)
 
@@ -218,16 +271,54 @@ struct SaturnShell: View {
         switch currentSection {
         case .gallery:
             GalleryScreen(
+                store: store,
                 palette: p,
                 mode: $galleryMode,
                 tileWidth: $galleryTileWidth,
                 selection: $selection,
                 searchText: searchText,
-                onOpenInViewer: { items, index in
+                onOpenDemoInViewer: { items, index in
                     openGalleryItemsInViewer(items: items, startIndex: index)
+                },
+                onOpenFilesInViewer: { files, index in
+                    openRealFilesInViewer(files: files, startIndex: index)
                 })
+        case .albums:
+            AlbumsView(store: store, palette: p) { files, index in
+                openRealFilesInViewer(files: files, startIndex: index)
+            }
+        case .people:
+            PeopleView(store: store, palette: p) { files, index in
+                openRealFilesInViewer(files: files, startIndex: index)
+            }
+        case .folders:
+            FoldersView(store: store, palette: p) { files, index in
+                openRealFilesInViewer(files: files, startIndex: index)
+            }
+        case .trash:
+            TrashView(store: store, palette: p)
         default:
             SectionPlaceholder(section: currentSection, palette: p)
+        }
+    }
+
+    private func openRealFilesInViewer(files: [FileRow], startIndex: Int) {
+        guard files.indices.contains(startIndex) else { return }
+        let windowRadius = 100
+        let lower = max(0, startIndex - windowRadius)
+        let upper = min(files.count - 1, startIndex + windowRadius)
+        let slice = Array(files[lower...upper])
+        let targetIndex = startIndex - lower
+        viewerItems = slice.map { CatalogStore.viewerDetail(from: $0) }
+        viewerInitialIndex = targetIndex
+        isViewerPresented = true
+
+        let targetFileId = slice[targetIndex].id
+        Task {
+            let faces = await store.fetchViewerFaces(for: targetFileId)
+            if viewerItems.indices.contains(targetIndex), viewerItems[targetIndex].fileId == targetFileId {
+                viewerItems[targetIndex].faces = faces
+            }
         }
     }
 

@@ -1,0 +1,658 @@
+import AppKit
+import CoreGraphics
+import Foundation
+import SaturnCore
+import SaturnMedia
+import SaturnStorage
+
+// Hito M5 (§7): coordinador de estado de aplicación (`CatalogStore`) que conecta
+// `CatalogDB`, `BookmarkStore`, `MediaScanner`, `FSEventsWatcher`, `ThumbnailPipeline`
+// y `FolderOperations` a las vistas SwiftUI/AppKit.
+//
+// Regla §8.5 (crítica): NINGUNA operación de SQLite ni `FileManager` se ejecuta en
+// `@MainActor`. Las acciones ligeras (favoritos, papelera, renombrar, fusión, deshacer)
+// corren en `Task.detached(priority: .userInitiated)` de forma independiente al escaneo
+// o a tareas de IA en segundo plano, de modo que nunca se bloquean entre sí (§7 M5).
+
+/// Enlace ligero entre una fila `FileRow` y una `FaceLinkRow` para detalle de persona.
+struct PersonFaceEntry: Identifiable, Sendable, Equatable {
+    var id: Int { faceLink.id }
+    let faceLink: FaceLinkRow
+    let file: FileRow
+}
+
+@MainActor
+final class CatalogStore: ObservableObject {
+    @Published private(set) var isReady = false
+    @Published private(set) var linkedFolders: [LinkedFolder] = []
+    @Published private(set) var galleryFiles: [FileRow] = []
+    @Published private(set) var albums: [AlbumSummaryRow] = []
+    @Published private(set) var persons: [PersonSummaryRow] = []
+    @Published private(set) var trashedFiles: [FileRow] = []
+    @Published private(set) var facets = CatalogDB.CatalogFacets()
+    @Published private(set) var canUndo = false
+    @Published private(set) var isScanning = false
+    @Published private(set) var fsEventsActive = false
+    @Published private(set) var toastMessage: String?
+
+    private var catalog: CatalogDB?
+    private var bookmarks: BookmarkStore?
+    private var folderOps: FolderOperations?
+    private var thumbnailPipeline: ThumbnailPipeline?
+    private var fsWatcher: FSEventsWatcher?
+    private var toastClearTask: Task<Void, Never>?
+    private var scanTask: Task<Void, Never>?
+
+    var hasRealLibrary: Bool { !linkedFolders.isEmpty || !galleryFiles.isEmpty }
+
+    /// Ruta por defecto del catálogo SQLite (`~/Library/Application Support/Saturn/catalog.db`).
+    nonisolated static var defaultCatalogPath: String {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory())
+                .appendingPathComponent("Library/Application Support", isDirectory: true)
+        let dir = base.appendingPathComponent("Saturn", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("catalog.db").path
+    }
+
+    init() {
+        bootstrap()
+    }
+
+    /// Apertura asíncrona del catálogo en segundo plano (§8.5).
+    private func bootstrap() {
+        let profile = HardwareProfile.machine
+        Task.detached(priority: .userInitiated) {
+            do {
+                let db = try CatalogDB(path: Self.defaultCatalogPath, tier: profile.tier)
+                let store = BookmarkStore(catalog: db)
+                let ops = FolderOperations(catalog: db, bookmarks: store)
+                let thumbs = ThumbnailPipeline(profile: profile)
+                await MainActor.run {
+                    self.catalog = db
+                    self.bookmarks = store
+                    self.folderOps = ops
+                    self.thumbnailPipeline = thumbs
+                    self.isReady = true
+                    self.refreshAll()
+                    self.restartFSEventsWatcher()
+                }
+            } catch {
+                await MainActor.run {
+                    self.showToast("Error abriendo catálogo: \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    deinit {
+        fsWatcher?.stop()
+    }
+
+    // MARK: - Refresco general y notificaciones
+
+    func refreshAll() {
+        guard let catalog, let bookmarks else { return }
+        Task.detached(priority: .userInitiated) {
+            do {
+                let linked = try bookmarks.listLinked()
+                let files = try catalog.listar(filter: GalleryFilter(), sort: .recent, limit: 20_000)
+                let albumRows = try catalog.listAlbumSummaries()
+                let personRows = try catalog.listPersonSummaries()
+                let trashRows = try catalog.listTrashedFiles()
+                let facetData = try catalog.facets()
+                let hasUndo = (try catalog.peekLastCorrection()) != nil
+                await MainActor.run {
+                    self.linkedFolders = linked
+                    self.galleryFiles = files
+                    self.albums = albumRows
+                    self.persons = personRows
+                    self.trashedFiles = trashRows
+                    self.facets = facetData
+                    self.canUndo = hasUndo
+                }
+            } catch {
+                await MainActor.run {
+                    self.showToast("Error refrescando catálogo: \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    func showToast(_ message: String) {
+        toastClearTask?.cancel()
+        toastMessage = message
+        toastClearTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 3_200_000_000)
+            guard !Task.isCancelled else { return }
+            self?.toastMessage = nil
+        }
+    }
+
+    // MARK: - Miniaturas reales y conversión a modelos de galería / visor
+
+    func makeThumbnailLoader(for filesByID: [String: FileRow]) -> GalleryThumbnailLoader {
+        let pipeline = self.thumbnailPipeline
+        let bookmarks = self.bookmarks
+        return { item in
+            guard let pipeline, let row = filesByID[item.id] else { return nil }
+            let url = URL(fileURLWithPath: row.path)
+            let cgImage: CGImage?
+            if let bookmarks {
+                cgImage = await Self.loadThumbWithBookmark(url: url, bookmarks: bookmarks, pipeline: pipeline)
+            } else {
+                cgImage = try? await pipeline.thumbnail(for: url)
+            }
+            guard let cgImage else { return nil }
+            return ThumbnailBox(image: NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height)))
+        }
+    }
+
+    private nonisolated static func loadThumbWithBookmark(
+        url: URL, bookmarks: BookmarkStore, pipeline: ThumbnailPipeline
+    ) async -> CGImage? {
+        // Resolvemos el bookmark si existe para mantener el acceso security-scoped (§8.6).
+        let parent = url.deletingLastPathComponent().path
+        var resolvedURL = url
+        bookmarks.withAccess(toPath: parent) { _ in resolvedURL = url }
+        return try? await pipeline.thumbnail(for: resolvedURL)
+    }
+
+    nonisolated static func galleryItem(from row: FileRow) -> GalleryItem {
+        let aspect: CGFloat
+        if let w = row.width, let h = row.height, w > 0, h > 0 {
+            aspect = CGFloat(h) / CGFloat(w)
+        } else {
+            aspect = 1.0
+        }
+        let durationLabel = row.isVideo == 1 ? row.duration.map(ViewerGeometry.formatTime) : nil
+        return GalleryItem(
+            id: "file-\(row.id)",
+            aspect: aspect,
+            isVideo: row.isVideo == 1,
+            durationLabel: durationLabel)
+    }
+
+    nonisolated static func viewerDetail(from row: FileRow, faces: [ViewerFaceBox] = []) -> ViewerItemDetail {
+        let url = URL(fileURLWithPath: row.path)
+        let aspect: CGFloat
+        if let w = row.width, let h = row.height, w > 0, h > 0 {
+            aspect = CGFloat(h) / CGFloat(w)
+        } else {
+            aspect = 1.0
+        }
+        return ViewerItemDetail(
+            id: "file-\(row.id)",
+            fileId: row.id,
+            title: url.lastPathComponent,
+            path: row.path,
+            url: url,
+            kind: row.isVideo == 1 ? .video : .photo,
+            width: row.width,
+            height: row.height,
+            sizeBytes: row.size,
+            durationSeconds: row.duration,
+            aspect: aspect,
+            favorite: row.favorite == 1,
+            tematica: nil,
+            faces: faces,
+            similarItems: [])
+    }
+
+    func fetchViewerFaces(for fileId: Int) async -> [ViewerFaceBox] {
+        guard let catalog else { return [] }
+        return await Task.detached(priority: .userInitiated) {
+            guard let links = try? catalog.listFaceLinks(fileId: fileId) else { return [] }
+            let personsByID: [Int: String] = (try? catalog.listPersonSummaries())?
+                .reduce(into: [:]) { $0[$1.id] = $1.displayName } ?? [:]
+            return links.compactMap { link in
+                ViewerFaceBox.fromCatalog(
+                    id: "fl-\(link.id)",
+                    bboxJSON: link.bbox,
+                    timeMs: link.timeMs,
+                    personId: link.personId,
+                    personName: link.personId.flatMap { personsByID[$0] },
+                    state: link.state)
+            }
+        }.value
+    }
+
+    // MARK: - Deshacer real (Cmd+Z, §7 M5)
+
+    func performUndo() {
+        guard let catalog else { return }
+        Task.detached(priority: .userInitiated) {
+            do {
+                if let result = try catalog.applyUndoLastCorrection() {
+                    await MainActor.run {
+                        self.showToast("Deshecho: \(result.summary)")
+                        self.refreshAll()
+                    }
+                } else {
+                    await MainActor.run {
+                        self.canUndo = false
+                        self.showToast("No hay acciones que deshacer")
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    self.showToast("Error al deshacer: \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    // MARK: - Acciones ligeras sobre archivos (nunca bloquean por escaneo/IA)
+
+    func setFavorite(fileId: Int, favorite: Bool) {
+        guard let catalog else { return }
+        Task.detached(priority: .userInitiated) {
+            try? catalog.setFavoriteWithUndo(fileId: fileId, favorite: favorite)
+            await MainActor.run { self.refreshAll() }
+        }
+    }
+
+    func updateTematica(fileId: Int, tematica: String?) {
+        guard let catalog else { return }
+        Task.detached(priority: .userInitiated) {
+            try? catalog.setFileTematicaOverride(fileId: fileId, tematica: tematica)
+            await MainActor.run { self.refreshAll() }
+        }
+    }
+
+    func addManualFace(fileId: Int, box: ViewerFaceBox) {
+        guard let catalog else { return }
+        Task.detached(priority: .userInitiated) {
+            try? catalog.linkFace(
+                fileId: fileId, bboxJSON: box.bboxJSON, timeMs: box.timeMs,
+                personId: box.personId, state: "accepted")
+            await MainActor.run { self.refreshAll() }
+        }
+    }
+
+    func moveToTrash(fileIds: [Int]) {
+        guard let catalog, !fileIds.isEmpty else { return }
+        Task.detached(priority: .userInitiated) {
+            do {
+                try catalog.moveToTrashWithUndo(ids: fileIds)
+                await MainActor.run {
+                    self.showToast("Movido(s) \(fileIds.count) archivo(s) a la papelera (Cmd+Z para deshacer)")
+                    self.refreshAll()
+                }
+            } catch {
+                await MainActor.run {
+                    self.showToast("Error moviendo a papelera: \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    func restoreFromTrash(fileIds: [Int]) {
+        guard let catalog, !fileIds.isEmpty else { return }
+        Task.detached(priority: .userInitiated) {
+            try? catalog.restoreFromTrash(ids: fileIds)
+            await MainActor.run {
+                self.showToast("Restaurado(s) \(fileIds.count) archivo(s)")
+                self.refreshAll()
+            }
+        }
+    }
+
+    func emptyTrashPermanently(deleteDiskFiles: Bool) {
+        guard let folderOps else { return }
+        Task.detached(priority: .userInitiated) {
+            do {
+                let count = try folderOps.emptyTrashPermanently(deleteDiskFiles: deleteDiskFiles)
+                await MainActor.run {
+                    self.showToast("Papelera vaciada: \(count) archivo(s) eliminados")
+                    self.refreshAll()
+                }
+            } catch {
+                await MainActor.run {
+                    self.showToast("Error vaciando papelera: \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    // MARK: - Álbumes (M5)
+
+    func createAlbum(name: String) {
+        guard let catalog else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        Task.detached(priority: .userInitiated) {
+            _ = try? catalog.createAlbum(name: trimmed)
+            await MainActor.run { self.refreshAll() }
+        }
+    }
+
+    func renameAlbum(id: Int, to name: String) {
+        guard let catalog else { return }
+        Task.detached(priority: .userInitiated) {
+            try? catalog.renameAlbum(id: id, to: name)
+            await MainActor.run { self.refreshAll() }
+        }
+    }
+
+    func deleteAlbum(id: Int) {
+        guard let catalog else { return }
+        Task.detached(priority: .userInitiated) {
+            try? catalog.deleteAlbum(id: id)
+            await MainActor.run { self.refreshAll() }
+        }
+    }
+
+    func fetchAlbumFiles(albumId: Int) async -> [FileRow] {
+        guard let catalog else { return [] }
+        return await Task.detached(priority: .userInitiated) {
+            var filter = GalleryFilter()
+            filter.albumId = albumId
+            return (try? catalog.listar(filter: filter, sort: .recent)) ?? []
+        }.value
+    }
+
+    func addToAlbum(albumId: Int, fileIds: [Int]) {
+        guard let catalog, !fileIds.isEmpty else { return }
+        Task.detached(priority: .userInitiated) {
+            try? catalog.addToAlbum(albumId: albumId, fileIds: fileIds)
+            await MainActor.run {
+                self.showToast("Añadido(s) \(fileIds.count) elemento(s) al álbum")
+                self.refreshAll()
+            }
+        }
+    }
+
+    func removeFromAlbum(albumId: Int, fileIds: [Int]) {
+        guard let catalog, !fileIds.isEmpty else { return }
+        Task.detached(priority: .userInitiated) {
+            try? catalog.removeFromAlbum(albumId: albumId, fileIds: fileIds)
+            await MainActor.run { self.refreshAll() }
+        }
+    }
+
+    func setAlbumCover(albumId: Int, fileId: Int?) {
+        guard let catalog else { return }
+        Task.detached(priority: .userInitiated) {
+            try? catalog.setAlbumCover(albumId: albumId, fileId: fileId)
+            await MainActor.run {
+                self.showToast("Portada de álbum actualizada")
+                self.refreshAll()
+            }
+        }
+    }
+
+    // MARK: - Personas (M5)
+
+    func createPerson(name: String) {
+        guard let catalog else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        Task.detached(priority: .userInitiated) {
+            _ = try? catalog.createPerson(name: trimmed)
+            await MainActor.run { self.refreshAll() }
+        }
+    }
+
+    func renamePerson(id: Int, to name: String) {
+        guard let catalog else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        Task.detached(priority: .userInitiated) {
+            try? catalog.renamePersonWithUndo(id: id, name: trimmed.isEmpty ? nil : trimmed)
+            await MainActor.run { self.refreshAll() }
+        }
+    }
+
+    func mergePerson(sourceId: Int, into targetId: Int) {
+        guard let catalog, sourceId != targetId else { return }
+        Task.detached(priority: .userInitiated) {
+            do {
+                try catalog.mergePerson(sourceId: sourceId, into: targetId)
+                await MainActor.run {
+                    self.showToast("Personas fusionadas (Cmd+Z para deshacer)")
+                    self.refreshAll()
+                }
+            } catch {
+                await MainActor.run {
+                    self.showToast("Error fusionando personas: \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    func setPersonCover(personId: Int, fileId: Int?, bboxJSON: String?) {
+        guard let catalog else { return }
+        Task.detached(priority: .userInitiated) {
+            try? catalog.setPersonCover(personId: personId, fileId: fileId, bboxJSON: bboxJSON)
+            await MainActor.run {
+                self.showToast("Portada de persona actualizada")
+                self.refreshAll()
+            }
+        }
+    }
+
+    func unassignFaceLink(id: Int) {
+        guard let catalog else { return }
+        Task.detached(priority: .userInitiated) {
+            try? catalog.unassignFaceLink(id: id)
+            await MainActor.run {
+                self.showToast("Rostro marcado como «No pertenece» (Cmd+Z)")
+                self.refreshAll()
+            }
+        }
+    }
+
+    func rejectFaceLink(id: Int) {
+        guard let catalog else { return }
+        Task.detached(priority: .userInitiated) {
+            try? catalog.rejectFaceLink(id: id)
+            await MainActor.run {
+                self.showToast("Rostro marcado como «No es persona» (Cmd+Z)")
+                self.refreshAll()
+            }
+        }
+    }
+
+    func fetchPersonFaces(personId: Int) async -> [PersonFaceEntry] {
+        guard let catalog else { return [] }
+        return await Task.detached(priority: .userInitiated) {
+            guard let links = try? catalog.listFaceLinks(personId: personId) else { return [] }
+            let allFiles = (try? catalog.listar(filter: GalleryFilter(), sort: .recent)) ?? []
+            let byId = Dictionary(uniqueKeysWithValues: allFiles.map { ($0.id, $0) })
+            return links.compactMap { link in
+                guard let file = byId[link.fileId] else { return nil }
+                return PersonFaceEntry(faceLink: link, file: file)
+            }
+        }.value
+    }
+
+    func fetchFilesOnlyPersons(personIds: [Int]) async -> [FileRow] {
+        guard let catalog, !personIds.isEmpty else { return [] }
+        return await Task.detached(priority: .userInitiated) {
+            (try? catalog.listarFilesOnlyPersons(personIds: personIds)) ?? []
+        }.value
+    }
+
+    // MARK: - Carpetas vinculadas, FSEvents y operaciones en disco (M5)
+
+    func linkFolder(url: URL) {
+        guard let bookmarks else { return }
+        Task.detached(priority: .userInitiated) {
+            do {
+                let linked = try bookmarks.link(url: url)
+                await MainActor.run {
+                    self.showToast("Carpeta vinculada: \(url.lastPathComponent)")
+                    self.refreshAll()
+                    self.restartFSEventsWatcher()
+                    self.scanFolderInBackground(path: linked.path)
+                }
+            } catch {
+                await MainActor.run {
+                    self.showToast("Error vinculando carpeta: \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    func unlinkFolder(path: String) {
+        guard let bookmarks else { return }
+        Task.detached(priority: .userInitiated) {
+            try? bookmarks.unlink(path: path)
+            await MainActor.run {
+                self.refreshAll()
+                self.restartFSEventsWatcher()
+            }
+        }
+    }
+
+    func scanFolderInBackground(path: String) {
+        guard let catalog, let bookmarks else { return }
+        isScanning = true
+        let profile = HardwareProfile.machine
+        scanTask = Task.detached(priority: .utility) {
+            let scanner = MediaScanner(catalog: catalog, profile: profile)
+            var resolvedURL = URL(fileURLWithPath: path)
+            let summary = await Self.runScopedScan(path: path, bookmarks: bookmarks, scanner: scanner, resolvedURL: &resolvedURL)
+            await MainActor.run {
+                self.isScanning = false
+                if let summary {
+                    self.showToast("Escaneo completo: \(summary.scanned) medios (\(summary.indexed) nuevos/actualizados)")
+                }
+                self.refreshAll()
+            }
+        }
+    }
+
+    private nonisolated static func runScopedScan(
+        path: String, bookmarks: BookmarkStore, scanner: MediaScanner, resolvedURL: inout URL
+    ) async -> ScanSummary? {
+        var target = URL(fileURLWithPath: path)
+        bookmarks.withAccess(toPath: path) { url in target = url }
+        resolvedURL = target
+        return try? await scanner.scan(rootURL: target)
+    }
+
+    func fetchFolderContents(folderURL: URL) async -> (subfolders: [DiskFolderEntry], files: [FileRow]) {
+        guard let catalog, let folderOps else { return ([], []) }
+        let path = folderURL.standardizedFileURL.path
+        return await Task.detached(priority: .userInitiated) {
+            let subs = folderOps.listSubfolders(in: folderURL)
+            let files = (try? catalog.listarInFolder(dirPath: path, includeSubfolders: false, sort: .name)) ?? []
+            return (subs, files)
+        }.value
+    }
+
+    func createSubfolder(named name: String, inside parentURL: URL, onDone: @escaping @MainActor () -> Void) {
+        guard let folderOps else { return }
+        Task.detached(priority: .userInitiated) {
+            do {
+                let created = try folderOps.createFolder(named: name, inside: parentURL)
+                await MainActor.run {
+                    self.showToast("Carpeta creada: \(created.lastPathComponent)")
+                    self.refreshAll()
+                    onDone()
+                }
+            } catch {
+                await MainActor.run { self.showToast(error.localizedDescription) }
+            }
+        }
+    }
+
+    func renameFolder(at url: URL, to newName: String, onDone: @escaping @MainActor (URL?) -> Void) {
+        guard let folderOps else { return }
+        Task.detached(priority: .userInitiated) {
+            do {
+                let updated = try folderOps.renameFolder(at: url, to: newName)
+                await MainActor.run {
+                    self.showToast("Carpeta renombrada a «\(updated.lastPathComponent)»")
+                    self.refreshAll()
+                    self.restartFSEventsWatcher()
+                    onDone(updated)
+                }
+            } catch {
+                await MainActor.run {
+                    self.showToast(error.localizedDescription)
+                    onDone(nil)
+                }
+            }
+        }
+    }
+
+    func moveItems(_ urls: [URL], into destinationFolder: URL, onDone: @escaping @MainActor () -> Void) {
+        guard let folderOps, !urls.isEmpty else { return }
+        Task.detached(priority: .userInitiated) {
+            do {
+                let moved = try folderOps.moveItems(urls, into: destinationFolder)
+                await MainActor.run {
+                    self.showToast("Movido(s) \(moved.count) elemento(s) a «\(destinationFolder.lastPathComponent)»")
+                    self.refreshAll()
+                    onDone()
+                }
+            } catch {
+                await MainActor.run { self.showToast(error.localizedDescription) }
+            }
+        }
+    }
+
+    func groupItems(_ urls: [URL], intoNewFolderNamed name: String, inside parentURL: URL, onDone: @escaping @MainActor () -> Void) {
+        guard let folderOps, !urls.isEmpty else { return }
+        Task.detached(priority: .userInitiated) {
+            do {
+                let created = try folderOps.groupItems(urls, intoNewFolderNamed: name, inside: parentURL)
+                await MainActor.run {
+                    self.showToast("Agrupados \(urls.count) elemento(s) en «\(created.lastPathComponent)»")
+                    self.refreshAll()
+                    onDone()
+                }
+            } catch {
+                await MainActor.run { self.showToast(error.localizedDescription) }
+            }
+        }
+    }
+
+    func liftToParent(itemURL: URL, stopAtRoot rootURL: URL?, onDone: @escaping @MainActor () -> Void) {
+        guard let folderOps else { return }
+        Task.detached(priority: .userInitiated) {
+            do {
+                let moved = try folderOps.liftToParent(itemURL: itemURL, stopAtRoot: rootURL)
+                await MainActor.run {
+                    self.showToast("Sacado a padre: \(moved.lastPathComponent)")
+                    self.refreshAll()
+                    onDone()
+                }
+            } catch {
+                await MainActor.run { self.showToast(error.localizedDescription) }
+            }
+        }
+    }
+
+    // MARK: - Vigilancia FSEvents (§7 M2/M5, sin polling)
+
+    func restartFSEventsWatcher() {
+        fsWatcher?.stop()
+        fsWatcher = nil
+        fsEventsActive = false
+
+        let urls = linkedFolders.map { URL(fileURLWithPath: $0.path) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+        guard !urls.isEmpty else { return }
+
+        let watcher = FSEventsWatcher(paths: urls) { [weak self] changes in
+            guard !changes.isEmpty else { return }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                // Re-escaneo incremental de las raíces afectadas por FSEvents.
+                for folder in self.linkedFolders {
+                    let prefix = folder.path
+                    if changes.contains(where: { $0.path.hasPrefix(prefix) }) {
+                        self.scanFolderInBackground(path: prefix)
+                    }
+                }
+            }
+        }
+        if (try? watcher.start()) != nil {
+            fsWatcher = watcher
+            fsEventsActive = true
+        }
+    }
+}

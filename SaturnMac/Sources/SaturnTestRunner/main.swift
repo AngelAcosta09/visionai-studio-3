@@ -17,6 +17,7 @@ let saturnSuites: [(String, [(String, () throws -> Void)])] = [
     ("SaturnMediaTests", SaturnMediaTests.cases), // Hito M2 (§7): escáner, bookmarks, FSEvents y miniaturas.
     ("GalleryGeometryTests", GalleryGeometryTests.cases), // Hito M3 (§7): geometría masonry/gridPerfect sin huecos.
     ("ViewerTests", ViewerTests.cases), // Hito M4 (§7): visor nativo, AVFoundation/VideoToolbox y FaceOverlay.
+    ("M5OperationsTests", M5OperationsTests.cases), // Hito M5 (§7): álbumes, personas, carpetas en disco, papelera y Cmd+Z.
 ]
 
 let filter = CommandLine.arguments.dropFirst().first

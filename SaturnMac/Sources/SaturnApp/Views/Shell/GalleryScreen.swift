@@ -3,6 +3,7 @@ import CoreGraphics
 import SwiftUI
 import SaturnCore
 import SaturnDesign
+import SaturnStorage
 
 // Hito M3/M4 (§7): sección «Galería» — NSCollectionView virtualizada (M3) con barra de tamaño
 // independiente, barra flotante inferior de selección y apertura directa del visor nativo (M4)
@@ -123,31 +124,64 @@ enum DemoGallerySource {
 }
 
 /// Pantalla de la galería cableada al estado por vista (lo posee el Shell) más su barra flotante.
+/// Cuando `store.hasRealLibrary` es true, muestra el catálogo SQLite real con `ThumbnailPipeline`;
+/// si todavía no hay carpetas vinculadas, muestra el set determinista de 50.000 ítems de aceptación M3.
 struct GalleryScreen: View {
+    @ObservedObject var store: CatalogStore
     let palette: ThemePalette
     @Binding var mode: GalleryGridMode
     @Binding var tileWidth: CGFloat
     /// IDs seleccionados; la vista virtual sincroniza selección bidireccionalmente con AppKit.
     @Binding var selection: [String]
     var searchText: String = ""
-    var onOpenInViewer: (([GalleryItem], Int) -> Void)? = nil
+    var onOpenDemoInViewer: (([GalleryItem], Int) -> Void)? = nil
+    var onOpenFilesInViewer: (([FileRow], Int) -> Void)? = nil
 
-    // Datos demo generados una sola vez por proceso (static let): cambiar de sección no
-    // los recalcula ni recarga la colección.
     private static let demoItems = DemoGallerySource.items()
 
-    private var visibleItems: [GalleryItem] {
+    private var filteredRealFiles: [FileRow] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return store.galleryFiles }
+        return store.galleryFiles.filter { $0.path.localizedCaseInsensitiveContains(query) }
+    }
+
+    private var visibleDemoItems: [GalleryItem] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return Self.demoItems }
         return Self.demoItems.filter { $0.id.localizedCaseInsensitiveContains(query) }
     }
 
     var body: some View {
-        let items = visibleItems
+        let usingReal = store.hasRealLibrary
+        let realFiles = usingReal ? filteredRealFiles : []
+        let items: [GalleryItem] = usingReal
+            ? realFiles.map(CatalogStore.galleryItem(from:))
+            : visibleDemoItems
+        let realByID = usingReal
+            ? Dictionary(uniqueKeysWithValues: realFiles.map { ("file-\($0.id)", $0) })
+            : [:]
+        let loader: GalleryThumbnailLoader = usingReal
+            ? store.makeThumbnailLoader(for: realByID)
+            : DemoGallerySource.demoThumbnailLoader
+
         VStack(spacing: 0) {
-            SizeControlBar(mode: $mode, tileWidth: $tileWidth)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
+            HStack(spacing: 12) {
+                if usingReal {
+                    Label("\(realFiles.count) en biblioteca", systemImage: "photo.stack")
+                        .font(.system(size: 11, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(palette.mu.color)
+                } else {
+                    Label("Modo demo 50k (vincula una carpeta en Carpetas para ver tus fotos)", systemImage: "sparkles.rectangle.stack")
+                        .font(.system(size: 11))
+                        .foregroundStyle(palette.mu.color)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                SizeControlBar(mode: $mode, tileWidth: $tileWidth)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
             Rectangle()
                 .fill(palette.mu.color.opacity(0.25))
                 .frame(height: 1)
@@ -156,22 +190,33 @@ struct GalleryScreen: View {
                 mode: mode,
                 tileWidth: tileWidth,
                 selection: $selection,
-                thumbnailLoader: DemoGallerySource.demoThumbnailLoader,
+                thumbnailLoader: loader,
                 onActivateItem: { _, index in
-                    onOpenInViewer?(items, index)
+                    if usingReal {
+                        onOpenFilesInViewer?(realFiles, index)
+                    } else {
+                        onOpenDemoInViewer?(items, index)
+                    }
                 })
         }
         .overlay(alignment: .bottom) {
             if !selection.isEmpty {
-                floatingBar(items: items)
+                floatingBar(items: items, usingReal: usingReal, realFiles: realFiles, realByID: realByID)
             }
         }
         .animation(.snappy, value: selection.count)
     }
 
-    /// Barra flotante inferior (§7 M3/M4): recuento de selección, abrir visor y limpiar.
-    private func floatingBar(items: [GalleryItem]) -> some View {
-        HStack(spacing: 10) {
+    /// Barra flotante inferior (§7 M3/M4/M5): abrir visor, añadir a álbum, papelera y limpiar.
+    private func floatingBar(
+        items: [GalleryItem],
+        usingReal: Bool,
+        realFiles: [FileRow],
+        realByID: [String: FileRow]
+    ) -> some View {
+        let selectedRealIds = selection.compactMap { realByID[$0]?.id }
+
+        return HStack(spacing: 10) {
             Text("\(selection.count) seleccionados")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(palette.tx.color)
@@ -179,8 +224,48 @@ struct GalleryScreen: View {
 
             if let firstSelected = selection.first,
                let idx = items.firstIndex(where: { $0.id == firstSelected }) {
-                Button(action: { onOpenInViewer?(items, idx) }) {
+                Button(action: {
+                    if usingReal {
+                        onOpenFilesInViewer?(realFiles, idx)
+                    } else {
+                        onOpenDemoInViewer?(items, idx)
+                    }
+                }) {
                     Label("Abrir visor", systemImage: "eye")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(palette.tx.color)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(palette.mu.color.opacity(0.22)))
+                }
+                .buttonStyle(.plain)
+            }
+
+            if usingReal, !selectedRealIds.isEmpty {
+                if !store.albums.isEmpty {
+                    Menu {
+                        ForEach(store.albums) { album in
+                            Button(album.name) {
+                                store.addToAlbum(albumId: album.id, fileIds: selectedRealIds)
+                            }
+                        }
+                    } label: {
+                        Label("Añadir a álbum", systemImage: "square.grid.2x2")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(palette.tx.color)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(palette.mu.color.opacity(0.22)))
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                }
+
+                Button(action: {
+                    store.moveToTrash(fileIds: selectedRealIds)
+                    selection = []
+                }) {
+                    Label("Papelera", systemImage: "trash")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(palette.tx.color)
                         .padding(.horizontal, 10)
