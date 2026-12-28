@@ -1,0 +1,190 @@
+{
+  "fecha": "2026-12-27T17:59:09",
+  "semilla": 7,
+  "entorno": {
+    "python": "3.12.3",
+    "plataforma": "win32",
+    "cpus": 24,
+    "fotos": 5000,
+    "videos": 200,
+    "fotos_reales": 150
+  },
+  "montaje_seg": {
+    "jpegs": 2.1,
+    "filas": 0.2,
+    "anotaciones": 0.2
+  },
+  "operaciones": [
+    {
+      "operacion": "estado (fría)",
+      "reps": 1,
+      "notas": "cachés de bytes/dups frías",
+      "min_ms": 26.37,
+      "mediana_ms": null,
+      "p95_ms": null,
+      "max_ms": null
+    },
+    {
+      "operacion": "estado (caliente)",
+      "reps": 5,
+      "notas": "",
+      "min_ms": 0.68,
+      "mediana_ms": 0.71,
+      "p95_ms": 0.79,
+      "max_ms": 0.79
+    },
+    {
+      "operacion": "galería pág.1 (240)",
+      "reps": 5,
+      "notas": "orden recientes + JOIN análisis",
+      "min_ms": 0.02,
+      "mediana_ms": 0.03,
+      "p95_ms": 6.7,
+      "max_ms": 6.7
+    },
+    {
+      "operacion": "galería offset 2160",
+      "reps": 5,
+      "notas": "paginación media",
+      "min_ms": 6.26,
+      "mediana_ms": 7.06,
+      "p95_ms": 9.0,
+      "max_ms": 9.0
+    },
+    {
+      "operacion": "galería offset 4560",
+      "reps": 5,
+      "notas": "offset profundo",
+      "min_ms": 6.45,
+      "mediana_ms": 6.7,
+      "p95_ms": 7.17,
+      "max_ms": 7.17
+    },
+    {
+      "operacion": "galería límite 1000",
+      "reps": 5,
+      "notas": "anotación de lote grande",
+      "min_ms": 0.01,
+      "mediana_ms": 0.02,
+      "p95_ms": 35.64,
+      "max_ms": 35.64
+    },
+    {
+      "operacion": "búsqueda q=real_00",
+      "reps": 5,
+      "notas": "LIKE en path",
+      "min_ms": 6.48,
+      "mediana_ms": 8.22,
+      "p95_ms": 40.0,
+      "max_ms": 40.0
+    },
+    {
+      "operacion": "búsqueda q=captura",
+      "reps": 5,
+      "notas": "LIKE + EXISTS etiquetas",
+      "min_ms": 10.58,
+      "mediana_ms": 12.34,
+      "p95_ms": 14.11,
+      "max_ms": 14.11
+    },
+    {
+      "operacion": "búsqueda q=Ángel",
+      "reps": 5,
+      "notas": "LIKE + EXISTS personas",
+      "min_ms": 11.26,
+      "mediana_ms": 13.63,
+      "p95_ms": 14.1,
+      "max_ms": 14.1
+    },
+    {
+      "operacion": "búsqueda q=paisaje",
+      "reps": 5,
+      "notas": "LIKE + EXISTS análisis",
+      "min_ms": 12.58,
+      "mediana_ms": 15.64,
+      "p95_ms": 18.69,
+      "max_ms": 18.69
+    },
+    {
+      "operacion": "filtro etiqueta=retrato",
+      "reps": 5,
+      "notas": "",
+      "min_ms": 15.25,
+      "mediana_ms": 17.58,
+      "p95_ms": 21.58,
+      "max_ms": 21.58
+    },
+    {
+      "operacion": "filtro álbum",
+      "reps": 5,
+      "notas": "",
+      "min_ms": 9.34,
+      "mediana_ms": 10.67,
+      "p95_ms": 18.41,
+      "max_ms": 18.41
+    },
+    {
+      "operacion": "filtro favoritos",
+      "reps": 5,
+      "notas": "",
+      "min_ms": 12.35,
+      "mediana_ms": 17.62,
+      "p95_ms": 24.91,
+      "max_ms": 24.91
+    },
+    {
+      "operacion": "filtro vídeos",
+      "reps": 5,
+      "notas": "",
+      "min_ms": 7.36,
+      "mediana_ms": 7.52,
+      "p95_ms": 9.1,
+      "max_ms": 9.1
+    },
+    {
+      "operacion": "papelera",
+      "reps": 5,
+      "notas": "",
+      "min_ms": 4.63,
+      "mediana_ms": 5.43,
+      "p95_ms": 7.02,
+      "max_ms": 7.02
+    },
+    {
+      "operacion": "facetas",
+      "reps": 5,
+      "notas": "",
+      "min_ms": 0.01,
+      "mediana_ms": 0.02,
+      "p95_ms": 16.9,
+      "max_ms": 16.9
+    },
+    {
+      "operacion": "personas_lista",
+      "reps": 5,
+      "notas": "lo que pinta el diálogo de fusión",
+      "min_ms": 0.02,
+      "mediana_ms": 0.02,
+      "p95_ms": 19.04,
+      "max_ms": 19.04
+    },
+    {
+      "operacion": "miniaturas (fría, 150 imgs)",
+      "reps": 1,
+      "notas": "150 generadas; 128.4 img/s",
+      "min_ms": 1168.24,
+      "mediana_ms": null,
+      "p95_ms": null,
+      "max_ms": null
+    },
+    {
+      "operacion": "miniaturas (caliente, 150 imgs)",
+      "reps": 5,
+      "notas": "caché de disco + verificación",
+      "min_ms": 62.75,
+      "mediana_ms": 63.72,
+      "p95_ms": 122.85,
+      "max_ms": 122.85
+    }
+  ]
+}

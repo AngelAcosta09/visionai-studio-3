@@ -1032,6 +1032,16 @@ function _hgEnviarLookGPU(p) {
   }
 }
 
+// Guardia de deduplicación: no reenviar la misma geometría de lente al bridge
+// nativo. Cada llamada cuesta ~7 ms de hilo principal; las tormentas de
+// scroll/resize la inundaban. Se rearma en sincronizarHyperGlassNativo().
+function _hgEnviarLens(...args) {
+  const sig = JSON.stringify(args);
+  if (sig === _hgLive.lensUltimo) return;
+  _hgLive.lensUltimo = sig;
+  api("hyperglass_lens", ...args).catch(() => {});
+}
+
 function sincronizarLensHyperGlass(animate = true) {
   if (S.tema !== "hyperglass" || !_hgLive.activo || _hgLive.motor !== "rf-glass") return;
   if (!document.body) return;
@@ -1040,13 +1050,13 @@ function sincronizarLensHyperGlass(animate = true) {
   const visorEl = $("#visor");
   const visorAbierto = !!(visorEl && visorEl.classList && visorEl.classList.contains("on"));
   if ((document.body.classList && document.body.classList.contains("modo-movil")) || visorAbierto) {
-    api("hyperglass_lens", 0, 0, null, null, 0, 0, 0, !!animate).catch(() => {});
+    _hgEnviarLens(0, 0, null, null, 0, 0, 0, !!animate);
     return;
   }
   const nav = $("#nav");
   const act = nav ? nav.querySelector("a.on") : null;
   if (!nav || !act) {
-    api("hyperglass_lens", 0, 0, null, null, 0, 0, 0, !!animate).catch(() => {});
+    _hgEnviarLens(0, 0, null, null, 0, 0, 0, !!animate);
     return;
   }
   const r = act.getBoundingClientRect();
@@ -1054,13 +1064,12 @@ function sincronizarLensHyperGlass(animate = true) {
   const vw = window.innerWidth || 0;
   const vh = window.innerHeight || 0;
   if (r.width < 4 || r.height < 4 || vw < 10 || vh < 10) {
-    api("hyperglass_lens", 0, 0, null, null, 0, vw, vh, false).catch(() => {});
+    _hgEnviarLens(0, 0, null, null, 0, vw, vh, false);
     return;
   }
   const vista = act.dataset && act.dataset.vista ? act.dataset.vista : S.vista;
   const key = HG_LENS_KEYS[vista] || 99;
-  api(
-    "hyperglass_lens",
+  _hgEnviarLens(
     0,
     key,
     [r.left, r.top, r.width, r.height],
@@ -1069,7 +1078,7 @@ function sincronizarLensHyperGlass(animate = true) {
     vw,
     vh,
     !!animate,
-  ).catch(() => {});
+  );
 }
 
 function _hgWireListeners() {
@@ -1082,17 +1091,32 @@ function _hgWireListeners() {
   };
   window.addEventListener("resize", () => reprogramar(30));
   const nav = $("#nav");
-  if (nav) nav.addEventListener("scroll", () => sincronizarLensHyperGlass(false), { passive: true });
+  if (nav) {
+    // Throttle (~30 Hz), no debounce: el lente debe SEGUIR durante el scroll;
+    // con debounce se quedaría fijo hasta que el gesto termine y saltaría
+    // al final. Cada llamada lee el rect actual, así que las sincronizaciones
+    // espaciadas siguen siendo fieles a la posición del elemento activo.
+    let timerScroll = 0;
+    nav.addEventListener("scroll", () => {
+      if (timerScroll) return;
+      timerScroll = setTimeout(() => {
+        timerScroll = 0;
+        sincronizarLensHyperGlass(false);
+      }, 33);
+    }, { passive: true });
+  }
   const side = document.querySelector && document.querySelector(".col-side");
   const appEl = document.querySelector && document.querySelector(".app");
   if (side && typeof side.addEventListener === "function") {
-    side.addEventListener("animationend", () => sincronizarLensHyperGlass(false));
-    side.addEventListener("transitionend", () => sincronizarLensHyperGlass(false));
+    // Los eventos de fin de transición burbujan desde muchos hijos: reprogramar
+    // los consolida en una sola sincronización.
+    side.addEventListener("animationend", () => reprogramar(30));
+    side.addEventListener("transitionend", () => reprogramar(30));
   }
   if (appEl && typeof appEl.addEventListener === "function") {
     appEl.addEventListener("transitionend", ev => {
       if (!ev || !ev.propertyName || ev.propertyName === "grid-template-columns" || ev.propertyName === "transform") {
-        sincronizarLensHyperGlass(false);
+        reprogramar(30);
       }
     });
   }
@@ -1134,6 +1158,7 @@ function _hgInstalarBordes() {
 
 async function sincronizarHyperGlassNativo() {
   if (!document.body || !document.body.classList) return;
+  _hgLive.lensUltimo = ""; // rearma la deduplicación: al conmutar motor/tema el estado nativo se reinicia
   const seq = ++_hgLive.reqSeq;
   const esWeb = !!(window.SaturnRemote && typeof window.SaturnRemote.esWeb === "function" && window.SaturnRemote.esWeb());
   const a = API();
@@ -8086,6 +8111,7 @@ async function boot() {
   }
   if (est.tarea && est.tarea.activa) arrancarPoll();
   iniciarSyncAutomatico();
+  iniciarMonitorRendimiento();
 }
 
 let _syncAutoTimer = null;
@@ -8136,6 +8162,102 @@ function iniciarSyncAutomatico() {
       if (S.vista !== "carpetas") dispararSyncFondoSuave(false);
     });
   }
+}
+
+/* ============================================================================
+   Grabador de vuelo de rendimiento (dic 2026): los tirones percibidos no salen
+   en las auditorías (miden corrección, no cadencia de frames). Esto registra en
+   %LOCALAPPDATA%/Saturn/diagnostico.log los «jolts»: frames con hueco > 50 ms,
+   tareas largas del hilo principal > 100 ms y un latido por minuto solo si hubo
+   frames lentos. Cada evento lleva contexto (vista, tema, motor de cristal,
+   heap JS). Limitado: 1 volcado/seg con máx. 25 eventos; callado cuando todo
+   va fluido; no dispara con la ventana oculta ni en los 3 s de arranque.
+   ==========================================================================*/
+const _MON = {
+  arrancado: false, raf: 0, ultFrm: 0, tMin: 0, frmMin: 0, peorMin: 0,
+  buffer: [], ultVolcado: 0, inicio: 0,
+};
+const MON_UMBRAL_FRM_MS = 50;    // hueco entre frames que cuenta como tirón
+const MON_CONGELACION_MS = 2000; // hueco > esto es congelación real, no jank de cadencia
+const MON_UMBRAL_TAREA_MS = 100; // tarea larga del hilo principal
+const MON_CALIENTA_MS = 3000;    // ruido de arranque que no se registra
+
+function _monCtx() {
+  let memMb = 0;
+  try {
+    if (typeof performance !== "undefined" && performance.memory) {
+      memMb = Math.round(performance.memory.usedJSHeapSize / 1048576);
+    }
+  } catch (_) {}
+  return {
+    vista: S.vista, tema: S.tema, modo: S.modo,
+    motor: (typeof _hgLive !== "undefined" && _hgLive && _hgLive.motor) || "css",
+    memMb,
+  };
+}
+
+function _monVolcar(forzar = false) {
+  if (!_MON.buffer.length) return;
+  const ahora = Date.now();
+  if (!forzar && ahora - _MON.ultVolcado < 1000) return;
+  _MON.ultVolcado = ahora;
+  const lote = _MON.buffer.splice(0, 25);
+  try {
+    const p = api("registro_debug", "rendimiento " + JSON.stringify({ eventos: lote }));
+    if (p && typeof p.catch === "function") p.catch(() => {});
+  } catch (_) {}
+}
+
+function _monEvento(tipo, ms, extra) {
+  if (Date.now() - _MON.inicio < MON_CALIENTA_MS) return; // arranque: ruido esperado
+  _MON.buffer.push(Object.assign({ tipo, ms: Math.round(ms), ctx: _monCtx() }, extra || {}));
+  _monVolcar(false);
+}
+
+function _monFrame(ts) {
+  _MON.raf = requestAnimationFrame(_monFrame);
+  if (document.hidden) { _MON.ultFrm = 0; return; }
+  if (_MON.ultFrm) {
+    const dt = ts - _MON.ultFrm;
+    if (dt > MON_CONGELACION_MS) {
+      _monEvento("congelacion", dt); // congelación real (bloqueo, suspensión, stall largo)
+    } else {
+      _MON.frmMin++;
+      if (dt > _MON.peorMin) _MON.peorMin = dt;
+      if (dt > MON_UMBRAL_FRM_MS) _monEvento("frame_lento", dt);
+    }
+  }
+  _MON.ultFrm = ts;
+  const ahora = Date.now();
+  if (!_MON.tMin) { _MON.tMin = ahora; return; }
+  if (ahora - _MON.tMin >= 60000) {
+    const fps = _MON.frmMin / ((ahora - _MON.tMin) / 1000);
+    // Latido solo con minutos realmente activos: evita falsos positivos con
+    // la ventana oculta la mayor parte del minuto (pocos frames contados).
+    if ((_MON.peorMin > 33 || fps < 45) && _MON.frmMin > 60) {
+      _monEvento("minuto", _MON.peorMin, { fps: Math.round(fps), frames: _MON.frmMin });
+    }
+    _MON.tMin = ahora; _MON.frmMin = 0; _MON.peorMin = 0;
+    _monVolcar(true);
+  }
+}
+
+function iniciarMonitorRendimiento() {
+  if (_MON.arrancado || typeof requestAnimationFrame !== "function") return;
+  _MON.arrancado = true;
+  _MON.inicio = Date.now();
+  _MON.raf = requestAnimationFrame(_monFrame);
+  try {
+    const po = new PerformanceObserver(lista => {
+      if (document.hidden) return;
+      for (const e of lista.getEntries()) {
+        if (e.duration > MON_UMBRAL_TAREA_MS) _monEvento("tarea_larga", e.duration);
+      }
+    });
+    po.observe({ entryTypes: ["longtask"] });
+  } catch (_) {}
+  document.addEventListener("visibilitychange", () => { _MON.ultFrm = 0; });
+  window.addEventListener("pagehide", () => _monVolcar(true));
 }
 
 /* El bridge de pywebview se inyecta después del load y el evento

@@ -154,11 +154,26 @@
     for (let i = 0; i < items.length; i += tam) {
       const trozo = items.slice(i, i + tam);
       const cid = registrarChunk(gridId, trozo, rk, anchoRef || 960, "vgrid", {vcols: cols, gridClase});
-      bloques.push(
-        `<div class="vgrid-chunk ${gridClase}" data-cid="${cid}" data-mounted="1">` +
-        trozo.map(rk).join("") +
-        `</div>`
-      );
+      if (i === 0) {
+        // First chunk: mount immediately (covers viewport on paint).
+        bloques.push(
+          `<div class="vgrid-chunk ${gridClase}" data-cid="${cid}" data-mounted="1">` +
+          trozo.map(rk).join("") +
+          `</div>`
+        );
+      } else {
+        // Subsequent chunks: lazy mount with estimated height.
+        // actualizarVista(..., true) (called by renderers) will mount visible ones.
+        const meta = _metaPorCid.get(cid);
+        const h = meta ? _estimarAltura(meta) : 120;
+        if (meta) {
+          meta.mounted = false;
+          meta.lastH = h;
+        }
+        bloques.push(
+          `<div class="vgrid-chunk ${gridClase}" data-cid="${cid}" data-mounted="0" style="height:${h}px"></div>`
+        );
+      }
     }
     return `<div class="vgrid-wrap" data-vgrid="${gridId}" data-vcols="${cols}" data-vclase="${gridClase}" style="--vgrid-cols:${cols}">${bloques.join("")}</div>`;
   }
@@ -175,11 +190,23 @@
     for (let i = 0; i < todosItems.length; i += tam) {
       const trozo = todosItems.slice(i, i + tam);
       const cid = registrarChunk(gridId, trozo, renderItem, wrapEl.clientWidth || 960, "vgrid", {vcols: cols, gridClase});
-      bloques.push(
-        `<div class="vgrid-chunk ${gridClase}" data-cid="${cid}" data-mounted="1">` +
-        trozo.map(renderItem).join("") +
-        `</div>`
-      );
+      if (i === 0) {
+        bloques.push(
+          `<div class="vgrid-chunk ${gridClase}" data-cid="${cid}" data-mounted="1">` +
+          trozo.map(renderItem).join("") +
+          `</div>`
+        );
+      } else {
+        // Montaje perezoso: solo el 1er bloque se pinta; actualizarVista (al final)
+        // monta los visibles segun el scroll. Evita parsear miles de tarjetas solo
+        // para desmontarlas (picos al cambiar tamano de miniatura / columnas).
+        const meta = _metaPorCid.get(cid);
+        const h = meta ? _estimarAltura(meta) : 120;
+        if (meta) { meta.mounted = false; meta.lastH = h; }
+        bloques.push(
+          `<div class="vgrid-chunk ${gridClase}" data-cid="${cid}" data-mounted="0" style="height:${h}px"></div>`
+        );
+      }
     }
     wrapEl.innerHTML = bloques.join("");
     actualizarVista(rootThumb || wrapEl.parentElement || wrapEl, true);
@@ -780,7 +807,10 @@
   const _scrollGrids = new Map(); // gridId -> state
   const MAX_CACHE_PAGINAS = 24;
   const MAX_FETCH_CONCURRENTES = 2;
+  const LIMITE_MONTAJES_PASE = 3; // montajes fuera de pantalla por pase (los visibles nunca se aplazan)
   let _yendoArribaHasta = 0;
+  let _calibroEnPase = false;     // barrido completo de calibración: como máximo 1 por pase
+  let _segundaRondaRaf = 0;
 
   function _tamThumbActual() {
     const raw = Math.max(90, Math.min(520, Number((global.S && global.S.tamThumb) || 220)));
@@ -898,7 +928,11 @@
     if (!hReal || !nItems || st.gridPerfecto || p >= st.numPages - 1) return;
     const med = hReal / nItems;
     st.pxPorItem = st.pxPorItem > 0 ? (st.pxPorItem * 0.7 + med * 0.3) : med;
-    // Ajustar suavemente páginas no montadas por debajo de p para que el fondo real coincida
+    // Ajustar suavemente páginas no montadas por debajo de p para que el fondo real coincida.
+    // Como máximo UN barrido por pase: con 90k+ ítems (~770 páginas) el barrido se
+    // repetía en cada montaje y multiplicaba escrituras de estilo por frame de scroll.
+    if (_calibroEnPase) return;
+    _calibroEnPase = true;
     const vpages = gridEl.children;
     for (let i = p + 1; i < vpages.length; i++) {
       const el = vpages[i];
@@ -958,7 +992,7 @@
     if (st.mountedSet) st.mountedSet.delete(p);
   }
 
-  function _montarPagina(st, gridEl, el, p, sec, compensarArriba = false) {
+  function _montarPagina(st, gridEl, el, p, sec, compensarArriba = false, arribaYa = null) {
     const meta = st.pages.get(p);
     if (!meta || !meta.items || meta.mounted) return;
     if (!meta.items.length) {
@@ -973,10 +1007,17 @@
     let hAntes = 0;
     let estabaArriba = false;
     if (puedeCompensar) {
-      const mr = mid.getBoundingClientRect();
-      const r = el.getBoundingClientRect();
-      hAntes = r.height;
-      estabaArriba = r.bottom <= mr.top + 4;
+      if (typeof arribaYa === "boolean") {
+        // El llamador ya midió en este pase: cero lecturas nuevas (sin reflow forzado).
+        // hAntes sale del height inline del placeholder (escritura previa, sin layout).
+        estabaArriba = arribaYa;
+        if (estabaArriba) hAntes = parseFloat(el.style.height) || 0;
+      } else {
+        const mr = mid.getBoundingClientRect();
+        const r = el.getBoundingClientRect();
+        hAntes = r.height;
+        estabaArriba = r.bottom <= mr.top + 4;
+      }
     }
     el.classList.remove("vpage-cargando", "vpage-error");
     el.innerHTML = _renderPaginaHtml(st, meta.items, p);
@@ -989,14 +1030,22 @@
     if (global.S && global.S.itemsPorId && typeof global.S.itemsPorId.set === "function") {
       for (let i = 0; i < meta.items.length; i++) global.S.itemsPorId.set(meta.items[i].id, meta.items[i]);
     }
-    const hDespues = el.offsetHeight || 0;
-    if (hDespues > 0) {
-      meta.lastH = hDespues;
-      _calibrarAlturaDesdeMedicion(st, gridEl, p, hDespues, meta.items.length);
-    }
-    if (estabaArriba && mid && hAntes > 0 && hDespues > 0) {
-      const delta = hDespues - hAntes;
-      if (Math.abs(delta) > 1) mid.scrollTop = Math.max(0, mid.scrollTop + delta);
+    if (puedeCompensar && estabaArriba) {
+      // Corrección de subida: se mide YA (el reflow forzado aquí evita saltos visibles).
+      const hDespues = el.offsetHeight || 0;
+      if (hDespues > 0) {
+        meta.lastH = hDespues;
+        _calibrarAlturaDesdeMedicion(st, gridEl, p, hDespues, meta.items.length);
+      }
+      if (hAntes > 0 && hDespues > 0) {
+        const delta = hDespues - hAntes;
+        if (Math.abs(delta) > 1) mid.scrollTop = Math.max(0, mid.scrollTop + delta);
+      }
+    } else {
+      // Medida aplazada: el siguiente pase geométrico ya lee el rect del página montada
+      // y calibra con él. Evita el reflow forzado de offsetHeight en CADA montaje,
+      // que era el coste dominante del jank de scroll en galerías de 90k+ ítems.
+      meta.lastH = 0;
     }
     _tocarLru(st, p);
     if (typeof global.S === "object" && global.S && !global.S.thumbsBase && sec && typeof global.observarThumbs === "function") {
@@ -1153,6 +1202,7 @@
 
   function _actualizarScroll(sec, _inmediato = false) {
     if (!sec || !sec.querySelectorAll) return;
+    _calibroEnPase = false; // barrido de calibración: como máximo 1 por pase
     const mid = document.getElementById("mid");
     if (!mid) return;
     const mr = mid.getBoundingClientRect();
@@ -1194,11 +1244,15 @@
           if (montada) {
             if (r.bottom < topDes || r.top > botDes) {
               porDesmontar.push([el, p, r.height]);
+            } else if (r.height > 0 && meta && !meta.lastH) {
+              // Medida aplazada del montaje: calibrar con el rect ya leído (cero lecturas extra).
+              meta.lastH = Math.round(r.height);
+              _calibrarAlturaDesdeMedicion(st, gridEl, p, r.height, (meta.items || []).length);
             }
           } else if (r.bottom >= topMontar && r.top <= botMontar) {
             const dist = Math.abs((r.top + r.bottom) / 2 - centroY);
             const enPantalla = r.bottom >= mr.top && r.top <= mr.bottom;
-            porMontar.push({el, p, dist, enPantalla});
+            porMontar.push({el, p, dist, enPantalla, arriba: r.bottom <= mr.top + 4});
           } else if (el.classList && el.classList.contains("vpage-cargando")) {
             el.classList.remove("vpage-cargando");
           }
@@ -1217,6 +1271,13 @@
           const r = el.getBoundingClientRect();
           if (r.bottom < topDes || r.top > botDes) {
             porDesmontar.push([el, p, r.height]);
+          } else if (r.height > 0) {
+            const metaC = st.pages.get(p);
+            if (metaC && metaC.mounted && !metaC.lastH) {
+              // Medida aplazada del montaje: calibrar con el rect ya leído (cero lecturas extra).
+              metaC.lastH = Math.round(r.height);
+              _calibrarAlturaDesdeMedicion(st, gridEl, p, r.height, (metaC.items || []).length);
+            }
           }
         }
         // 2) Búsqueda binaria de la primera página cuyo borde inferior entra en [topMontar, botMontar].
@@ -1243,7 +1304,7 @@
           if (meta && meta.mounted) continue;
           const dist = Math.abs((r.top + r.bottom) / 2 - centroY);
           const enPantalla = r.bottom >= mr.top && r.top <= mr.bottom;
-          porMontar.push({el, p, dist, enPantalla});
+          porMontar.push({el, p, dist, enPantalla, arriba: r.bottom <= mr.top + 4});
         }
       }
 
@@ -1253,17 +1314,35 @@
       }
 
       porMontar.sort((a, b) => a.dist - b.dist);
+      let montajes = 0;
+      let aplazados = 0;
       for (let i = 0; i < porMontar.length; i++) {
-        const {el, p, enPantalla} = porMontar[i];
+        const {el, p, enPantalla, arriba} = porMontar[i];
         const meta = st.pages.get(p);
         if (meta && meta.items) {
-          _montarPagina(st, gridEl, el, p, sec, true);
+          if (!enPantalla && montajes >= LIMITE_MONTAJES_PASE) {
+            // Presupuesto fuera de pantalla agotado: aplazar a la siguiente frame
+            // (reparte el parseo de HTML y mantiene el coste por frame acotado).
+            // Las páginas visibles NUNCA se aplazan.
+            aplazados++;
+            continue;
+          }
+          _montarPagina(st, gridEl, el, p, sec, true, arriba);
+          montajes++;
         } else {
           if (enPantalla && el.classList) el.classList.add("vpage-cargando");
           if (st.enVuelo < MAX_FETCH_CONCURRENTES) {
             _pedirPagina(st, gridEl, el, p, sec);
           }
         }
+      }
+      if (aplazados > 0 && !_segundaRondaRaf && typeof requestAnimationFrame === "function") {
+        // Segunda ronda en la siguiente frame: las páginas aplazadas se montan
+        // sin acumularlas todas en un solo frame de scroll.
+        _segundaRondaRaf = requestAnimationFrame(() => {
+          _segundaRondaRaf = 0;
+          if (sec && sec.isConnected !== false) _actualizarScroll(sec, false);
+        });
       }
     }
   }

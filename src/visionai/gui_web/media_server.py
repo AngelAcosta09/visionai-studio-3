@@ -54,6 +54,11 @@ def mime_de(ext: str) -> str:
         return "video/quicktime"
     if ext == ".webm":
         return "video/webm"
+    if ext == ".mkv":
+        # Matroska: el visor nunca lo sirve «nativo» (Chromium no lo
+        # decodifica), pero /fmmedia y /media del original deben declarar
+        # el tipo correcto en vez de caer a application/octet-stream.
+        return "video/x-matroska"
     if ext in {".ogv", ".ogg"}:
         return "video/ogg"
     if ext == ".m3u8":
@@ -298,12 +303,20 @@ class _Handler(BaseHTTPRequestHandler):
     _ORIG_LOOPBACK = re.compile(r"^https?://(?:127\.0\.0\.1|localhost)(?::\d+)?$", re.IGNORECASE)
 
     def _origen_cors_permitido(self) -> str | None:
-        """Permite CORS solo a orígenes loopback (WebView2 local) o peticiones sin Origin;
-        bloquea páginas web externas que intentaran leer recursos locales."""
+        """Permite CORS a orígenes loopback (WebView2 local), «null» (páginas
+        opacas) y esquema ``file:`` (la UI de escritorio se carga por file://);
+        bloquea páginas web externas que intentaran leer recursos locales.
+
+        Sin el ``file:`` el fetch del stream interno y el m3u8 de HLS quedan
+        barridos por CORS en la app de escritorio y el reproductor se queda en
+        «Preparando el vídeo…» (el móvil va por SaturnServer, mismo origen).
+        El servidor solo escucha en 127.0.0.1 y las rutas llevan token de
+        instancia, así que permitir file:// no abre acceso remoto."""
         origin = (self.headers.get("Origin") or "").strip()
         if not origin:
             return "*"
-        if origin == "null" or self._ORIG_LOOPBACK.fullmatch(origin):
+        if (origin == "null" or origin.startswith("file:")
+                or self._ORIG_LOOPBACK.fullmatch(origin)):
             return origin
         return None
 
