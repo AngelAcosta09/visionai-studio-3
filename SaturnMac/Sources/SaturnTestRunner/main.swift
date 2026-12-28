@@ -14,6 +14,7 @@ let saturnSuites: [(String, [(String, () throws -> Void)])] = [
     ("CatalogQueryTests", CatalogQueryTests.cases),
     ("CatalogPerformanceTests", CatalogPerformanceTests.cases),
     ("CatalogRelationsUndoTests", CatalogRelationsUndoTests.cases),
+    ("SaturnMediaTests", SaturnMediaTests.cases), // Hito M2 (§7): escáner, bookmarks, FSEvents y miniaturas.
 ]
 
 let filter = CommandLine.arguments.dropFirst().first

@@ -4,7 +4,7 @@ import Foundation
 struct TestKitFailure: Error {}
 
 enum TestKit {
-    static func fail(_ message: String, file: StaticString, line: UInt) throws {
+    static func fail(_ message: String, file: StaticString = #filePath, line: UInt = #line) throws {
         let full = "\(file)"
         let short = full.components(separatedBy: "/").last ?? full
         print("  X [FAIL] \(short):\(line): \(message)")

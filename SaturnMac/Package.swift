@@ -46,6 +46,15 @@ let package = Package(
                 .product(name: "GRDB", package: "grdb.swift"),
             ]
         ),
+        // Hito M2 (§7): escáner incremental, bookmarks security-scoped y miniaturas/FSEvents.
+        .target(
+            name: "SaturnMedia",
+            dependencies: [
+                "SaturnCore",
+                "SaturnStorage",
+                .product(name: "GRDB", package: "grdb.swift"),
+            ]
+        ),
         // Aceptación de hitos (§7) SIN XCTest: las CLT del Mac (sin Xcode) no
         // incluyen XCTest ni Swift Testing ('no such module', verificado 28-dic-2026).
         // Mismas suites y mismos gates; descubrimiento explícito en Sources/SaturnTestRunner.
@@ -56,6 +65,7 @@ let package = Package(
                 "SaturnCore",
                 "SaturnDesign",
                 "SaturnStorage",
+                "SaturnMedia", // Hito M2 (§7): suite de aceptación del módulo de medios.
                 .product(name: "GRDB", package: "grdb.swift"),
             ]
         ),
