@@ -291,12 +291,18 @@ struct SaturnShell: View {
             PeopleView(store: store, palette: p) { files, index in
                 openRealFilesInViewer(files: files, startIndex: index)
             }
+        case .duplicates:
+            DuplicatesView(store: store, palette: p) { files, index in
+                openRealFilesInViewer(files: files, startIndex: index)
+            }
         case .folders:
             FoldersView(store: store, palette: p) { files, index in
                 openRealFilesInViewer(files: files, startIndex: index)
             }
         case .trash:
             TrashView(store: store, palette: p)
+        case .report:
+            ReportView(store: store, palette: p)
         default:
             SectionPlaceholder(section: currentSection, palette: p)
         }

@@ -30,10 +30,13 @@ let package = Package(
         .target(name: "SaturnCore"),
         // 5 Temas (claro/oscuro), tokens WCAG AA, modificadores SwiftUI/AppKit (§3)
         .target(name: "SaturnDesign"),
-        // Ejecutable macOS: @main App + menú nativo + galería M3 + visor/vídeo M4 (§3, SaturnApp/)
+        // Ejecutable macOS: @main App + menú nativo + galería M3 + visor M4 + M5 + IA M6 (§3, SaturnApp/)
         .executableTarget(
             name: "SaturnApp",
-            dependencies: ["SaturnCore", "SaturnDesign", "SaturnStorage", "SaturnMedia"]
+            dependencies: [
+                "SaturnCore", "SaturnDesign", "SaturnStorage", "SaturnMedia", "SaturnAI",
+                .product(name: "GRDB", package: "grdb.swift"),
+            ]
         ),
         // Hito M1 (§7): catálogo SQLite compatible 1:1 con Windows (GRDB + DDL §4).
         // La dependencia de GRDB usa `.product(name:package:)` explícita: el SPM del
@@ -46,12 +49,22 @@ let package = Package(
                 .product(name: "GRDB", package: "grdb.swift"),
             ]
         ),
-        // Hito M2 (§7): escáner incremental, bookmarks security-scoped y miniaturas/FSEvents.
+        // Hito M2/M4/M5 (§7): escáner incremental, bookmarks, miniaturas, vídeo y operaciones de carpetas.
         .target(
             name: "SaturnMedia",
             dependencies: [
                 "SaturnCore",
                 "SaturnStorage",
+                .product(name: "GRDB", package: "grdb.swift"),
+            ]
+        ),
+        // Hito M6 (§7): motores IA perfil Ligero M1 8 GB (Vision + CoreML + Accelerate + CryptoKit).
+        .target(
+            name: "SaturnAI",
+            dependencies: [
+                "SaturnCore",
+                "SaturnStorage",
+                "SaturnMedia",
                 .product(name: "GRDB", package: "grdb.swift"),
             ]
         ),
@@ -65,7 +78,8 @@ let package = Package(
                 "SaturnCore",
                 "SaturnDesign",
                 "SaturnStorage",
-                "SaturnMedia", // Hito M2 (§7): suite de aceptación del módulo de medios.
+                "SaturnMedia",
+                "SaturnAI",
                 .product(name: "GRDB", package: "grdb.swift"),
             ]
         ),

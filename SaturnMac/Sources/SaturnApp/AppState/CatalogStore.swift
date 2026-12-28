@@ -1,6 +1,8 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import GRDB
+import SaturnAI
 import SaturnCore
 import SaturnMedia
 import SaturnStorage
@@ -21,6 +23,38 @@ struct PersonFaceEntry: Identifiable, Sendable, Equatable {
     let file: FileRow
 }
 
+/// Métricas agregadas rápidas para la vista Informe (§7 M6).
+struct LibraryReportSnapshot: Sendable, Equatable {
+    var activeCount: Int = 0
+    var photoCount: Int = 0
+    var videoCount: Int = 0
+    var favoriteCount: Int = 0
+    var trashedCount: Int = 0
+    var totalBytes: Int64 = 0
+    var analyzedCount: Int = 0
+    var categoryBreakdown: [(category: String, count: Int)] = []
+    var albumCount: Int = 0
+    var personCount: Int = 0
+    var linkedFolderCount: Int = 0
+
+    static func == (lhs: LibraryReportSnapshot, rhs: LibraryReportSnapshot) -> Bool {
+        lhs.activeCount == rhs.activeCount && lhs.analyzedCount == rhs.analyzedCount && lhs.totalBytes == rhs.totalBytes
+    }
+}
+
+/// Estado de la tira de progreso colapsable (§5 / §7 M6).
+struct BackgroundJobProgress: Sendable, Equatable {
+    var title: String
+    var processed: Int
+    var total: Int
+    var thermalNotice: String?
+
+    var fraction: Double {
+        guard total > 0 else { return 0 }
+        return min(1, max(0, Double(processed) / Double(total)))
+    }
+}
+
 @MainActor
 final class CatalogStore: ObservableObject {
     @Published private(set) var isReady = false
@@ -34,6 +68,12 @@ final class CatalogStore: ObservableObject {
     @Published private(set) var isScanning = false
     @Published private(set) var fsEventsActive = false
     @Published private(set) var toastMessage: String?
+    @Published private(set) var activeJobProgress: BackgroundJobProgress?
+    @Published private(set) var lastDedupReport: DedupReport?
+    @Published private(set) var isRunningDedup = false
+    @Published private(set) var reportSnapshot = LibraryReportSnapshot()
+
+    let aiCoordinator = AIModelCoordinator(profile: .machine)
 
     private var catalog: CatalogDB?
     private var bookmarks: BookmarkStore?
@@ -42,6 +82,7 @@ final class CatalogStore: ObservableObject {
     private var fsWatcher: FSEventsWatcher?
     private var toastClearTask: Task<Void, Never>?
     private var scanTask: Task<Void, Never>?
+    private var aiBatchTask: Task<Void, Never>?
 
     var hasRealLibrary: Bool { !linkedFolders.isEmpty || !galleryFiles.isEmpty }
 
@@ -76,6 +117,7 @@ final class CatalogStore: ObservableObject {
                     self.isReady = true
                     self.refreshAll()
                     self.restartFSEventsWatcher()
+                    Task { await self.aiCoordinator.startMemoryPressureMonitor() }
                 }
             } catch {
                 await MainActor.run {
@@ -653,6 +695,191 @@ final class CatalogStore: ObservableObject {
         if (try? watcher.start()) != nil {
             fsWatcher = watcher
             fsEventsActive = true
+        }
+    }
+
+    // MARK: - Hito M6: Duplicados, Informe y análisis IA ligero (Vision + Accelerate + térmico)
+
+    var catalogDBHandle: CatalogDB? { catalog }
+
+    func refreshReportSnapshot() {
+        guard let catalog else { return }
+        let linkedCount = linkedFolders.count
+        Task.detached(priority: .userInitiated) {
+            do {
+                let facets = try catalog.facets()
+                let albumCount = (try? catalog.listAlbums().count) ?? 0
+                let personCount = (try? catalog.listPersons().count) ?? 0
+                let (totalBytes, analyzedCount, categories): (Int64, Int, [(String, Int)]) = try await catalog.queue.read { db in
+                    let bytes = (try Int64.fetchOne(db, sql: "SELECT COALESCE(SUM(size), 0) FROM files WHERE in_trash = 0")) ?? 0
+                    let analyzed = (try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM analyses")) ?? 0
+                    let rows = try Row.fetchAll(db, sql: """
+                        SELECT COALESCE(category, 'Sin categoría') AS cat, COUNT(*) AS cnt
+                        FROM analyses
+                        GROUP BY cat
+                        ORDER BY cnt DESC, cat ASC
+                        LIMIT 12
+                        """)
+                    let cats = rows.compactMap { row -> (String, Int)? in
+                        guard let c = row["cat"] as? String else { return nil }
+                        let n = (row["cnt"] as? Int) ?? 0
+                        return (c, n)
+                    }
+                    return (bytes, analyzed, cats)
+                }
+                let snap = LibraryReportSnapshot(
+                    activeCount: facets.active,
+                    photoCount: max(0, facets.active - facets.videos),
+                    videoCount: facets.videos,
+                    favoriteCount: facets.favorites,
+                    trashedCount: facets.trashed,
+                    totalBytes: totalBytes,
+                    analyzedCount: analyzedCount,
+                    categoryBreakdown: categories,
+                    albumCount: albumCount,
+                    personCount: personCount,
+                    linkedFolderCount: linkedCount)
+                await MainActor.run {
+                    self.reportSnapshot = snap
+                }
+            } catch {
+                await MainActor.run {
+                    self.showToast("Error calculando informe: \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    func runDuplicateScan(scope: DedupScope, includeVisual: Bool) {
+        guard let catalog, !isRunningDedup else { return }
+        isRunningDedup = true
+        activeJobProgress = BackgroundJobProgress(title: "Buscando duplicados…", processed: 0, total: 1)
+        Task.detached(priority: .utility) {
+            let engine = DedupEngine(catalog: catalog)
+            do {
+                let report = try engine.findDuplicates(scope: scope, includeVisualSimilar: includeVisual)
+                await MainActor.run {
+                    self.lastDedupReport = report
+                    self.isRunningDedup = false
+                    self.activeJobProgress = nil
+                    self.showToast("Duplicados: \(report.exactGroups.count) exactos · \(report.visualGroups.count) similares")
+                }
+            } catch {
+                await MainActor.run {
+                    self.isRunningDedup = false
+                    self.activeJobProgress = nil
+                    self.showToast("Error en duplicados: \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    func markDuplicateKeep(_ file: FileRow) {
+        guard let catalog else { return }
+        Task.detached(priority: .userInitiated) {
+            let engine = DedupEngine(catalog: catalog)
+            try? engine.markKeep(file: file)
+            await MainActor.run {
+                self.showToast("Marcado para conservar: \(URL(fileURLWithPath: file.path).lastPathComponent)")
+            }
+        }
+    }
+
+    /// Analiza fotos activas con Vision (`VNClassifyImageRequest` + `VNDetectFaceRectanglesRequest`)
+    /// y `QualityEngine` (`Accelerate/vImage`) respetando control térmico cada 16 imágenes (§2.4/§7 M6).
+    func runLibraryAIAnalysis() {
+        guard let catalog, activeJobProgress == nil else { return }
+        let coordinator = self.aiCoordinator
+        aiBatchTask = Task.detached(priority: .utility) {
+            let files = (try? catalog.listar(filter: GalleryFilter(), sort: .recent, limit: 1000)) ?? []
+            let photos = files.filter { $0.isVideo == 0 }
+            guard !photos.isEmpty else {
+                await MainActor.run {
+                    self.showToast("Vincula una carpeta con fotos antes de lanzar el análisis IA")
+                }
+                return
+            }
+
+            let classifier = VisionClassifier(catalog: catalog)
+            let faceEngine = FaceEngine(catalog: catalog, coordinator: coordinator)
+
+            await MainActor.run {
+                self.activeJobProgress = BackgroundJobProgress(
+                    title: "Analizando biblioteca (Vision + Calidad)",
+                    processed: 0,
+                    total: photos.count)
+            }
+
+            var processed = 0
+            for file in photos {
+                if Task.isCancelled { break }
+                let decision = await coordinator.checkThermalPacing(processedCount: processed)
+                if case .haltForCooling(let notice) = decision {
+                    await MainActor.run {
+                        self.activeJobProgress = BackgroundJobProgress(
+                            title: "Análisis en pausa",
+                            processed: processed,
+                            total: photos.count,
+                            thermalNotice: notice)
+                        self.showToast(notice)
+                    }
+                    break
+                }
+
+                let url = URL(fileURLWithPath: file.path)
+                let quality = QualityEngine.analyze(url: url)
+                let classification = try? classifier.classify(url: url)
+                let origSize: CGSize? = {
+                    if let w = file.width, let h = file.height, w > 0, h > 0 {
+                        return CGSize(width: w, height: h)
+                    }
+                    return nil
+                }()
+                let faces = (try? faceEngine.detectFaces(inImageAt: url, originalSize: origSize)) ?? []
+                _ = try? faceEngine.persistDetections(fileId: file.id, detections: faces)
+                try? classifier.persistAnalysis(
+                    fileId: file.id,
+                    hash: file.hash,
+                    classification: classification,
+                    quality: quality,
+                    faceCount: faces.count)
+
+                processed += 1
+                if processed % 4 == 0 || processed == photos.count {
+                    let current = processed
+                    await MainActor.run {
+                        self.activeJobProgress = BackgroundJobProgress(
+                            title: "Analizando biblioteca (Vision + Calidad)",
+                            processed: current,
+                            total: photos.count)
+                    }
+                }
+            }
+
+            let doneCount = processed
+            await MainActor.run {
+                self.activeJobProgress = nil
+                self.showToast("Análisis IA completado: \(doneCount) foto(s)")
+                self.refreshAll()
+                self.refreshReportSnapshot()
+            }
+        }
+    }
+
+    func cancelActiveBackgroundJob() {
+        aiBatchTask?.cancel()
+        aiBatchTask = nil
+        activeJobProgress = nil
+        showToast("Tarea en segundo plano cancelada")
+    }
+
+    func releaseRAMCachesNow() {
+        let coord = self.aiCoordinator
+        Task {
+            await coord.handleMemoryPressureEvent()
+            await MainActor.run {
+                self.showToast("Modelos IA y cachés de memoria liberados")
+            }
         }
     }
 }
