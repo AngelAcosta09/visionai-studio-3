@@ -36,6 +36,9 @@ struct SaturnShell: View {
     @State private var isSidebarCollapsed = false
     @State private var isRightPanelVisible = false
     @State private var isAppearancePopoverPresented = false
+    @State private var isShortcutsPresented = false
+    @State private var pendingEnhanceURL: URL?
+    @State private var pendingEnhanceFileId: Int?
     @State private var snapshotStarted = false
 
     @State private var history: [SidebarSection] = [.gallery]
@@ -143,25 +146,47 @@ struct SaturnShell: View {
                         DemoGallerySource.syntheticImage(
                             forID: detail.id, pixelSize: 960, aspect: detail.aspect)
                     },
+                    remotePhotoLoader: { url in
+                        await store.loadRemoteImage(from: url)
+                    },
                     onToggleFavorite: { detail in
                         if let fileId = detail.fileId {
-                            store.setFavorite(fileId: fileId, favorite: detail.favorite)
+                            if store.isRemoteMode {
+                                store.setRemoteFavorite(fileIds: [fileId], favorite: detail.favorite)
+                            } else {
+                                store.setFavorite(fileId: fileId, favorite: detail.favorite)
+                            }
                         }
                     },
                     onMoveToTrash: { detail in
                         if let fileId = detail.fileId {
-                            store.moveToTrash(fileIds: [fileId])
+                            if store.isRemoteMode {
+                                store.moveRemoteToTrash(fileIds: [fileId])
+                            } else {
+                                store.moveToTrash(fileIds: [fileId])
+                            }
                         }
                         removeFromViewer(detail)
                     },
                     onUpdateTematica: { detail, tematica in
-                        if let fileId = detail.fileId {
+                        if let fileId = detail.fileId, !store.isRemoteMode {
                             store.updateTematica(fileId: fileId, tematica: tematica)
                         }
                     },
                     onAddManualFace: { detail, box in
-                        if let fileId = detail.fileId {
+                        if let fileId = detail.fileId, !store.isRemoteMode {
                             store.addManualFace(fileId: fileId, box: box)
+                        }
+                    },
+                    onSendToEnhance: { detail in
+                        if let url = detail.url, url.isFileURL {
+                            pendingEnhanceURL = url
+                            pendingEnhanceFileId = detail.fileId
+                            navigateTo(.enhanceAI)
+                        } else if let path = detail.path, FileManager.default.fileExists(atPath: path) {
+                            pendingEnhanceURL = URL(fileURLWithPath: path)
+                            pendingEnhanceFileId = detail.fileId
+                            navigateTo(.enhanceAI)
                         }
                     },
                     onClose: {
@@ -335,13 +360,15 @@ struct SaturnShell: View {
                         .font(.system(size: 15))
                         .foregroundStyle(s.palette.mu.color)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("Biblioteca local")
+                        Text(store.isRemoteMode ? store.remoteServerDisplayName : "Biblioteca local")
                             .font(s.bodyFont(size: 12, weight: .semibold))
                             .foregroundStyle(s.palette.tx.color)
                         Text(
-                            store.hasRealLibrary
-                                ? "\(max(0, store.facets.active - store.facets.videos)) fotos · \(store.facets.videos) vídeos"
-                                : "Modo demo 50.000"
+                            store.isRemoteMode
+                                ? "\(store.remoteTotalCount) medios remotos"
+                                : (store.hasRealLibrary
+                                    ? "\(max(0, store.facets.active - store.facets.videos)) fotos · \(store.facets.videos) vídeos"
+                                    : "Modo demo 50.000")
                         )
                         .font(s.bodyFont(size: 10))
                         .monospacedDigit()
@@ -499,9 +526,15 @@ struct SaturnShell: View {
 
     private func navCount(for section: SidebarSection) -> String? {
         switch section {
-        case .gallery: return store.hasRealLibrary ? "\(store.facets.active)" : "50k"
-        case .albums: return store.albums.isEmpty ? nil : "\(store.albums.count)"
-        case .people: return store.persons.isEmpty ? nil : "\(store.persons.count)"
+        case .gallery:
+            if store.isRemoteMode { return "\(store.remoteTotalCount)" }
+            return store.hasRealLibrary ? "\(store.facets.active)" : "50k"
+        case .albums:
+            let n = store.isRemoteMode ? store.remoteAlbums.count : store.albums.count
+            return n == 0 ? nil : "\(n)"
+        case .people:
+            let n = store.isRemoteMode ? store.remotePersons.count : store.persons.count
+            return n == 0 ? nil : "\(n)"
         case .duplicates:
             guard let dup = store.lastDedupReport, dup.totalGroupCount > 0 else { return nil }
             return "\(dup.totalGroupCount)"
@@ -589,17 +622,22 @@ struct SaturnShell: View {
                 }
             }
 
-            // Pill `● Local` (`#pillLocal`)
+            // Pill `● Local` o `● Remoto: <PC>` (`#pillLocal`)
             Button(action: { navigateTo(.settings) }) {
                 HStack(spacing: 6) {
                     Circle()
                         .fill(s.greenDot)
                         .frame(width: 6.5, height: 6.5)
                         .shadow(color: s.greenDot.opacity(0.75), radius: 4)
-                    Text(s.isVaporwave ? "LOCAL" : "Local")
+                    Text(
+                        store.isRemoteMode
+                            ? (s.isVaporwave ? "REMOTO: \(store.remoteServerDisplayName.uppercased())" : "Remoto: \(store.remoteServerDisplayName)")
+                            : (s.isVaporwave ? "LOCAL" : "Local")
+                    )
                         .font(s.bodyFont(size: 11, weight: .semibold))
                         .tracking(s.isVaporwave ? 1.2 : 0)
                         .foregroundStyle(s.palette.tx.color)
+                        .lineLimit(1)
                 }
                 .padding(.horizontal, 11)
                 .frame(height: 34)
@@ -611,18 +649,25 @@ struct SaturnShell: View {
                             .shadow(color: s.shadowLight, radius: 5, x: -3.5, y: -3.5)
                     } else {
                         shape.fill(s.surfaceSoft)
-                            .overlay(shape.stroke(s.borderColor, lineWidth: 1))
+                            .overlay(shape.stroke(store.isRemoteMode ? s.greenDot.opacity(0.55) : s.borderColor, lineWidth: 1))
                     }
                 }
                 .contentShape(RoundedRectangle(cornerRadius: s.controlRadius, style: .continuous))
             }
             .buttonStyle(.plain)
-            .help("Servicio 100 % local — pulsa para configurar Cliente Remoto")
+            .help(store.isRemoteMode ? "Conectado a \(store.remoteServerURL) — pulsa para gestionar o desconectar" : "Servicio 100 % local — pulsa para conectar a una biblioteca remota o externa")
 
             SaturnIconButton(systemImage: "play.rectangle", help: "Abrir archivo en visor (Cmd+O)", spec: s) {
                 openLocalMediaPanel()
             }
             .keyboardShortcut("o", modifiers: .command)
+
+            SaturnIconButton(systemImage: "keyboard", help: "Atajos de teclado", spec: s, isActive: isShortcutsPresented) {
+                isShortcutsPresented = true
+            }
+            .sheet(isPresented: $isShortcutsPresented) {
+                shortcutsSheet(s)
+            }
 
             // Popover consolidado de Apariencia (`#ddApariencia`: 5 swatches + botón único Claro/Oscuro)
             SaturnIconButton(
@@ -943,6 +988,16 @@ struct SaturnShell: View {
                 onOpenFilesInViewer: { files, index in
                     openRealFilesInViewer(files: files, startIndex: index)
                 },
+                onOpenRemoteInViewer: { remoteDetails, index in
+                    viewerItems = remoteDetails
+                    viewerInitialIndex = index
+                    isViewerPresented = true
+                },
+                onSendFileToEnhance: { file in
+                    pendingEnhanceURL = URL(fileURLWithPath: file.path)
+                    pendingEnhanceFileId = file.id
+                    navigateTo(.enhanceAI)
+                },
                 onGoToFolders: {
                     navigateTo(.folders)
                 })
@@ -963,7 +1018,7 @@ struct SaturnShell: View {
                 openRealFilesInViewer(files: files, startIndex: index)
             }
         case .enhanceAI:
-            EnhanceView(store: store, spec: s)
+            EnhanceView(store: store, spec: s, initialURL: pendingEnhanceURL, initialFileId: pendingEnhanceFileId)
         case .trash:
             TrashView(store: store, spec: s)
         case .report:
@@ -974,13 +1029,61 @@ struct SaturnShell: View {
                 selectedKind: kindBinding,
                 selectedMode: modeBinding,
                 hgTuning: hgTuningBinding,
-                spec: s
+                spec: s,
+                onOpenGallery: { navigateTo(.gallery) }
             ) { remoteDetails, startIdx in
                 viewerItems = remoteDetails
                 viewerInitialIndex = startIdx
                 isViewerPresented = true
             }
         }
+    }
+
+    private func shortcutsSheet(_ s: SaturnThemeSpec) -> some View {
+        let rows: [(String, String)] = [
+            ("⌘ K", "Enfocar barra de búsqueda global"),
+            ("⌘ O", "Abrir foto o vídeo directamente en el visor"),
+            ("⌘ Z", "Deshacer última acción (papelera, favorito, renombrar)"),
+            ("Esc", "Cerrar visor"),
+            ("← / →", "Foto o vídeo anterior / siguiente en el visor"),
+            ("Espacio", "Reproducir / pausar vídeo"),
+            ("F", "Marcar o quitar favorito en el visor"),
+            ("B", "Mostrar u ocultar recuadros faciales"),
+            ("+ / - / 0", "Acercar, alejar o restablecer zoom en fotos"),
+            ("Botón lateral ratón", "Navegar atrás / adelante entre vistas"),
+        ]
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label("Atajos de teclado", systemImage: "keyboard")
+                    .font(s.displayFont(size: 18, weight: .bold))
+                    .foregroundStyle(s.palette.tx.color)
+                Spacer()
+                SaturnChipButton(title: "Cerrar", isActive: true, spec: s, compact: true) {
+                    isShortcutsPresented = false
+                }
+            }
+            Divider().overlay(s.dividerColor)
+            VStack(spacing: 8) {
+                ForEach(rows, id: \.0) { shortcut, desc in
+                    HStack {
+                        Text(shortcut)
+                            .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(s.palette.acc1.color)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(s.surfaceSoft))
+                            .frame(width: 145, alignment: .leading)
+                        Text(desc)
+                            .font(s.bodyFont(size: 12.5))
+                            .foregroundStyle(s.palette.tx.color)
+                        Spacer()
+                    }
+                }
+            }
+        }
+        .padding(18)
+        .frame(width: 480)
+        .background(s.palette.appBg.color)
     }
 
     // MARK: - Visor y helpers

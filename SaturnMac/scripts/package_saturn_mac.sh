@@ -172,6 +172,13 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
     <string>NSApplication</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.photography</string>
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsLocalNetworking</key>
+        <true/>
+        <key>NSAllowsArbitraryLoads</key>
+        <true/>
+    </dict>
 </dict>
 </plist>
 PLIST

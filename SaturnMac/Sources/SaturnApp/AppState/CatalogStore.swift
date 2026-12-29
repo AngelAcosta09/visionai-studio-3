@@ -5,6 +5,7 @@ import GRDB
 import SaturnAI
 import SaturnCore
 import SaturnMedia
+import SaturnRemote
 import SaturnStorage
 
 // Hito M5 (§7): coordinador de estado de aplicación (`CatalogStore`) que conecta
@@ -55,6 +56,15 @@ struct BackgroundJobProgress: Sendable, Equatable {
     }
 }
 
+/// Caché thread-safe de imágenes remotas en memoria (NSCache es thread-safe por contrato Foundation).
+private final class SendableImageCache: @unchecked Sendable {
+    private let cache = NSCache<NSString, NSImage>()
+    init(countLimit: Int = 800) { cache.countLimit = countLimit }
+    func get(_ key: String) -> NSImage? { cache.object(forKey: key as NSString) }
+    func set(_ image: NSImage, for key: String) { cache.setObject(image, forKey: key as NSString) }
+    func removeAll() { cache.removeAllObjects() }
+}
+
 @MainActor
 final class CatalogStore: ObservableObject {
     @Published private(set) var isReady = false
@@ -74,6 +84,21 @@ final class CatalogStore: ObservableObject {
     @Published private(set) var lastDedupReport: DedupReport?
     @Published private(set) var isRunningDedup = false
     @Published private(set) var reportSnapshot = LibraryReportSnapshot()
+    @Published private(set) var activeCatalogPath: String = CatalogStore.resolveInitialCatalogPath()
+    @Published private(set) var thumbnailCacheSizeBytes: Int64 = 0
+
+    // Modo Cliente Remoto completo (conmuta toda la galería, visor y álbumes al servidor remoto)
+    @Published private(set) var isRemoteMode = false
+    @Published private(set) var isConnectingRemote = false
+    @Published private(set) var remoteSession: RemoteAuthSession?
+    @Published private(set) var remoteServerURL: String = ""
+    @Published private(set) var remoteStatusMessage: String?
+    @Published private(set) var remoteGalleryItems: [RemoteGalleryItem] = []
+    @Published private(set) var remoteGalleryModels: [GalleryItem] = []
+    @Published private(set) var remoteTotalCount: Int = 0
+    @Published private(set) var remoteAlbums: [RemoteAlbumSummary] = []
+    @Published private(set) var remotePersons: [RemotePersonSummary] = []
+    @Published private(set) var savedRemoteProfiles: [RemoteServerProfile] = []
 
     let aiCoordinator = AIModelCoordinator(profile: .machine)
 
@@ -83,11 +108,21 @@ final class CatalogStore: ObservableObject {
     private var thumbnailPipeline: ThumbnailPipeline?
     private var fsWatcher: FSEventsWatcher?
     private var activeScopedRoots: [String: URL] = [:]
+    private var remoteClient: SaturnRemoteClient?
+    private let remoteThumbCache = SendableImageCache(countLimit: 800)
     private var toastClearTask: Task<Void, Never>?
     private var scanTask: Task<Void, Never>?
     private var aiBatchTask: Task<Void, Never>?
 
-    var hasRealLibrary: Bool { !linkedFolders.isEmpty || !galleryFiles.isEmpty }
+    var hasRealLibrary: Bool { isRemoteMode || !linkedFolders.isEmpty || !galleryFiles.isEmpty }
+    var remoteServerDisplayName: String {
+        if let name = remoteSession?.name, !name.isEmpty { return name }
+        if let host = URL(string: remoteServerURL)?.host { return host }
+        return "Remoto"
+    }
+
+    private nonisolated static let customCatalogPathKey = "saturn.catalog.customPath"
+    private static let remoteProfilesKey = "saturn.remote.savedProfiles"
 
     /// Ruta por defecto del catálogo SQLite (`~/Library/Application Support/Saturn/catalog.db`).
     nonisolated static var defaultCatalogPath: String {
@@ -99,24 +134,36 @@ final class CatalogStore: ObservableObject {
         return dir.appendingPathComponent("catalog.db").path
     }
 
+    nonisolated static func resolveInitialCatalogPath() -> String {
+        if let custom = UserDefaults.standard.string(forKey: customCatalogPathKey),
+           !custom.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return custom
+        }
+        return defaultCatalogPath
+    }
+
     init() {
-        bootstrap()
+        loadSavedRemoteProfiles()
+        bootstrap(catalogPath: activeCatalogPath)
     }
 
     /// Apertura asíncrona del catálogo en segundo plano (§8.5).
-    private func bootstrap() {
+    private func bootstrap(catalogPath: String) {
         let profile = HardwareProfile.machine
         Task.detached(priority: .userInitiated) {
             do {
-                let db = try CatalogDB(path: Self.defaultCatalogPath, tier: profile.tier)
+                let db = try CatalogDB(path: catalogPath, tier: profile.tier)
                 let store = BookmarkStore(catalog: db)
                 let ops = FolderOperations(catalog: db, bookmarks: store)
                 let thumbs = ThumbnailPipeline(profile: profile)
+                let thumbBytes = Self.measureDirectoryBytes(at: thumbs.thumbsDirURL)
                 await MainActor.run {
                     self.catalog = db
                     self.bookmarks = store
                     self.folderOps = ops
                     self.thumbnailPipeline = thumbs
+                    self.activeCatalogPath = catalogPath
+                    self.thumbnailCacheSizeBytes = thumbBytes
                     self.isReady = true
                     self.refreshAll(autoScanEmptyLinked: true)
                     self.restartFSEventsWatcher()
@@ -128,6 +175,19 @@ final class CatalogStore: ObservableObject {
                 }
             }
         }
+    }
+
+    nonisolated private static func measureDirectoryBytes(at url: URL) -> Int64 {
+        guard let enumerator = FileManager.default.enumerator(
+            at: url, includingPropertiesForKeys: [.fileSizeKey], options: [.skipsHiddenFiles])
+        else { return 0 }
+        var total: Int64 = 0
+        for case let fileURL as URL in enumerator {
+            if let sz = try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize {
+                total += Int64(sz)
+            }
+        }
+        return total
     }
 
     deinit {
@@ -953,11 +1013,395 @@ final class CatalogStore: ObservableObject {
 
     func releaseRAMCachesNow() {
         let coord = self.aiCoordinator
+        remoteThumbCache.removeAll()
         Task {
             await coord.handleMemoryPressureEvent()
             await MainActor.run {
                 self.showToast("Modelos IA y cachés de memoria liberados")
             }
         }
+    }
+
+    // MARK: - Catálogo externo (`catalog.db`), limpieza de caché y optimización (paridad Windows)
+
+    func switchCatalog(toPath path: String) {
+        let standardized = URL(fileURLWithPath: path).standardizedFileURL.path
+        scanTask?.cancel()
+        aiBatchTask?.cancel()
+        fsWatcher?.stop()
+        fsWatcher = nil
+        UserDefaults.standard.set(standardized, forKey: Self.customCatalogPathKey)
+        showToast("Abriendo catálogo: \(URL(fileURLWithPath: standardized).lastPathComponent)")
+        bootstrap(catalogPath: standardized)
+    }
+
+    func resetCatalogToDefault() {
+        UserDefaults.standard.removeObject(forKey: Self.customCatalogPathKey)
+        switchCatalog(toPath: Self.defaultCatalogPath)
+    }
+
+    func clearThumbnailDiskCache() {
+        guard let dir = thumbnailPipeline?.thumbsDirURL else { return }
+        Task.detached(priority: .utility) {
+            let fm = FileManager.default
+            if let items = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
+                for url in items { try? fm.removeItem(at: url) }
+            }
+            let remaining = Self.measureDirectoryBytes(at: dir)
+            await MainActor.run {
+                self.thumbnailCacheSizeBytes = remaining
+                self.remoteThumbCache.removeAll()
+                self.showToast("Caché de miniaturas limpiada")
+            }
+        }
+    }
+
+    func optimizeCatalogNow() {
+        guard let catalog else { return }
+        activeJobProgress = BackgroundJobProgress(title: "Optimizando catálogo SQLite…", processed: 0, total: 1)
+        Task.detached(priority: .utility) {
+            do {
+                try await catalog.queue.writeWithoutTransaction { db in
+                    try db.execute(sql: "PRAGMA wal_checkpoint(TRUNCATE)")
+                    try db.execute(sql: "ANALYZE")
+                    try db.execute(sql: "VACUUM")
+                }
+                await MainActor.run {
+                    self.activeJobProgress = nil
+                    self.showToast("Catálogo SQLite optimizado (VACUUM + ANALYZE)")
+                }
+            } catch {
+                await MainActor.run {
+                    self.activeJobProgress = nil
+                    self.showToast("Error optimizando catálogo: \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    func syncAllLinkedFoldersNow() {
+        let paths = linkedFolders.map(\.path)
+        guard !paths.isEmpty else {
+            showToast("Vincula al menos una carpeta primero")
+            return
+        }
+        scanLinkedFoldersSequentially(paths)
+    }
+
+    func assignTematicaBatch(fileIds: [Int], tematica: String?) {
+        guard let catalog, !fileIds.isEmpty else { return }
+        Task.detached(priority: .userInitiated) {
+            for fid in fileIds {
+                try? catalog.setFileTematicaOverride(fileId: fid, tematica: tematica)
+            }
+            await MainActor.run {
+                self.showToast(tematica == nil ? "Temática retirada de \(fileIds.count) archivo(s)" : "Temática «\(tematica!)» asignada a \(fileIds.count) archivo(s)")
+                self.refreshAll()
+            }
+        }
+    }
+
+    func assignPersonBatch(fileIds: [Int], personId: Int, personName: String) {
+        guard let catalog, !fileIds.isEmpty else { return }
+        Task.detached(priority: .userInitiated) {
+            for fid in fileIds {
+                try? catalog.linkFace(fileId: fid, bboxJSON: "[]", timeMs: -1, personId: personId, state: "accepted")
+            }
+            await MainActor.run {
+                self.showToast("\(fileIds.count) archivo(s) asignados a «\(personName)»")
+                self.refreshAll()
+            }
+        }
+    }
+
+    // MARK: - Cliente Remoto completo (paridad 1:1 con `remote_bridge.js` de Saturn Windows)
+
+    private func loadSavedRemoteProfiles() {
+        guard let data = UserDefaults.standard.data(forKey: Self.remoteProfilesKey),
+              let decoded = try? JSONDecoder().decode([RemoteServerProfile].self, from: data)
+        else { return }
+        savedRemoteProfiles = decoded
+    }
+
+    private func saveRemoteProfilesToDisk() {
+        if let data = try? JSONEncoder().encode(savedRemoteProfiles) {
+            UserDefaults.standard.set(data, forKey: Self.remoteProfilesKey)
+        }
+    }
+
+    func removeSavedRemoteProfile(url: String) {
+        savedRemoteProfiles.removeAll { $0.url == url }
+        saveRemoteProfilesToDisk()
+    }
+
+    func connectRemote(baseURLString: String, pin: String, existingToken: String? = nil) {
+        let trimmedURL = baseURLString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedURL.isEmpty else {
+            remoteStatusMessage = "Introduce la dirección IP del servidor (p. ej. 192.168.1.50:8765)."
+            return
+        }
+        isConnectingRemote = true
+        remoteStatusMessage = "Conectando con \(trimmedURL)…"
+
+        Task {
+            do {
+                let client = try SaturnRemoteClient(baseURLString: trimmedURL, token: existingToken)
+                let session: RemoteAuthSession
+                let trimmedPin = pin.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmedPin.isEmpty {
+                    session = try await client.login(pin: trimmedPin)
+                } else {
+                    let status = try await client.authStatus()
+                    if status.authenticated {
+                        session = status
+                    } else {
+                        await MainActor.run {
+                            self.isConnectingRemote = false
+                            self.remoteStatusMessage = "El servidor \(status.name ?? trimmedURL) requiere PIN de acceso."
+                        }
+                        return
+                    }
+                }
+
+                let normalizedURL = await client.baseURL.absoluteString
+                let page = try await client.fetchRemoteGalleryPage(limit: 300, offset: 0)
+                let rAlbums = (try? await client.fetchRemoteAlbums()) ?? []
+                let rPersons = (try? await client.fetchRemotePersons()) ?? []
+
+                await MainActor.run {
+                    self.remoteClient = client
+                    self.remoteSession = session
+                    self.remoteServerURL = normalizedURL
+                    self.isRemoteMode = true
+                    self.isConnectingRemote = false
+                    self.remoteGalleryItems = page.items
+                    self.remoteGalleryModels = page.items.map(Self.galleryItem(fromRemote:))
+                    self.remoteTotalCount = page.total
+                    self.remoteAlbums = rAlbums
+                    self.remotePersons = rPersons
+                    self.remoteStatusMessage = "Conectado a \(session.name ?? normalizedURL) · \(page.total) elementos remotos."
+
+                    let profile = RemoteServerProfile(
+                        name: session.name ?? (URL(string: normalizedURL)?.host ?? normalizedURL),
+                        url: normalizedURL,
+                        token: session.token
+                    )
+                    self.savedRemoteProfiles.removeAll { $0.url == normalizedURL }
+                    self.savedRemoteProfiles.insert(profile, at: 0)
+                    self.saveRemoteProfilesToDisk()
+                    self.showToast("Conectado a biblioteca remota: \(profile.name) (\(page.total) elementos)")
+                }
+            } catch {
+                await MainActor.run {
+                    self.isConnectingRemote = false
+                    self.remoteStatusMessage = error.localizedDescription
+                    self.showToast("Error conectando: \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    func disconnectRemote() {
+        let client = remoteClient
+        Task {
+            try? await client?.logout()
+        }
+        remoteClient = nil
+        remoteSession = nil
+        isRemoteMode = false
+        remoteGalleryItems = []
+        remoteGalleryModels = []
+        remoteTotalCount = 0
+        remoteAlbums = []
+        remotePersons = []
+        remoteThumbCache.removeAll()
+        remoteStatusMessage = "Desconectado — de vuelta en tu biblioteca local."
+        showToast("Volviste a la biblioteca local")
+    }
+
+    func refreshRemoteGallery(
+        onlyFavorites: Bool = false,
+        mediaFilter: String? = nil,
+        sort: String = "recientes",
+        query: String = "",
+        append: Bool = false
+    ) {
+        guard let client = remoteClient, isRemoteMode else { return }
+        let offset = append ? remoteGalleryItems.count : 0
+        Task {
+            do {
+                let page = try await client.fetchRemoteGalleryPage(
+                    limit: 300,
+                    offset: offset,
+                    onlyFavorites: onlyFavorites,
+                    mediaFilter: mediaFilter,
+                    sort: sort,
+                    query: query
+                )
+                await MainActor.run {
+                    if append {
+                        let existingIDs = Set(self.remoteGalleryItems.map(\.id))
+                        let fresh = page.items.filter { !existingIDs.contains($0.id) }
+                        self.remoteGalleryItems.append(contentsOf: fresh)
+                        self.remoteGalleryModels.append(contentsOf: fresh.map(Self.galleryItem(fromRemote:)))
+                    } else {
+                        self.remoteGalleryItems = page.items
+                        self.remoteGalleryModels = page.items.map(Self.galleryItem(fromRemote:))
+                    }
+                    self.remoteTotalCount = page.total
+                }
+            } catch {
+                await MainActor.run {
+                    self.showToast("Error cargando galería remota: \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    func setRemoteFavorite(fileIds: [Int], favorite: Bool) {
+        guard let client = remoteClient, !fileIds.isEmpty else { return }
+        Task {
+            do {
+                try await client.setRemoteFavorite(fileIds: fileIds, favorite: favorite)
+                await MainActor.run {
+                    self.showToast(favorite ? "Marcado como favorito en servidor remoto" : "Quitado de favoritos")
+                }
+            } catch {
+                await MainActor.run { self.showToast(error.localizedDescription) }
+            }
+        }
+    }
+
+    func moveRemoteToTrash(fileIds: [Int]) {
+        guard let client = remoteClient, !fileIds.isEmpty else { return }
+        Task {
+            do {
+                try await client.moveRemoteToTrash(fileIds: fileIds)
+                await MainActor.run {
+                    let idSet = Set(fileIds)
+                    self.remoteGalleryItems.removeAll { $0.fileId.map { idSet.contains($0) } ?? false }
+                    self.remoteGalleryModels = self.remoteGalleryItems.map(Self.galleryItem(fromRemote:))
+                    self.showToast("Enviado(s) \(fileIds.count) archivo(s) a papelera remota")
+                }
+            } catch {
+                await MainActor.run { self.showToast(error.localizedDescription) }
+            }
+        }
+    }
+
+    func uploadFilesToRemote(_ urls: [URL]) {
+        guard let client = remoteClient, !urls.isEmpty else { return }
+        activeJobProgress = BackgroundJobProgress(title: "Subiendo al servidor remoto…", processed: 0, total: urls.count)
+        Task {
+            var okCount = 0
+            for (idx, url) in urls.enumerated() {
+                if (try? await client.upload(fileURL: url)) != nil {
+                    okCount += 1
+                }
+                let done = idx + 1
+                await MainActor.run {
+                    self.activeJobProgress = BackgroundJobProgress(
+                        title: "Subiendo al servidor remoto…", processed: done, total: urls.count)
+                }
+            }
+            let uploaded = okCount
+            await MainActor.run {
+                self.activeJobProgress = nil
+                self.showToast("Subido(s) \(uploaded) archivo(s) al servidor Saturn")
+                self.refreshRemoteGallery()
+            }
+        }
+    }
+
+    func triggerRemoteEnhance(fileId: Int, profile: String = "seedvr2") {
+        guard let client = remoteClient else {
+            showToast("Conecta primero el servidor remoto RTX 5070 Ti en Ajustes")
+            return
+        }
+        Task {
+            do {
+                _ = try await client.triggerRemoteEnhance(fileId: fileId, profile: profile)
+                await MainActor.run {
+                    self.showToast("Mejora \(profile) enviada a la GPU del servidor remoto")
+                }
+            } catch {
+                await MainActor.run { self.showToast("Error lanzando mejora remota: \(error.localizedDescription)") }
+            }
+        }
+    }
+
+    func makeRemoteThumbnailLoader() -> GalleryThumbnailLoader {
+        let client = self.remoteClient
+        let cache = self.remoteThumbCache
+        let urlsByID: [String: URL] = Dictionary(uniqueKeysWithValues: remoteGalleryItems.compactMap { item in
+            guard let u = item.thumbnailURL else { return nil }
+            return (item.id, u)
+        })
+        return { item in
+            guard let url = urlsByID[item.id] else { return nil }
+            let key = url.absoluteString
+            if let cached = cache.get(key) {
+                return ThumbnailBox(image: cached)
+            }
+            guard let client else { return nil }
+            guard let data = try? await client.fetchMediaData(from: url),
+                  let image = NSImage(data: data)
+            else { return nil }
+            cache.set(image, for: key)
+            return ThumbnailBox(image: image)
+        }
+    }
+
+    func loadRemoteImage(from url: URL) async -> NSImage? {
+        let key = url.absoluteString
+        if let cached = remoteThumbCache.get(key) {
+            return cached
+        }
+        guard let client = remoteClient else { return nil }
+        guard let data = try? await client.fetchMediaData(from: url),
+              let image = NSImage(data: data)
+        else { return nil }
+        remoteThumbCache.set(image, for: key)
+        return image
+    }
+
+    nonisolated static func galleryItem(fromRemote item: RemoteGalleryItem) -> GalleryItem {
+        let aspect: CGFloat = {
+            if let w = item.width, let h = item.height, w > 0, h > 0 {
+                return CGFloat(h) / CGFloat(w)
+            }
+            return 1.0
+        }()
+        return GalleryItem(
+            id: item.id,
+            aspect: aspect,
+            isVideo: item.isVideo,
+            durationLabel: item.isVideo ? item.duration.map(ViewerGeometry.formatTime) : nil,
+            isFavorite: item.favorite
+        )
+    }
+
+    nonisolated static func viewerDetail(fromRemote item: RemoteGalleryItem) -> ViewerItemDetail {
+        let aspect: CGFloat = {
+            if let w = item.width, let h = item.height, w > 0, h > 0 {
+                return CGFloat(h) / CGFloat(w)
+            }
+            return 1.0
+        }()
+        return ViewerItemDetail(
+            id: item.id,
+            fileId: item.fileId,
+            title: item.title,
+            path: item.path,
+            url: item.isVideo ? item.videoURL : (item.fullImageURL ?? item.thumbnailURL),
+            kind: item.isVideo ? .video : .photo,
+            width: item.width,
+            height: item.height,
+            sizeBytes: item.sizeBytes,
+            durationSeconds: item.duration,
+            aspect: aspect,
+            favorite: item.favorite,
+            tematica: item.tematica
+        )
     }
 }

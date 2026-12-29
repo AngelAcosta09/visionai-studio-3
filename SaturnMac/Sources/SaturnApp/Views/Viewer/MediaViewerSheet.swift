@@ -24,10 +24,13 @@ struct MediaViewerSheet: View {
     let palette: ThemePalette
     /// Fallback sintético para ítems demo sin URL real en disco.
     var fallbackPhotoProvider: (@Sendable (ViewerItemDetail) -> NSImage?)? = nil
+    /// Cargador de fotos remotas HTTP/HTTPS (con token Bearer).
+    var remotePhotoLoader: ((URL) async -> NSImage?)? = nil
     var onToggleFavorite: ((ViewerItemDetail) -> Void)? = nil
     var onMoveToTrash: ((ViewerItemDetail) -> Void)? = nil
     var onUpdateTematica: ((ViewerItemDetail, String?) -> Void)? = nil
     var onAddManualFace: ((ViewerItemDetail, ViewerFaceBox) -> Void)? = nil
+    var onSendToEnhance: ((ViewerItemDetail) -> Void)? = nil
     var onClose: () -> Void
 
     @StateObject private var playerCore = VideoPlayerCore()
@@ -48,10 +51,12 @@ struct MediaViewerSheet: View {
         initialIndex: Int,
         palette: ThemePalette,
         fallbackPhotoProvider: (@Sendable (ViewerItemDetail) -> NSImage?)? = nil,
+        remotePhotoLoader: ((URL) async -> NSImage?)? = nil,
         onToggleFavorite: ((ViewerItemDetail) -> Void)? = nil,
         onMoveToTrash: ((ViewerItemDetail) -> Void)? = nil,
         onUpdateTematica: ((ViewerItemDetail, String?) -> Void)? = nil,
         onAddManualFace: ((ViewerItemDetail, ViewerFaceBox) -> Void)? = nil,
+        onSendToEnhance: ((ViewerItemDetail) -> Void)? = nil,
         onClose: @escaping () -> Void
     ) {
         self._items = items
@@ -59,10 +64,12 @@ struct MediaViewerSheet: View {
             initialValue: ViewerNavigationState(currentIndex: initialIndex, totalCount: items.wrappedValue.count))
         self.palette = palette
         self.fallbackPhotoProvider = fallbackPhotoProvider
+        self.remotePhotoLoader = remotePhotoLoader
         self.onToggleFavorite = onToggleFavorite
         self.onMoveToTrash = onMoveToTrash
         self.onUpdateTematica = onUpdateTematica
         self.onAddManualFace = onAddManualFace
+        self.onSendToEnhance = onSendToEnhance
         self.onClose = onClose
     }
 
@@ -609,6 +616,13 @@ struct MediaViewerSheet: View {
                         toggleFavoriteForCurrent()
                     }
 
+                    if item.kind == .photo, let onSendToEnhance {
+                        actionButton(title: "Mejorar con IA", symbol: "sparkles") {
+                            closeViewer()
+                            onSendToEnhance(item)
+                        }
+                    }
+
                     if let url = item.url, url.isFileURL {
                         actionButton(title: "Mostrar en Finder", symbol: "folder") {
                             NSWorkspace.shared.activateFileViewerSelecting([url])
@@ -734,12 +748,17 @@ struct MediaViewerSheet: View {
             loadedPhoto = nil
             let predecoder = photoPredecoder
             let fallback = fallbackPhotoProvider
+            let remoteLoader = remotePhotoLoader
             photoLoadTask = Task {
                 if let url = item.url, url.isFileURL,
                    let cgImage = await predecoder.image(for: url) {
                     guard !Task.isCancelled else { return }
                     let size = NSSize(width: cgImage.width, height: cgImage.height)
                     loadedPhoto = NSImage(cgImage: cgImage, size: size)
+                } else if let url = item.url, !url.isFileURL, let remoteLoader,
+                          let img = await remoteLoader(url) {
+                    guard !Task.isCancelled else { return }
+                    loadedPhoto = img
                 } else if let fallback {
                     let img = await Task.detached(priority: .userInitiated) {
                         fallback(item)

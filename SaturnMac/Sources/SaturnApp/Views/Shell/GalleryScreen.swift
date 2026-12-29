@@ -3,6 +3,7 @@ import CoreGraphics
 import SwiftUI
 import SaturnCore
 import SaturnDesign
+import SaturnRemote
 import SaturnStorage
 
 // Galería principal fiel a Saturn Windows (`index.html` + `app.css`):
@@ -142,10 +143,14 @@ struct GalleryScreen: View {
     var searchText: String = ""
     var onOpenDemoInViewer: (([GalleryItem], Int) -> Void)? = nil
     var onOpenFilesInViewer: (([FileRow], Int) -> Void)? = nil
+    var onOpenRemoteInViewer: (([ViewerItemDetail], Int) -> Void)? = nil
+    var onSendFileToEnhance: ((FileRow) -> Void)? = nil
     var onGoToFolders: (() -> Void)? = nil
 
     @State private var quickFilter: QuickGalleryFilter = .all
     @State private var sortOrder: GallerySort = .recent
+    @State private var isTematicaSheetPresented = false
+    @State private var tematicaInputDraft = ""
 
     private static let demoItems = DemoGallerySource.items()
 
@@ -203,17 +208,48 @@ struct GalleryScreen: View {
         return Self.demoItems.filter { $0.id.localizedCaseInsensitiveContains(query) }
     }
 
+    private func remoteSortKey(_ s: GallerySort) -> String {
+        switch s {
+        case .recent: return "recientes"
+        case .old: return "antiguas"
+        case .name: return "nombre"
+        case .size: return "peso"
+        case .tematica: return "tematica"
+        }
+    }
+
+    private func triggerRemoteQuery(append: Bool = false) {
+        guard store.isRemoteMode else { return }
+        let mediaFilter: String? = switch quickFilter {
+        case .photos: "imagen"
+        case .videos: "video"
+        default: nil
+        }
+        store.refreshRemoteGallery(
+            onlyFavorites: quickFilter == .favorites,
+            mediaFilter: mediaFilter,
+            sort: remoteSortKey(sortOrder),
+            query: searchText,
+            append: append
+        )
+    }
+
     var body: some View {
-        let usingReal = store.hasRealLibrary
+        let isRemote = store.isRemoteMode
+        let usingReal = !isRemote && store.hasRealLibrary
         let isDefaultView = quickFilter == .all && searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && sortOrder == .recent
         let realFiles = usingReal ? (isDefaultView ? store.galleryFiles : filteredRealFiles) : []
-        let items: [GalleryItem] = usingReal
-            ? (isDefaultView ? store.galleryItems : realFiles.map(CatalogStore.galleryItem(from:)))
-            : visibleDemoItems
+        let items: [GalleryItem] = {
+            if isRemote { return store.remoteGalleryModels }
+            if usingReal { return isDefaultView ? store.galleryItems : realFiles.map(CatalogStore.galleryItem(from:)) }
+            return visibleDemoItems
+        }()
         let realByID = usingReal ? store.galleryFilesByID : [:]
-        let loader: GalleryThumbnailLoader = usingReal
-            ? store.makeThumbnailLoader(for: realByID)
-            : DemoGallerySource.demoThumbnailLoader
+        let loader: GalleryThumbnailLoader = {
+            if isRemote { return store.makeRemoteThumbnailLoader() }
+            if usingReal { return store.makeThumbnailLoader(for: realByID) }
+            return DemoGallerySource.demoThumbnailLoader
+        }()
 
         let hPad: CGFloat = spec.isHyperGlass ? 12 : 2
         VStack(spacing: 0) {
@@ -233,7 +269,7 @@ struct GalleryScreen: View {
                 }
 
                 Menu {
-                    ForEach([GallerySort.recent, .old, .name, .size], id: \.self) { option in
+                    ForEach([GallerySort.recent, .old, .name, .size, .tematica], id: \.self) { option in
                         Button {
                             sortOrder = option
                         } label: {
@@ -271,7 +307,19 @@ struct GalleryScreen: View {
                 .fixedSize()
                 .help("Orden de la galería")
 
-                if !usingReal, let onGoToFolders {
+                if isRemote {
+                    if store.remoteGalleryItems.count < store.remoteTotalCount {
+                        SaturnChipButton(
+                            title: "Cargar más (\(store.remoteGalleryItems.count)/\(store.remoteTotalCount))",
+                            systemImage: "arrow.down.circle",
+                            isActive: true,
+                            spec: spec,
+                            compact: true
+                        ) {
+                            triggerRemoteQuery(append: true)
+                        }
+                    }
+                } else if !usingReal, let onGoToFolders {
                     SaturnChipButton(
                         title: "Vincular carpeta",
                         systemImage: "folder.badge.plus",
@@ -299,7 +347,10 @@ struct GalleryScreen: View {
                 selection: $selection,
                 thumbnailLoader: loader,
                 onActivateItem: { _, index in
-                    if usingReal {
+                    if isRemote {
+                        let details = store.remoteGalleryItems.map(CatalogStore.viewerDetail(fromRemote:))
+                        onOpenRemoteInViewer?(details, index)
+                    } else if usingReal {
                         onOpenFilesInViewer?(realFiles, index)
                     } else {
                         onOpenDemoInViewer?(items, index)
@@ -309,23 +360,76 @@ struct GalleryScreen: View {
         }
         .overlay(alignment: .bottom) {
             if !selection.isEmpty {
-                floatingBar(items: items, usingReal: usingReal, realFiles: realFiles, realByID: realByID)
+                floatingBar(items: items, isRemote: isRemote, usingReal: usingReal, realFiles: realFiles, realByID: realByID)
             }
+        }
+        .onChange(of: quickFilter) { _, _ in
+            if store.isRemoteMode { triggerRemoteQuery(append: false) }
+        }
+        .onChange(of: sortOrder) { _, _ in
+            if store.isRemoteMode { triggerRemoteQuery(append: false) }
+        }
+        .onChange(of: searchText) { _, _ in
+            if store.isRemoteMode { triggerRemoteQuery(append: false) }
+        }
+        .sheet(isPresented: $isTematicaSheetPresented) {
+            let selectedRealIds = selection.compactMap { realByID[$0]?.id }
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Asignar temática a \(selectedRealIds.count) elemento(s)")
+                    .font(.headline)
+                TextField("Ej. Viajes, Retratos, Eventos…", text: $tematicaInputDraft)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit {
+                        let trimmed = tematicaInputDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !trimmed.isEmpty {
+                            store.assignTematicaBatch(fileIds: selectedRealIds, tematica: trimmed)
+                        }
+                        tematicaInputDraft = ""
+                        isTematicaSheetPresented = false
+                    }
+                HStack {
+                    Button("Quitar temática") {
+                        store.assignTematicaBatch(fileIds: selectedRealIds, tematica: nil)
+                        tematicaInputDraft = ""
+                        isTematicaSheetPresented = false
+                    }
+                    Spacer()
+                    Button("Cancelar") {
+                        tematicaInputDraft = ""
+                        isTematicaSheetPresented = false
+                    }
+                    Button("Guardar") {
+                        let trimmed = tematicaInputDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !trimmed.isEmpty {
+                            store.assignTematicaBatch(fileIds: selectedRealIds, tematica: trimmed)
+                        }
+                        tematicaInputDraft = ""
+                        isTematicaSheetPresented = false
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+            .padding(18)
+            .frame(width: 340)
         }
         .animation(.snappy, value: selection.count)
     }
 
     private func floatingBar(
         items: [GalleryItem],
+        isRemote: Bool,
         usingReal: Bool,
         realFiles: [FileRow],
         realByID: [String: FileRow]
     ) -> some View {
         let selectedRealIds = selection.compactMap { realByID[$0]?.id }
+        let selectedRemoteIds: [Int] = isRemote
+            ? store.remoteGalleryItems.filter { selection.contains($0.id) }.compactMap(\.fileId)
+            : []
 
-        return HStack(spacing: 8) {
-            Text("\(selection.count) seleccionados")
-                .font(spec.bodyFont(size: 12, weight: .semibold))
+        return HStack(spacing: 7) {
+            Text("\(selection.count) sel.")
+                .font(spec.bodyFont(size: 11.5, weight: .semibold))
                 .foregroundStyle(spec.palette.tx.color)
                 .monospacedDigit()
 
@@ -336,7 +440,10 @@ struct GalleryScreen: View {
             if let firstSelected = selection.first,
                let idx = items.firstIndex(where: { $0.id == firstSelected }) {
                 SaturnChipButton(title: "Ver", systemImage: "eye", isActive: false, spec: spec, compact: true) {
-                    if usingReal {
+                    if isRemote {
+                        let details = store.remoteGalleryItems.map(CatalogStore.viewerDetail(fromRemote:))
+                        onOpenRemoteInViewer?(details, idx)
+                    } else if usingReal {
                         onOpenFilesInViewer?(realFiles, idx)
                     } else {
                         onOpenDemoInViewer?(items, idx)
@@ -344,11 +451,23 @@ struct GalleryScreen: View {
                 }
             }
 
-            if usingReal, !selectedRealIds.isEmpty {
+            if isRemote, !selectedRemoteIds.isEmpty {
+                SaturnChipButton(title: "Favorito", systemImage: "heart", isActive: false, spec: spec, compact: true) {
+                    store.setRemoteFavorite(fileIds: selectedRemoteIds, favorite: true)
+                }
+                SaturnChipButton(title: "Papelera", systemImage: "trash", isActive: false, spec: spec, compact: true) {
+                    store.moveRemoteToTrash(fileIds: selectedRemoteIds)
+                    selection = []
+                }
+            } else if usingReal, !selectedRealIds.isEmpty {
                 SaturnChipButton(title: "Favorito", systemImage: "heart", isActive: false, spec: spec, compact: true) {
                     for fid in selectedRealIds {
                         store.setFavorite(fileId: fid, favorite: true)
                     }
+                }
+
+                SaturnChipButton(title: "Temática", systemImage: "tag", isActive: false, spec: spec, compact: true) {
+                    isTematicaSheetPresented = true
                 }
 
                 if !store.albums.isEmpty {
@@ -362,12 +481,38 @@ struct GalleryScreen: View {
                         Label("Álbum", systemImage: "square.grid.2x2")
                             .font(spec.bodyFont(size: 11, weight: .semibold))
                             .foregroundStyle(spec.palette.tx.color)
-                            .padding(.horizontal, 10)
+                            .padding(.horizontal, 9)
                             .padding(.vertical, 5)
                             .background(RoundedRectangle(cornerRadius: spec.controlRadius).fill(spec.surfaceSoft))
                     }
                     .menuStyle(.borderlessButton)
                     .fixedSize()
+                }
+
+                if !store.persons.isEmpty {
+                    Menu {
+                        ForEach(store.persons) { person in
+                            Button(person.displayName) {
+                                store.assignPersonBatch(fileIds: selectedRealIds, personId: person.id, personName: person.displayName)
+                            }
+                        }
+                    } label: {
+                        Label("Persona", systemImage: "person.2")
+                            .font(spec.bodyFont(size: 11, weight: .semibold))
+                            .foregroundStyle(spec.palette.tx.color)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            .background(RoundedRectangle(cornerRadius: spec.controlRadius).fill(spec.surfaceSoft))
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                }
+
+                if let firstPhoto = selection.compactMap({ realByID[$0] }).first(where: { $0.isVideo == 0 }),
+                   let onSendFileToEnhance {
+                    SaturnChipButton(title: "Mejorar IA", systemImage: "sparkles", isActive: false, spec: spec, compact: true) {
+                        onSendFileToEnhance(firstPhoto)
+                    }
                 }
 
                 SaturnChipButton(title: "Papelera", systemImage: "trash", isActive: false, spec: spec, compact: true) {
@@ -380,10 +525,10 @@ struct GalleryScreen: View {
                 selection = []
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
         .saturnPanel(spec, radius: spec.controlRadius)
-        .padding(.bottom, 16)
+        .padding(.bottom, 14)
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 }

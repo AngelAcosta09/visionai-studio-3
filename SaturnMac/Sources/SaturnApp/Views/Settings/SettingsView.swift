@@ -1,13 +1,15 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 import SaturnCore
 import SaturnDesign
 import SaturnRemote
 
-// Hito M7 (§6 y §7) + Paridad 1:1 Saturn Windows (`10-ajustes` + `themes.css` `.hg-tuning`):
-//  - Tarjetas de los 5 temas con franja de degradado superior idéntica a Saturn Windows.
-//  - Panel de calibración en vivo de HyperGlass (Escarcha, Tinte, Refracción, Velo y Cristal en vivo).
-//  - Perfil Apple Silicon M1 8 GB, Cliente Remoto RTX 5070 Ti y catálogo local.
+// Hito M7 (§6 y §7) + Paridad 1:1 Saturn Windows (`ajustes.js`):
+//  - Tarjetas de los 5 temas + Calibración en vivo de HyperGlass.
+//  - Cliente Remoto completo (conmuta toda la app al servidor Windows LAN / Tailscale + perfiles guardados + subida).
+//  - Catálogo externo (`Elegir otro catalog.db…`), optimización SQLite (VACUUM) y limpieza de caché de miniaturas.
+//  - Perfil Apple Silicon M1 8 GB.
 
 struct SettingsView: View {
     @ObservedObject var store: CatalogStore
@@ -15,44 +17,257 @@ struct SettingsView: View {
     @Binding var selectedMode: AppearanceMode
     @Binding var hgTuning: HyperGlassTuning
     let spec: SaturnThemeSpec
+    var onOpenGallery: () -> Void
     var onOpenRemoteItemsInViewer: ([ViewerItemDetail], Int) -> Void
 
     private var palette: ThemePalette { spec.palette }
 
     @AppStorage("saturn.remote.baseURL") private var remoteBaseURL = "http://192.168.68.72:8765"
     @AppStorage("saturn.hardware.override") private var hardwareOverride = "auto"
-
     @State private var remotePIN = ""
-    @State private var remoteClient: SaturnRemoteClient?
-    @State private var remoteSession: RemoteAuthSession?
-    @State private var remoteItems: [RemoteGalleryItem] = []
-    @State private var remoteStatusText: String?
-    @State private var isConnectingRemote = false
 
     private let hardware = HardwareProfile.machine
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 16) {
                 SaturnSectionTitle(
                     title: "Ajustes",
-                    subtitle: "Apariencia, catálogo y privacidad. Todo se guarda en este equipo.",
+                    subtitle: "Apariencia, biblioteca remota/externa, cachés y privacidad.",
                     spec: spec
                 )
 
+                remoteServerSection
+                storageSection
                 appearanceSection
                 if selectedKind == .hyperGlass {
                     hyperGlassTuningSection
                 }
                 hardwareSection
-                remoteServerSection
-                storageSection
             }
-            .padding(18)
+            .padding(16)
         }
     }
 
-    // MARK: - 1. Apariencia (tarjetas con franja degradada 1:1 con `10-ajustes` Windows)
+    // MARK: - 1. Cliente Remoto Saturn (conmuta toda la galería al servidor externo)
+
+    private var remoteServerSection: some View {
+        settingsCard(title: "Biblioteca remota — Servidor Saturn (LAN / Tailscale)", icon: "network") {
+            if store.isRemoteMode, let session = store.remoteSession {
+                HStack(spacing: 12) {
+                    HStack(spacing: 7) {
+                        Circle().fill(spec.greenDot).frame(width: 8, height: 8)
+                        Text("Conectado a \(store.remoteServerDisplayName)")
+                            .font(spec.bodyFont(size: 13, weight: .semibold))
+                            .foregroundStyle(palette.tx.color)
+                    }
+                    Text("\(store.remoteTotalCount) elementos · \(session.soloLectura ? "Solo lectura" : "Edición + GPU remota")")
+                        .font(spec.bodyFont(size: 11.5))
+                        .foregroundStyle(palette.mu.color)
+                    Spacer()
+                }
+
+                HStack(spacing: 8) {
+                    SaturnChipButton(
+                        title: "Ir a galería remota",
+                        systemImage: "photo.on.rectangle",
+                        isActive: true,
+                        spec: spec,
+                        action: onOpenGallery
+                    )
+                    if !session.soloLectura {
+                        SaturnChipButton(
+                            title: "Subir archivos al servidor…",
+                            systemImage: "arrow.up.doc",
+                            isActive: false,
+                            spec: spec,
+                            compact: true,
+                            action: pickFilesToUpload
+                        )
+                    }
+                    SaturnChipButton(
+                        title: "Desconectar y volver a local",
+                        systemImage: "xmark.circle",
+                        isActive: false,
+                        spec: spec,
+                        compact: true
+                    ) {
+                        store.disconnectRemote()
+                    }
+                }
+            } else {
+                HStack(spacing: 10) {
+                    TextField("Dirección IP o URL (p.ej. 192.168.68.72:8765 o Tailscale)", text: $remoteBaseURL)
+                        .textFieldStyle(.plain)
+                        .font(spec.bodyFont(size: 12))
+                        .foregroundStyle(palette.tx.color)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background {
+                            if spec.isNeumorphic {
+                                SaturnInsetSurface(spec: spec, radius: 10)
+                            } else {
+                                RoundedRectangle(cornerRadius: min(10, spec.innerCardRadius), style: .continuous)
+                                    .fill(spec.surfaceSoft)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: min(10, spec.innerCardRadius), style: .continuous)
+                                            .stroke(spec.borderColor, lineWidth: 1)
+                                    )
+                            }
+                        }
+
+                    SecureField("PIN", text: $remotePIN)
+                        .textFieldStyle(.plain)
+                        .font(spec.bodyFont(size: 12))
+                        .foregroundStyle(palette.tx.color)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .frame(width: 115)
+                        .background {
+                            if spec.isNeumorphic {
+                                SaturnInsetSurface(spec: spec, radius: 10)
+                            } else {
+                                RoundedRectangle(cornerRadius: min(10, spec.innerCardRadius), style: .continuous)
+                                    .fill(spec.surfaceSoft)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: min(10, spec.innerCardRadius), style: .continuous)
+                                            .stroke(spec.borderColor, lineWidth: 1)
+                                    )
+                            }
+                        }
+                        .onSubmit { connectRemoteNow() }
+
+                    SaturnChipButton(
+                        title: store.isConnectingRemote ? "Conectando…" : "Conectar",
+                        systemImage: "link",
+                        isActive: true,
+                        spec: spec
+                    ) {
+                        connectRemoteNow()
+                    }
+                    .opacity(store.isConnectingRemote ? 0.55 : 1)
+                }
+
+                if !store.savedRemoteProfiles.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Servidores guardados")
+                            .font(spec.bodyFont(size: 11, weight: .semibold))
+                            .foregroundStyle(palette.mu.color)
+                        ForEach(store.savedRemoteProfiles) { profile in
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(profile.name)
+                                        .font(spec.bodyFont(size: 12, weight: .semibold))
+                                        .foregroundStyle(palette.tx.color)
+                                    Text(profile.url)
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundStyle(palette.mu.color)
+                                }
+                                Spacer()
+                                SaturnChipButton(title: "Conectar", isActive: true, spec: spec, compact: true) {
+                                    remoteBaseURL = profile.url
+                                    store.connectRemote(baseURLString: profile.url, pin: remotePIN, existingToken: profile.token)
+                                }
+                                SaturnIconButton(systemImage: "xmark", help: "Eliminar perfil", spec: spec) {
+                                    store.removeSavedRemoteProfile(url: profile.url)
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(spec.surfaceSoft))
+                        }
+                    }
+                }
+            }
+
+            if let msg = store.remoteStatusMessage {
+                Text(msg)
+                    .font(spec.bodyFont(size: 11.5))
+                    .foregroundStyle(palette.mu.color)
+            }
+        }
+    }
+
+    // MARK: - 2. Catálogo local / externo (`catalog.db`) + cachés + optimización
+
+    private var storageSection: some View {
+        settingsCard(title: "Catálogo y cachés (local o disco externo)", icon: "cylinder.split.1x2") {
+            HStack(spacing: 8) {
+                Text(store.activeCatalogPath)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(palette.mu.color)
+                    .textSelection(.enabled)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer()
+                SaturnChipButton(
+                    title: "Mostrar en Finder",
+                    systemImage: "folder",
+                    isActive: false,
+                    spec: spec,
+                    compact: true
+                ) {
+                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: store.activeCatalogPath)])
+                }
+            }
+
+            HStack(spacing: 8) {
+                SaturnChipButton(
+                    title: "Abrir catalog.db externo…",
+                    systemImage: "externaldrive.badge.plus",
+                    isActive: true,
+                    spec: spec,
+                    compact: true,
+                    action: pickExternalCatalogDB
+                )
+                if store.activeCatalogPath != CatalogStore.defaultCatalogPath {
+                    SaturnChipButton(
+                        title: "Volver al predeterminado",
+                        systemImage: "arrow.uturn.backward",
+                        isActive: false,
+                        spec: spec,
+                        compact: true
+                    ) {
+                        store.resetCatalogToDefault()
+                    }
+                }
+                SaturnChipButton(
+                    title: "Sincronizar carpetas",
+                    systemImage: "arrow.triangle.2.circlepath",
+                    isActive: false,
+                    spec: spec,
+                    compact: true
+                ) {
+                    store.syncAllLinkedFoldersNow()
+                }
+                SaturnChipButton(
+                    title: "Optimizar catálogo",
+                    systemImage: "wrench.and.screwdriver",
+                    isActive: false,
+                    spec: spec,
+                    compact: true
+                ) {
+                    store.optimizeCatalogNow()
+                }
+                SaturnChipButton(
+                    title: "Limpiar caché (\(formatBytes(store.thumbnailCacheSizeBytes)))",
+                    systemImage: "trash",
+                    isActive: false,
+                    spec: spec,
+                    compact: true
+                ) {
+                    store.clearThumbnailDiskCache()
+                }
+            }
+
+            Text("Carpetas vinculadas: \(store.linkedFolders.count) · Archivos indexados: \(store.facets.active)")
+                .font(spec.bodyFont(size: 11.5))
+                .monospacedDigit()
+                .foregroundStyle(palette.mu.color)
+        }
+    }
+
+    // MARK: - 3. Apariencia (tarjetas con franja degradada 1:1 con `10-ajustes` Windows)
 
     private var appearanceSection: some View {
         settingsCard(title: "Apariencia · Cinco temas en claro y oscuro", icon: "paintpalette") {
@@ -137,7 +352,7 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - 1b. Calibración en vivo de HyperGlass (`themes.css` `.hg-tuning`)
+    // MARK: - 3b. Calibración en vivo de HyperGlass
 
     private var hyperGlassTuningSection: some View {
         settingsCard(title: "Calibración HyperGlass en vivo", icon: "sparkles") {
@@ -191,7 +406,7 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - 2. Hardware y perfil M1 8 GB (§2.2)
+    // MARK: - 4. Hardware Apple Silicon
 
     private var hardwareSection: some View {
         settingsCard(title: "Perfil de hardware Apple Silicon (§2.2)", icon: "cpu") {
@@ -231,152 +446,6 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - 3. Cliente Remoto Saturn (PC RTX 5070 Ti vía LAN / Tailscale, §6 y §7 M7)
-
-    private var remoteServerSection: some View {
-        settingsCard(title: "Cliente Remoto Saturn — PC RTX 5070 Ti (§6)", icon: "network") {
-            HStack(spacing: 10) {
-                TextField("URL del servidor (p.ej. http://192.168.68.72:8765)", text: $remoteBaseURL)
-                    .textFieldStyle(.plain)
-                    .font(spec.bodyFont(size: 12))
-                    .foregroundStyle(palette.tx.color)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background {
-                        if spec.isNeumorphic {
-                            SaturnInsetSurface(spec: spec, radius: 10)
-                        } else {
-                            RoundedRectangle(cornerRadius: min(10, spec.innerCardRadius), style: .continuous)
-                                .fill(spec.surfaceSoft)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: min(10, spec.innerCardRadius), style: .continuous)
-                                        .stroke(spec.borderColor, lineWidth: 1)
-                                )
-                        }
-                    }
-
-                SecureField("PIN", text: $remotePIN)
-                    .textFieldStyle(.plain)
-                    .font(spec.bodyFont(size: 12))
-                    .foregroundStyle(palette.tx.color)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .frame(width: 110)
-                    .background {
-                        if spec.isNeumorphic {
-                            SaturnInsetSurface(spec: spec, radius: 10)
-                        } else {
-                            RoundedRectangle(cornerRadius: min(10, spec.innerCardRadius), style: .continuous)
-                                .fill(spec.surfaceSoft)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: min(10, spec.innerCardRadius), style: .continuous)
-                                        .stroke(spec.borderColor, lineWidth: 1)
-                                )
-                        }
-                    }
-
-                SaturnChipButton(
-                    title: isConnectingRemote ? "Conectando…" : "Conectar",
-                    systemImage: "link",
-                    isActive: true,
-                    spec: spec
-                ) {
-                    guard !isConnectingRemote, !remoteBaseURL.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-                    connectToRemoteServer()
-                }
-                .opacity((isConnectingRemote || remoteBaseURL.trimmingCharacters(in: .whitespaces).isEmpty) ? 0.55 : 1)
-
-                if remoteSession?.authenticated == true {
-                    SaturnChipButton(title: "Desconectar", isActive: false, spec: spec, compact: true) {
-                        disconnectRemote()
-                    }
-                }
-            }
-
-            if let session = remoteSession, session.authenticated {
-                HStack(spacing: 10) {
-                    Label("Conectado como \(session.name ?? "Saturn")", systemImage: "checkmark.circle.fill")
-                        .font(spec.bodyFont(size: 12, weight: .semibold))
-                        .foregroundStyle(palette.acc1.color)
-                    Text(session.soloLectura ? "Solo lectura" : "Lectura y escritura")
-                        .font(spec.bodyFont(size: 11))
-                        .foregroundStyle(palette.mu.color)
-                    Spacer()
-                    SaturnChipButton(
-                        title: "Cargar galería remota",
-                        systemImage: "photo.on.rectangle",
-                        isActive: true,
-                        spec: spec,
-                        compact: true,
-                        action: loadRemoteGalleryPreview
-                    )
-                }
-            }
-
-            if let remoteStatusText {
-                Text(remoteStatusText)
-                    .font(spec.bodyFont(size: 11.5))
-                    .foregroundStyle(palette.mu.color)
-            }
-
-            if !remoteItems.isEmpty {
-                Divider().overlay(spec.dividerColor)
-                Text("Elementos remotos (\(remoteItems.count)) — clic para reproducir por streaming:")
-                    .font(spec.bodyFont(size: 11, weight: .semibold))
-                    .foregroundStyle(palette.mu.color)
-                VStack(spacing: 4) {
-                    ForEach(Array(remoteItems.prefix(20).enumerated()), id: \.element.id) { idx, item in
-                        Button(action: { openRemoteInViewer(startIndex: idx) }) {
-                            HStack(spacing: 8) {
-                                Image(systemName: item.isVideo ? "play.circle.fill" : "photo")
-                                    .foregroundStyle(palette.acc1.color)
-                                Text(item.title)
-                                    .font(spec.bodyFont(size: 12))
-                                    .foregroundStyle(palette.tx.color)
-                                    .lineLimit(1)
-                                Spacer()
-                                Text(item.isVideo ? "Streaming" : "Remoto")
-                                    .font(spec.bodyFont(size: 10, weight: .medium))
-                                    .foregroundStyle(palette.mu.color)
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(spec.surfaceSoft))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-        }
-    }
-
-    // MARK: - 4. Catálogo y carpetas
-
-    private var storageSection: some View {
-        settingsCard(title: "Catálogo local (catalog.db)", icon: "cylinder.split.1x2") {
-            HStack {
-                Text(CatalogStore.defaultCatalogPath)
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(palette.mu.color)
-                    .textSelection(.enabled)
-                Spacer()
-                SaturnChipButton(
-                    title: "Mostrar en Finder",
-                    systemImage: "folder",
-                    isActive: false,
-                    spec: spec,
-                    compact: true
-                ) {
-                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: CatalogStore.defaultCatalogPath)])
-                }
-            }
-            Text("Carpetas vinculadas: \(store.linkedFolders.count) · Archivos indexados: \(store.facets.active)")
-                .font(spec.bodyFont(size: 11.5))
-                .monospacedDigit()
-                .foregroundStyle(palette.mu.color)
-        }
-    }
-
     private func settingsCard<Content: View>(
         title: String,
         icon: String,
@@ -393,91 +462,37 @@ struct SettingsView: View {
         .saturnPanel(spec, radius: spec.innerCardRadius)
     }
 
-    // MARK: - Acciones remotas
+    // MARK: - Acciones
 
-    private func connectToRemoteServer() {
-        isConnectingRemote = true
-        remoteStatusText = "Conectando con \(remoteBaseURL)…"
-        let urlStr = remoteBaseURL
-        let pin = remotePIN
-        Task {
-            do {
-                let client = try SaturnRemoteClient(baseURLString: urlStr)
-                let session: RemoteAuthSession
-                if pin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    session = try await client.authStatus()
-                } else {
-                    session = try await client.login(pin: pin)
-                }
-                await MainActor.run {
-                    remoteClient = client
-                    remoteSession = session
-                    isConnectingRemote = false
-                    remoteStatusText = session.authenticated
-                        ? "Sesión remota activa."
-                        : "Servidor accesible pero requiere PIN de acceso."
-                }
-            } catch {
-                await MainActor.run {
-                    isConnectingRemote = false
-                    remoteStatusText = error.localizedDescription
-                }
-            }
-        }
+    private func connectRemoteNow() {
+        guard !store.isConnectingRemote else { return }
+        store.connectRemote(baseURLString: remoteBaseURL, pin: remotePIN)
     }
 
-    private func disconnectRemote() {
-        let client = remoteClient
-        Task {
-            try? await client?.logout()
-            await MainActor.run {
-                remoteClient = nil
-                remoteSession = nil
-                remoteItems = []
-                remoteStatusText = "Desconectado del servidor remoto."
-            }
-        }
+    private func pickExternalCatalogDB() {
+        let panel = NSOpenPanel()
+        panel.title = "Elegir catálogo SQLite externo (catalog.db)"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [
+            UTType(filenameExtension: "db") ?? .data,
+            UTType(filenameExtension: "sqlite") ?? .data,
+            UTType(filenameExtension: "sqlite3") ?? .data,
+        ]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        store.switchCatalog(toPath: url.path)
     }
 
-    private func loadRemoteGalleryPreview() {
-        guard let client = remoteClient else { return }
-        remoteStatusText = "Consultando /_api/listar…"
-        Task {
-            do {
-                let items = try await client.fetchRemoteGallery(limit: 120, offset: 0)
-                await MainActor.run {
-                    remoteItems = items
-                    remoteStatusText = "Cargados \(items.count) elementos remotos."
-                }
-            } catch {
-                await MainActor.run {
-                    remoteStatusText = error.localizedDescription
-                }
-            }
-        }
-    }
-
-    private func openRemoteInViewer(startIndex: Int) {
-        let details: [ViewerItemDetail] = remoteItems.map { item in
-            ViewerItemDetail(
-                id: item.id,
-                fileId: item.fileId,
-                title: item.title,
-                path: item.path,
-                url: item.isVideo ? item.videoURL : item.thumbnailURL,
-                kind: item.isVideo ? .video : .photo,
-                width: item.width,
-                height: item.height,
-                durationSeconds: item.duration,
-                aspect: {
-                    if let w = item.width, let h = item.height, w > 0, h > 0 {
-                        return CGFloat(h) / CGFloat(w)
-                    }
-                    return 1
-                }()
-            )
-        }
-        onOpenRemoteItemsInViewer(details, startIndex)
+    private func pickFilesToUpload() {
+        let panel = NSOpenPanel()
+        panel.title = "Subir fotos o vídeos al servidor Saturn"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = [.image, .movie, .video, .audiovisualContent]
+        guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
+        store.uploadFilesToRemote(panel.urls)
     }
 
     private func openCustomThemesFolder() {
@@ -486,5 +501,14 @@ struct SettingsView: View {
         let dir = base.appendingPathComponent("Saturn/themes/custom", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         NSWorkspace.shared.open(dir)
+    }
+
+    private func formatBytes(_ bytes: Int64) -> String {
+        let b = Double(max(0, bytes))
+        let gib = Double(1 << 30)
+        let mib = Double(1 << 20)
+        if b >= gib { return String(format: "%.2f GB", b / gib) }
+        if b >= mib { return String(format: "%.1f MB", b / mib) }
+        return "\(bytes / 1024) KB"
     }
 }

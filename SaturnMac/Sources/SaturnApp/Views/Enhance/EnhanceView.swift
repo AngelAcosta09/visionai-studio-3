@@ -14,6 +14,8 @@ import SaturnStorage
 struct EnhanceView: View {
     @ObservedObject var store: CatalogStore
     let spec: SaturnThemeSpec
+    var initialURL: URL? = nil
+    var initialFileId: Int? = nil
 
     private var palette: ThemePalette { spec.palette }
 
@@ -45,6 +47,16 @@ struct EnhanceView: View {
                 Rectangle().fill(spec.borderColor).frame(width: 1)
                 inspectorPane
                     .frame(width: 300)
+            }
+        }
+        .onAppear {
+            if let initialURL, sourceURL != initialURL {
+                loadSource(url: initialURL, fileId: initialFileId)
+            }
+        }
+        .onChange(of: initialURL) { _, newURL in
+            if let newURL {
+                loadSource(url: newURL, fileId: initialFileId)
             }
         }
     }
@@ -368,7 +380,12 @@ struct EnhanceView: View {
     private func runEnhancement() {
         guard let url = sourceURL else { return }
         if profile == .remoteSeedVR2 && !profile.isSupportedLocally(for: hardware) {
-            statusText = "SeedVR2 está deshabilitado en local en M1 8 GB (§2.3). Conecta tu PC RTX 5070 Ti en Ajustes → Cliente Remoto."
+            if store.isRemoteMode, let fid = sourceFileId {
+                store.triggerRemoteEnhance(fileId: fid, profile: "seedvr2")
+                statusText = "Trabajo SeedVR2 enviado a tu servidor remoto RTX 5070 Ti."
+                return
+            }
+            statusText = "SeedVR2 está deshabilitado en local en M1 8 GB (§2.3). Conecta tu PC RTX 5070 Ti en Ajustes → Biblioteca remota."
             store.showToast("Conecta el Servidor Remoto RTX 5070 Ti en Ajustes para SeedVR2")
             return
         }

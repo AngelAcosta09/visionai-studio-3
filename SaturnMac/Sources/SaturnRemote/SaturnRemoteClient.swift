@@ -1,16 +1,15 @@
 import Foundation
 import SaturnCore
 
-// Hito M7 (§6 y §7): cliente HTTP nativo compatible 1:1 con `saturn_server.py` (PC RTX 5070 Ti
-// vía LAN o Tailscale).
-//
-// Contrato literal de §6 (nunca inventar endpoints):
+// Hito M7 (§6 y §7) + Paridad 1:1 con `src/visionai/gui_web/saturn_server.py` y `api.py`:
 //  - GET  /_auth/status    (Authorization: Bearer <token>)
-//  - POST /_auth/login     ({"clave": "<PIN>"} → token + nombre + permisos)
+//  - POST /_auth/login     ({"clave": "<PIN>", "dispositivo": "Saturn Escritorio (macOS)"})
 //  - POST /_auth/logout
-//  - POST /_api/<metodo>   ({"args": [...]})
-//  - POST /_upload         (X-Saturn-Filename, X-Saturn-Folder)
-//  - GET  thumbs_base / video_src (streaming directo en AVPlayer con HTTP Range / HLS)
+//  - POST /_api/<metodo>   ({"args": [...]}) -> envuelve en {"ok": true, "result": ...}
+//  - Cabecera `X-Saturn-Client: desktop` para recibir URLs completas `http://<host>/...`
+//  - GET  /_api/thumbs_base -> prefijo de miniaturas `<thumbsBase><id>?tam=360`
+//  - POST /_api/video_src   -> URL directa de streaming `AVPlayer` (HTTP Range / HLS)
+//  - POST /_upload          (X-Saturn-Filename, X-Saturn-Folder)
 
 public struct RemoteAuthSession: Sendable, Equatable, Codable {
     public let authenticated: Bool
@@ -34,16 +33,33 @@ public struct RemoteAuthSession: Sendable, Equatable, Codable {
     }
 }
 
+public struct RemoteServerProfile: Identifiable, Sendable, Equatable, Codable {
+    public var id: String { url }
+    public var name: String
+    public var url: String
+    public var token: String?
+
+    public init(name: String, url: String, token: String? = nil) {
+        self.name = name
+        self.url = url
+        self.token = token
+    }
+}
+
 public struct RemoteGalleryItem: Identifiable, Sendable, Equatable {
     public let id: String
     public let fileId: Int?
     public let title: String
     public let path: String
     public let isVideo: Bool
+    public let favorite: Bool
     public let width: Int?
     public let height: Int?
+    public let sizeBytes: Int?
     public let duration: Double?
+    public let tematica: String?
     public let thumbnailURL: URL?
+    public let fullImageURL: URL?
     public let videoURL: URL?
 
     public init(
@@ -52,10 +68,14 @@ public struct RemoteGalleryItem: Identifiable, Sendable, Equatable {
         title: String,
         path: String,
         isVideo: Bool,
+        favorite: Bool = false,
         width: Int? = nil,
         height: Int? = nil,
+        sizeBytes: Int? = nil,
         duration: Double? = nil,
+        tematica: String? = nil,
         thumbnailURL: URL? = nil,
+        fullImageURL: URL? = nil,
         videoURL: URL? = nil
     ) {
         self.id = id
@@ -63,11 +83,60 @@ public struct RemoteGalleryItem: Identifiable, Sendable, Equatable {
         self.title = title
         self.path = path
         self.isVideo = isVideo
+        self.favorite = favorite
         self.width = width
         self.height = height
+        self.sizeBytes = sizeBytes
         self.duration = duration
+        self.tematica = tematica
         self.thumbnailURL = thumbnailURL
+        self.fullImageURL = fullImageURL
         self.videoURL = videoURL
+    }
+}
+
+public struct RemoteGalleryPage: Sendable, Equatable {
+    public let items: [RemoteGalleryItem]
+    public let total: Int
+
+    public init(items: [RemoteGalleryItem], total: Int) {
+        self.items = items
+        self.total = total
+    }
+}
+
+public struct RemoteAlbumSummary: Identifiable, Sendable, Equatable {
+    public let id: Int
+    public let name: String
+    public let count: Int
+    public let coverThumbnailURL: URL?
+
+    public init(id: Int, name: String, count: Int, coverThumbnailURL: URL? = nil) {
+        self.id = id
+        self.name = name
+        self.count = count
+        self.coverThumbnailURL = coverThumbnailURL
+    }
+}
+
+public struct RemotePersonSummary: Identifiable, Sendable, Equatable {
+    public let id: Int
+    public let name: String?
+    public let fileCount: Int
+    public let coverThumbnailURL: URL?
+
+    public var displayName: String {
+        if let n = name?.trimmingCharacters(in: .whitespacesAndNewlines), !n.isEmpty {
+            return n
+        }
+        return "Persona #\(id)"
+    }
+
+    public init(id: Int, name: String?, fileCount: Int, coverThumbnailURL: URL? = nil) {
+        self.id = id
+        self.name = name
+        self.fileCount = fileCount
+        self.coverThumbnailURL = coverThumbnailURL
     }
 }
 
@@ -76,6 +145,7 @@ public enum SaturnRemoteError: Error, CustomStringConvertible, Equatable {
     case httpStatus(Int, String)
     case unauthorized
     case malformedResponse(String)
+    case serverError(String)
 
     public var description: String {
         switch self {
@@ -83,6 +153,7 @@ public enum SaturnRemoteError: Error, CustomStringConvertible, Equatable {
         case .httpStatus(let code, let msg): return "Servidor remoto HTTP \(code): \(msg)"
         case .unauthorized: return "Sesión remota no autenticada o PIN incorrecto."
         case .malformedResponse(let why): return "Respuesta remota inválida: \(why)"
+        case .serverError(let msg): return msg
         }
     }
 }
@@ -91,15 +162,26 @@ public actor SaturnRemoteClient {
     public private(set) var baseURL: URL
     public private(set) var token: String?
     public private(set) var sessionInfo: RemoteAuthSession?
+    public private(set) var cachedThumbsBase: String = ""
     private let urlSession: URLSession
 
     public init(baseURLString: String, token: String? = nil, urlSession: URLSession = .shared) throws {
-        let trimmed = baseURLString.trimmingCharacters(in: .whitespacesAndNewlines)
-        let normalized = trimmed.hasSuffix("/") ? String(trimmed.dropLast()) : trimmed
-        guard let url = URL(string: normalized),
+        var trimmed = baseURLString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw SaturnRemoteError.invalidBaseURL(baseURLString)
+        }
+        // Igual que `remote_bridge.js` (`_normalizarUrl`): si el usuario escribe `192.168.1.50:8765`,
+        // anteponemos `http://` automáticamente; pero rechazamos esquemas no HTTP como `ftp://`.
+        if !trimmed.contains("://") {
+            trimmed = "http://" + trimmed
+        }
+        while trimmed.hasSuffix("/") {
+            trimmed.removeLast()
+        }
+        guard let url = URL(string: trimmed),
               let scheme = url.scheme?.lowercased(),
               (scheme == "http" || scheme == "https"),
-              url.host != nil
+              let host = url.host, !host.isEmpty
         else {
             throw SaturnRemoteError.invalidBaseURL(baseURLString)
         }
@@ -110,6 +192,7 @@ public actor SaturnRemoteClient {
 
     public func setToken(_ newToken: String?) {
         self.token = newToken
+        self.cachedThumbsBase = ""
     }
 
     // MARK: - Autenticación (§6)
@@ -119,8 +202,8 @@ public actor SaturnRemoteClient {
         let req = makeRequest(path: "/_auth/status", method: "GET")
         let (data, _) = try await perform(req)
         let dict = try decodeJSONObject(data)
-        let auth = (dict["autenticado"] as? Bool) ?? (dict["authenticated"] as? Bool) ?? (dict["ok"] as? Bool) ?? false
-        let name = (dict["nombre"] as? String) ?? (dict["name"] as? String)
+        let auth = (dict["autenticado"] as? Bool) ?? (dict["authenticated"] as? Bool) ?? false
+        let name = (dict["nombre_servidor"] as? String) ?? (dict["nombre"] as? String) ?? (dict["name"] as? String)
         let soloLectura = (dict["solo_lectura"] as? Bool) ?? true
         let permiteBorrar = (dict["permite_borrar_disco"] as? Bool) ?? false
         let session = RemoteAuthSession(
@@ -130,19 +213,26 @@ public actor SaturnRemoteClient {
         return session
     }
 
-    /// `POST /_auth/login` con `{"clave": "<PIN>"}`
+    /// `POST /_auth/login` con `{"clave": "<PIN>", "dispositivo": "Saturn Escritorio (macOS)"}`
     public func login(pin: String) async throws -> RemoteAuthSession {
         var req = makeRequest(path: "/_auth/login", method: "POST")
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONSerialization.data(withJSONObject: ["clave": pin])
+        req.httpBody = try JSONSerialization.data(withJSONObject: [
+            "clave": pin.trimmingCharacters(in: .whitespacesAndNewlines),
+            "dispositivo": "Saturn Escritorio (macOS)",
+        ])
 
         let (data, _) = try await perform(req)
         let dict = try decodeJSONObject(data)
         guard let receivedToken = (dict["token"] as? String), !receivedToken.isEmpty else {
+            if let msg = dict["mensaje"] as? String, !msg.isEmpty {
+                throw SaturnRemoteError.serverError(msg)
+            }
             throw SaturnRemoteError.unauthorized
         }
         self.token = receivedToken
-        let name = (dict["nombre"] as? String) ?? (dict["name"] as? String)
+        self.cachedThumbsBase = ""
+        let name = (dict["nombre_servidor"] as? String) ?? (dict["nombre"] as? String) ?? (dict["name"] as? String)
         let soloLectura = (dict["solo_lectura"] as? Bool) ?? false
         let permiteBorrar = (dict["permite_borrar_disco"] as? Bool) ?? false
         let session = RemoteAuthSession(
@@ -158,9 +248,10 @@ public actor SaturnRemoteClient {
         _ = try? await perform(req)
         self.token = nil
         self.sessionInfo = nil
+        self.cachedThumbsBase = ""
     }
 
-    // MARK: - Llamadas JSON `/_api/<metodo>` (§6)
+    // MARK: - Llamadas JSON `/_api/<metodo>` (§6 + `saturn_server.py`)
 
     /// Invoca `POST /_api/<metodo>` con cuerpo `{"args": [...]}` y devuelve el JSON crudo (`Data`).
     public func invokeAPIRaw(method: String, args: [Any] = []) async throws -> Data {
@@ -171,35 +262,228 @@ public actor SaturnRemoteClient {
         return data
     }
 
-    /// Invoca `/_api/listar` y traduce los ítems con sus URLs directas de miniatura y vídeo streaming.
-    public func fetchRemoteGallery(limit: Int = 120, offset: Int = 0) async throws -> [RemoteGalleryItem] {
-        let data = try await invokeAPIRaw(method: "listar", args: [["limit": limit, "offset": offset]])
-        let root = try decodeJSONObject(data)
-        let thumbsBase = (root["thumbs_base"] as? String) ?? ""
+    /// Invoca `/_api/<metodo>` y desempaqueta automáticamente `{"ok": true, "result": ...}` de
+    /// `saturn_server.py` (o devuelve la raíz plana si el mock/servidor responde sin envoltorio).
+    private func invokeAPIUnwrapped(method: String, args: [Any] = []) async throws -> Any {
+        let data = try await invokeAPIRaw(method: method, args: args)
+        let parsed = try JSONSerialization.jsonObject(with: data)
+        if let dict = parsed as? [String: Any] {
+            if let ok = dict["ok"] as? Bool, !ok {
+                let errMsg = (dict["error"] as? String) ?? (dict["mensaje"] as? String) ?? "Error remoto en \(method)"
+                throw SaturnRemoteError.serverError(errMsg)
+            }
+            if let result = dict["result"] {
+                return result
+            }
+            return dict
+        }
+        return parsed
+    }
+
+    /// Obtiene y cachea el prefijo oficial `/thumb/<mediaToken>/` de `api_media.py`.
+    public func ensureThumbsBase() async -> String {
+        if !cachedThumbsBase.isEmpty { return cachedThumbsBase }
+        if let res = try? await invokeAPIUnwrapped(method: "thumbs_base", args: []) {
+            if let str = res as? String, !str.isEmpty {
+                cachedThumbsBase = normalizePrefixURL(str)
+                return cachedThumbsBase
+            }
+        }
+        return ""
+    }
+
+    private func normalizePrefixURL(_ raw: String) -> String {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { return "" }
+        if !s.hasPrefix("http://") && !s.hasPrefix("https://") {
+            s = baseURL.absoluteString + (s.hasPrefix("/") ? s : "/" + s)
+        }
+        if !s.hasSuffix("/") { s += "/" }
+        return s
+    }
+
+    /// Invoca `/_api/listar` (compatible tanto con `api.py` español como con mocks en inglés).
+    public func fetchRemoteGalleryPage(
+        limit: Int = 240,
+        offset: Int = 0,
+        onlyFavorites: Bool = false,
+        mediaFilter: String? = nil, // "imagen" | "video" | nil
+        sort: String = "recientes",
+        query: String = "",
+        albumId: Int? = nil,
+        personId: Int? = nil
+    ) async throws -> RemoteGalleryPage {
+        var filtros: [String: Any] = [
+            "limite": max(1, min(limit, 1000)),
+            "limit": max(1, min(limit, 1000)),
+            "offset": max(0, offset),
+            "orden": sort,
+        ]
+        if onlyFavorites { filtros["favoritos"] = true }
+        if let mediaFilter { filtros["tipo"] = mediaFilter }
+        let trimmedQ = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedQ.isEmpty { filtros["q"] = trimmedQ }
+        if let albumId { filtros["album_id"] = albumId }
+        if let personId { filtros["persona_id"] = personId }
+
+        let unwrapped = try await invokeAPIUnwrapped(method: "listar", args: [filtros])
+        guard let root = unwrapped as? [String: Any] else {
+            throw SaturnRemoteError.malformedResponse("Se esperaba objeto en /_api/listar")
+        }
+
+        var thumbsBase = (root["thumbs_base"] as? String) ?? ""
+        if thumbsBase.isEmpty {
+            thumbsBase = await ensureThumbsBase()
+        } else {
+            thumbsBase = normalizePrefixURL(thumbsBase)
+            cachedThumbsBase = thumbsBase
+        }
+        let imgBase = thumbsBase.replacingOccurrences(of: "/thumb/", with: "/img/")
+        let mediaBase = thumbsBase.replacingOccurrences(of: "/thumb/", with: "/media/")
+
         let rawItems = (root["items"] as? [[String: Any]]) ?? (root["files"] as? [[String: Any]]) ?? []
+        let total = (root["total"] as? NSNumber)?.intValue ?? rawItems.count
 
-        return rawItems.enumerated().map { idx, item in
+        let items: [RemoteGalleryItem] = rawItems.enumerated().map { idx, item in
             let fid = (item["id"] as? NSNumber)?.intValue
-            let path = (item["path"] as? String) ?? ""
-            let title = (item["name"] as? String) ?? (path.isEmpty ? "Remoto #\(idx + 1)" : URL(fileURLWithPath: path).lastPathComponent)
-            let isVideo = ((item["is_video"] as? NSNumber)?.intValue ?? 0) == 1 || (item["is_video"] as? Bool == true)
-            let thumbStr = (item["thumb"] as? String) ?? (item["thumb_url"] as? String)
-            let videoStr = (item["video_src"] as? String) ?? (item["video_url"] as? String)
+            let path = (item["ruta"] as? String) ?? (item["path"] as? String) ?? ""
+            let title = (item["nombre"] as? String)
+                ?? (item["name"] as? String)
+                ?? (path.isEmpty ? "Remoto #\(idx + 1)" : URL(fileURLWithPath: path).lastPathComponent)
+            let isVideo: Bool = {
+                if let b = item["video"] as? Bool { return b }
+                if let b = item["is_video"] as? Bool { return b }
+                if let n = item["is_video"] as? NSNumber { return n.intValue == 1 }
+                if let n = item["video"] as? NSNumber { return n.intValue == 1 }
+                return false
+            }()
+            let favorite: Bool = {
+                if let b = item["favorito"] as? Bool { return b }
+                if let b = item["favorite"] as? Bool { return b }
+                if let n = item["favorito"] as? NSNumber { return n.intValue == 1 }
+                return false
+            }()
+            let width = (item["ancho"] as? NSNumber)?.intValue ?? (item["width"] as? NSNumber)?.intValue
+            let height = (item["alto"] as? NSNumber)?.intValue ?? (item["height"] as? NSNumber)?.intValue
+            let sizeBytes = (item["peso"] as? NSNumber)?.intValue ?? (item["size"] as? NSNumber)?.intValue
+            let duration = (item["duracion"] as? NSNumber)?.doubleValue ?? (item["duration"] as? NSNumber)?.doubleValue
+            let tematica = (item["tematica"] as? String) ?? (item["categoria"] as? String)
 
-            let thumbURL = resolveMediaURL(thumbStr, prefix: thumbsBase)
-            let videoURL = resolveMediaURL(videoStr, prefix: "")
+            let explicitThumb = (item["thumb"] as? String) ?? (item["thumb_url"] as? String)
+            let explicitVideo = (item["video_src"] as? String) ?? (item["video_url"] as? String)
+
+            let thumbURL: URL? = {
+                if let explicitThumb, !explicitThumb.isEmpty {
+                    return resolveMediaURL(explicitThumb, prefix: thumbsBase)
+                }
+                if let fid, !thumbsBase.isEmpty {
+                    return URL(string: "\(thumbsBase)\(fid)?tam=360")
+                }
+                return nil
+            }()
+
+            let fullImageURL: URL? = {
+                if !isVideo, let fid, !imgBase.isEmpty, imgBase != thumbsBase {
+                    return URL(string: "\(imgBase)\(fid)")
+                }
+                return thumbURL
+            }()
+
+            let videoURL: URL? = {
+                if let explicitVideo, !explicitVideo.isEmpty {
+                    return resolveMediaURL(explicitVideo, prefix: "")
+                }
+                if isVideo, let fid, !mediaBase.isEmpty, mediaBase != thumbsBase {
+                    return URL(string: "\(mediaBase)\(fid)")
+                }
+                return nil
+            }()
+
             return RemoteGalleryItem(
                 id: "remote-\(fid ?? idx)",
                 fileId: fid,
                 title: title,
                 path: path,
                 isVideo: isVideo,
-                width: (item["width"] as? NSNumber)?.intValue,
-                height: (item["height"] as? NSNumber)?.intValue,
-                duration: (item["duration"] as? NSNumber)?.doubleValue,
+                favorite: favorite,
+                width: width,
+                height: height,
+                sizeBytes: sizeBytes,
+                duration: duration,
+                tematica: tematica,
                 thumbnailURL: thumbURL,
-                videoURL: videoURL)
+                fullImageURL: fullImageURL,
+                videoURL: videoURL
+            )
         }
+        return RemoteGalleryPage(items: items, total: total)
+    }
+
+    /// Compatibilidad directa con la firma existente (`M7EnhanceRemoteTests`).
+    public func fetchRemoteGallery(limit: Int = 120, offset: Int = 0) async throws -> [RemoteGalleryItem] {
+        try await fetchRemoteGalleryPage(limit: limit, offset: offset).items
+    }
+
+    /// Resuelve la URL de reproducción óptima de un vídeo remoto (`/_api/video_src`).
+    public func fetchRemoteVideoURL(fileId: Int) async -> URL? {
+        guard let res = try? await invokeAPIUnwrapped(method: "video_src", args: [fileId]) as? [String: Any] else {
+            return nil
+        }
+        let raw = (res["src"] as? String) ?? (res["stream_url"] as? String)
+        return resolveMediaURL(raw, prefix: "")
+    }
+
+    /// Lista álbumes remotos (`/_api/albums_lista`).
+    public func fetchRemoteAlbums() async throws -> [RemoteAlbumSummary] {
+        let thumbsBase = await ensureThumbsBase()
+        let res = try await invokeAPIUnwrapped(method: "albums_lista", args: [])
+        guard let list = res as? [[String: Any]] else { return [] }
+        return list.compactMap { row in
+            guard let id = (row["id"] as? NSNumber)?.intValue else { return nil }
+            let name = (row["nombre"] as? String) ?? (row["name"] as? String) ?? "Álbum #\(id)"
+            let count = (row["n"] as? NSNumber)?.intValue ?? 0
+            let coverId = (row["portada_id"] as? NSNumber)?.intValue
+            let coverURL = (coverId != nil && !thumbsBase.isEmpty) ? URL(string: "\(thumbsBase)\(coverId!)?tam=360") : nil
+            return RemoteAlbumSummary(id: id, name: name, count: count, coverThumbnailURL: coverURL)
+        }
+    }
+
+    /// Lista personas remotas (`/_api/personas_lista`).
+    public func fetchRemotePersons() async throws -> [RemotePersonSummary] {
+        let thumbsBase = await ensureThumbsBase()
+        let res = try await invokeAPIUnwrapped(method: "personas_lista", args: [])
+        guard let list = res as? [[String: Any]] else { return [] }
+        return list.compactMap { row in
+            guard let id = (row["id"] as? NSNumber)?.intValue else { return nil }
+            let name = (row["nombre"] as? String) ?? (row["name"] as? String)
+            let count = (row["archivos"] as? NSNumber)?.intValue ?? (row["n"] as? NSNumber)?.intValue ?? 0
+            let coverId = (row["portada_id"] as? NSNumber)?.intValue ?? (row["portada"] as? NSNumber)?.intValue
+            let coverURL = (coverId != nil && !thumbsBase.isEmpty) ? URL(string: "\(thumbsBase)\(coverId!)?tam=360") : nil
+            return RemotePersonSummary(id: id, name: name, fileCount: count, coverThumbnailURL: coverURL)
+        }
+    }
+
+    /// Marca favoritos remotamente (`/_api/favorito`).
+    public func setRemoteFavorite(fileIds: [Int], favorite: Bool) async throws {
+        _ = try await invokeAPIUnwrapped(method: "favorito", args: [fileIds, favorite])
+    }
+
+    /// Envía archivos a la papelera remota (`/_api/papelera`).
+    public func moveRemoteToTrash(fileIds: [Int]) async throws {
+        _ = try await invokeAPIUnwrapped(method: "papelera", args: [fileIds])
+    }
+
+    /// Descarga binarios (miniatura o foto completa) adjuntando el token de sesión.
+    public func fetchMediaData(from url: URL) async throws -> Data {
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.timeoutInterval = 25
+        req.setValue("desktop", forHTTPHeaderField: "X-Saturn-Client")
+        if let token, !token.isEmpty {
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        let (data, _) = try await perform(req)
+        return data
     }
 
     /// Lanza un trabajo de Mejora IA (Real-ESRGAN / SeedVR2) en la RTX 5070 Ti remota (`/_api/mejora_lanzar`).
@@ -214,9 +498,11 @@ public actor SaturnRemoteClient {
         let payload = try Data(contentsOf: fileURL)
         var req = makeRequest(path: "/_upload", method: "POST")
         req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
-        req.setValue(fileURL.lastPathComponent, forHTTPHeaderField: "X-Saturn-Filename")
+        let encodedName = fileURL.lastPathComponent.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? fileURL.lastPathComponent
+        req.setValue(encodedName, forHTTPHeaderField: "X-Saturn-Filename")
         if !targetFolder.isEmpty {
-            req.setValue(targetFolder, forHTTPHeaderField: "X-Saturn-Folder")
+            let encodedFolder = targetFolder.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? targetFolder
+            req.setValue(encodedFolder, forHTTPHeaderField: "X-Saturn-Folder")
         }
         req.httpBody = payload
         let (data, _) = try await perform(req)
@@ -229,7 +515,9 @@ public actor SaturnRemoteClient {
         let fullURL = URL(string: baseURL.absoluteString + path) ?? baseURL
         var req = URLRequest(url: fullURL)
         req.httpMethod = method
-        req.timeoutInterval = 30
+        req.timeoutInterval = 25
+        req.setValue("desktop", forHTTPHeaderField: "X-Saturn-Client")
+        req.setValue("Saturn-Desktop/3.2 (macOS)", forHTTPHeaderField: "User-Agent")
         if let token, !token.isEmpty {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
@@ -258,7 +546,7 @@ public actor SaturnRemoteClient {
         return obj
     }
 
-    /// Resuelve URLs absolutas o relativas devueltas por el servidor añadiendo token si aplica.
+    /// Resuelve URLs absolutas o relativas devueltas por el servidor.
     public func resolveMediaURL(_ raw: String?, prefix: String) -> URL? {
         guard let raw, !raw.isEmpty else { return nil }
         if raw.hasPrefix("http://") || raw.hasPrefix("https://") {
