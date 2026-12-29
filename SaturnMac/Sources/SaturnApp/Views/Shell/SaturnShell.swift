@@ -27,10 +27,10 @@ struct SaturnShell: View {
 
     @AppStorage("saturn.theme.kind") private var storedKind: String = SaturnTheme.defaultSelection.kind.rawValue
     @AppStorage("saturn.theme.mode") private var storedMode: String = SaturnTheme.defaultSelection.mode.rawValue
-    @AppStorage("saturn.hg.frost") private var hgFrost: Double = 0.35
-    @AppStorage("saturn.hg.tint") private var hgTint: Double = 0.18
-    @AppStorage("saturn.hg.refract") private var hgRefract: Double = 0.82
-    @AppStorage("saturn.hg.veil") private var hgVeil: Double = 0.18
+    @AppStorage("saturn.hg.frost") private var hgFrost: Double = 0.25
+    @AppStorage("saturn.hg.tint") private var hgTint: Double = 0.16
+    @AppStorage("saturn.hg.refract") private var hgRefract: Double = 0.75
+    @AppStorage("saturn.hg.veil") private var hgVeil: Double = 0.14
     @AppStorage("saturn.hg.liveDesktop") private var hgLiveDesktop: Bool = true
 
     @State private var isSidebarCollapsed = false
@@ -100,16 +100,14 @@ struct SaturnShell: View {
         ZStack {
             SaturnWindowBackground(spec: s)
 
-            // Arquitectura de 3 zonas de Saturn Windows (.col-side | .col-mid | .col-right)
+            // Arquitectura compacta de 3 zonas de Saturn Windows (.col-side | .col-mid | .col-right)
             HStack(spacing: s.outerGap) {
                 sidebarPanel(s)
-                    .frame(width: isSidebarCollapsed ? 66 : 224)
+                    .frame(width: isSidebarCollapsed ? 56 : 210)
+                    .padding(.bottom, s.outerPadding)
 
-                VStack(spacing: s.isHyperGlass ? 0 : 12) {
+                VStack(spacing: s.isHyperGlass ? 0 : 8) {
                     topBar(s)
-                    // Fiel a Saturn Windows: `.mid-scroll` NO lleva una caja `.glass` opaca
-                    // envolviéndolo; en Aurora/Vaporwave/Neu/Horror flota directo sobre el
-                    // fondo maestro y en HyperGlass ocupa el lienzo continuo `--hg-content-bg`.
                     contentArea(s)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(s.isHyperGlass ? s.hgContentFill : Color.clear)
@@ -118,15 +116,16 @@ struct SaturnShell: View {
 
                 if isRightPanelVisible {
                     rightContextualPanel(s)
-                        .frame(width: 294)
+                        .frame(width: 280)
+                        .padding(.bottom, s.outerPadding)
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
-            // En HyperGlass la hoja de cristal llega hasta y = 0 bajo los semáforos; en los
-            // demás temas dejamos respiración superior para los semáforos y las sombras duales.
-            .padding(.top, s.isHyperGlass ? 0 : max(32, s.outerPadding + 10))
+            // Ignoramos la safe-area superior de `.hiddenTitleBar` para controlar el margen
+            // exacto bajo los semáforos sin duplicar 30 pt + 32 pt de franja vacía.
+            .padding(.top, s.isHyperGlass ? 0 : 30)
             .padding(.horizontal, s.outerPadding)
-            .padding(.bottom, s.outerPadding)
+            .ignoresSafeArea(.container, edges: .top)
             .animation(.snappy(duration: 0.22), value: isSidebarCollapsed)
             .animation(.snappy(duration: 0.22), value: isRightPanelVisible)
 
@@ -278,11 +277,20 @@ struct SaturnShell: View {
     // MARK: - Sidebar `.col-side` fiel a Saturn Windows
 
     private func sidebarPanel(_ s: SaturnThemeSpec) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            // Cabecera `.side-head`: Orbe Saturn + marca + botón colapsar
-            HStack(spacing: 8) {
-                SaturnOrbView(spec: s, size: 21)
-                if !isSidebarCollapsed {
+        VStack(alignment: isSidebarCollapsed ? .center : .leading, spacing: 8) {
+            // Cabecera `.side-head`: al colapsar centramos el orbe (clic para expandir) sin apretarlo
+            if isSidebarCollapsed {
+                Button(action: { isSidebarCollapsed = false }) {
+                    SaturnOrbView(spec: s, size: 20)
+                        .frame(width: 38, height: 34)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Expandir barra lateral")
+                .padding(.top, s.isHyperGlass ? 30 : 2)
+            } else {
+                HStack(spacing: 8) {
+                    SaturnOrbView(spec: s, size: 20)
                     Text(s.isVaporwave ? "SATURN" : "Saturn")
                         .font(s.displayFont(size: s.isHorror ? 20 : 16, weight: .bold))
                         .foregroundStyle(s.palette.tx.color)
@@ -294,23 +302,23 @@ struct SaturnShell: View {
                             y: s.isHyperGlass ? 1 : 0
                         )
                     Spacer(minLength: 4)
+                    Button(action: { isSidebarCollapsed = true }) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(s.palette.mu.color)
+                            .frame(width: 24, height: 24)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Colapsar barra lateral")
                 }
-                Button(action: { isSidebarCollapsed.toggle() }) {
-                    Image(systemName: isSidebarCollapsed ? "chevron.right" : "chevron.left")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(s.palette.mu.color)
-                        .frame(width: 24, height: 24)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .help(isSidebarCollapsed ? "Expandir barra lateral" : "Colapsar barra lateral")
+                .padding(.horizontal, 8)
+                .padding(.top, s.isHyperGlass ? 30 : 2)
             }
-            .padding(.horizontal, isSidebarCollapsed ? 6 : 8)
-            .padding(.top, s.isHyperGlass ? 32 : 4)
 
             // 9 secciones oficiales con contadores
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 3) {
+                VStack(spacing: 2) {
                     ForEach(SidebarSection.allCases) { section in
                         sidebarNavItem(section, spec: s)
                     }
@@ -318,35 +326,35 @@ struct SaturnShell: View {
                 .padding(.vertical, 2)
             }
 
-            Spacer(minLength: 6)
+            Spacer(minLength: 4)
 
-            // Bloque inferior `.user`: Biblioteca local (cóncavo en Neu/Horror, cristal en Aurora/HG)
+            // Bloque inferior `.user`: Biblioteca local
             if !isSidebarCollapsed {
                 HStack(spacing: 10) {
                     Image(systemName: "cylinder.split.1x2")
-                        .font(.system(size: 16))
+                        .font(.system(size: 15))
                         .foregroundStyle(s.palette.mu.color)
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 1) {
                         Text("Biblioteca local")
-                            .font(s.bodyFont(size: 12.5, weight: .semibold))
+                            .font(s.bodyFont(size: 12, weight: .semibold))
                             .foregroundStyle(s.palette.tx.color)
                         Text(
                             store.hasRealLibrary
                                 ? "\(max(0, store.facets.active - store.facets.videos)) fotos · \(store.facets.videos) vídeos"
                                 : "Modo demo 50.000"
                         )
-                        .font(s.bodyFont(size: 10.5))
+                        .font(s.bodyFont(size: 10))
                         .monospacedDigit()
                         .foregroundStyle(s.palette.mu.color)
                         .lineLimit(1)
                     }
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 11)
-                .padding(.vertical, 10)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
                 .background {
                     if s.isNeumorphic {
-                        SaturnInsetSurface(spec: s, radius: 16)
+                        SaturnInsetSurface(spec: s, radius: 14)
                     } else if s.isHyperGlass {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .fill(s.isDark ? Color.white.opacity(0.04) : Color.white.opacity(0.42))
@@ -363,10 +371,20 @@ struct SaturnShell: View {
                             )
                     }
                 }
+            } else {
+                Button(action: { isSidebarCollapsed = false }) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(s.palette.mu.color)
+                        .frame(width: 34, height: 30)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help("Expandir barra lateral")
             }
         }
-        .padding(.horizontal, isSidebarCollapsed ? 8 : 12)
-        .padding(.vertical, 14)
+        .padding(.horizontal, isSidebarCollapsed ? 6 : 10)
+        .padding(.vertical, 10)
         .frame(maxHeight: .infinity)
         .background {
             if s.isHyperGlass {
@@ -638,10 +656,10 @@ struct SaturnShell: View {
                 isRightPanelVisible.toggle()
             }
         }
-        .padding(.horizontal, s.isHyperGlass ? 18 : 14)
-        .padding(.top, s.isHyperGlass ? 10 : 9)
-        .padding(.bottom, 9)
-        .frame(minHeight: s.isHyperGlass ? 54 : 56)
+        .padding(.horizontal, s.isHyperGlass ? 14 : 10)
+        .padding(.top, s.isHyperGlass ? 26 : 6)
+        .padding(.bottom, 6)
+        .frame(minHeight: s.isHyperGlass ? 48 : 46)
         .background {
             if s.isHyperGlass {
                 s.hgBarFill
@@ -715,10 +733,41 @@ struct SaturnShell: View {
             ) {
                 modeBinding.wrappedValue = (mode == .dark) ? .light : .dark
             }
+
+            if s.isHyperGlass {
+                Divider().overlay(s.dividerColor)
+                Text("CRISTAL EN VIVO")
+                    .font(s.bodyFont(size: 10, weight: .bold))
+                    .tracking(1.2)
+                    .foregroundStyle(s.palette.mu.color)
+                quickHGSlider("Escarcha", value: $hgFrost, spec: s)
+                quickHGSlider("Tinte", value: $hgTint, spec: s)
+                quickHGSlider("Velo", value: $hgVeil, spec: s)
+                quickHGSlider("Refracción", value: $hgRefract, spec: s)
+            }
         }
         .padding(14)
-        .frame(width: 236)
+        .frame(width: 244)
         .background(s.palette.appBg.color)
+    }
+
+    private func quickHGSlider(_ label: String, value: Binding<Double>, spec s: SaturnThemeSpec) -> some View {
+        let cg = Binding<CGFloat>(
+            get: { CGFloat(value.wrappedValue) },
+            set: { value.wrappedValue = Double($0) }
+        )
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(label)
+                    .font(s.bodyFont(size: 11, weight: .medium))
+                    .foregroundStyle(s.palette.tx.color)
+                Spacer()
+                Text("\(Int((value.wrappedValue * 100).rounded())) %")
+                    .font(.system(size: 10.5, design: .monospaced))
+                    .foregroundStyle(s.palette.mu.color)
+            }
+            SaturnThemedSlider(value: cg, range: 0...1, spec: s)
+        }
     }
 
     // MARK: - Panel derecho contextual (`.col-right` fiel a `01-galeria.png`)

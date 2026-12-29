@@ -207,38 +207,11 @@ struct GalleryScreen: View {
             ? store.makeThumbnailLoader(for: realByID)
             : DemoGallerySource.demoThumbnailLoader
 
-        let hPad: CGFloat = spec.isHyperGlass ? 18 : 6
+        let hPad: CGFloat = spec.isHyperGlass ? 12 : 2
         VStack(spacing: 0) {
-            // Cabecera `.greet` fiel a Saturn Windows
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    galleryTitleText
-                    Text(
-                        usingReal
-                            ? "\(realFiles.count) elementos en tu biblioteca local"
-                            : "Vista de demostración · 50.000 ítems virtualizados"
-                    )
-                    .font(spec.bodyFont(size: 12))
-                    .foregroundStyle(spec.palette.mu.color)
-                }
-                Spacer()
-                if !usingReal, let onGoToFolders {
-                    SaturnChipButton(
-                        title: "Vincular carpeta",
-                        systemImage: "folder.badge.plus",
-                        isActive: true,
-                        spec: spec,
-                        compact: true,
-                        action: onGoToFolders
-                    )
-                }
-            }
-            .padding(.horizontal, hPad)
-            .padding(.top, spec.isHyperGlass ? 14 : 6)
-            .padding(.bottom, 8)
-
-            // Fila de filtros + orden + barra `.galeria-tam` alineada a la derecha
-            HStack(spacing: 8) {
+            // Fila única y compacta de filtros + orden + tamaño (igual que `01-galeria.png`
+            // de Saturn Windows, sin desperdiciar 65 px en una cabecera redundante).
+            HStack(spacing: 7) {
                 ForEach(QuickGalleryFilter.allCases) { f in
                     SaturnChipButton(
                         title: f.rawValue,
@@ -290,17 +263,29 @@ struct GalleryScreen: View {
                 .fixedSize()
                 .help("Orden de la galería")
 
-                Spacer(minLength: 10)
+                if !usingReal, let onGoToFolders {
+                    SaturnChipButton(
+                        title: "Vincular carpeta",
+                        systemImage: "folder.badge.plus",
+                        isActive: false,
+                        spec: spec,
+                        compact: true,
+                        action: onGoToFolders
+                    )
+                }
+
+                Spacer(minLength: 8)
                 SizeControlBar(mode: $mode, tileWidth: $tileWidth, spec: spec)
             }
             .padding(.horizontal, hPad)
-            .padding(.bottom, 10)
+            .padding(.top, spec.isHyperGlass ? 8 : 2)
+            .padding(.bottom, 8)
 
             VirtualGalleryView(
                 items: items,
                 mode: mode,
                 tileWidth: tileWidth,
-                itemSpacing: 10,
+                itemSpacing: 8,
                 tileCornerRadius: spec.tileRadius,
                 accentColor: spec.nsAccentColor,
                 selection: $selection,
@@ -320,36 +305,6 @@ struct GalleryScreen: View {
             }
         }
         .animation(.snappy, value: selection.count)
-    }
-
-    @ViewBuilder
-    private var galleryTitleText: some View {
-        let title = spec.isVaporwave ? "GALERÍA" : "Galería"
-        if spec.isVaporwave {
-            Text(title)
-                .font(spec.displayFont(size: 24))
-                .foregroundStyle(
-                    LinearGradient(
-                        colors: [
-                            Color(red: 1, green: 113/255, blue: 206/255),
-                            Color(red: 185/255, green: 103/255, blue: 1),
-                            Color(red: 1/255, green: 205/255, blue: 254/255),
-                        ],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                )
-                .shadow(color: spec.palette.acc1.color.opacity(0.45), radius: 8)
-        } else if spec.isHorror {
-            Text(title)
-                .font(spec.displayFont(size: 26))
-                .foregroundStyle(spec.palette.tx.color)
-                .shadow(color: spec.isDark ? spec.palette.acc1.color.opacity(0.45) : .clear, radius: 10)
-        } else {
-            Text(title)
-                .font(spec.displayFont(size: 22, weight: .bold))
-                .foregroundStyle(spec.palette.tx.color)
-        }
     }
 
     private func floatingBar(

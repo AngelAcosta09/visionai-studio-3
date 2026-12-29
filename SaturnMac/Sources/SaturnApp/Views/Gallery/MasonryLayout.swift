@@ -32,7 +32,8 @@ final class SaturnMasonryLayout: NSCollectionViewLayout {
     override func prepare() {
         super.prepare()
         guard let collectionView else { return }
-        let width = collectionView.bounds.width
+        let viewportWidth = collectionView.enclosingScrollView?.contentView.bounds.width ?? 0
+        let width = viewportWidth > 1 ? viewportWidth : collectionView.bounds.width
         guard itemCount > 0, width > 1 else {
             attributes.removeAll(keepingCapacity: true)
             spatialIndex = MasonrySpatialIndex(frames: [])

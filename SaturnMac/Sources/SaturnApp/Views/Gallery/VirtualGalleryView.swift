@@ -108,18 +108,26 @@ struct VirtualGalleryView: NSViewRepresentable {
         collectionView.delegate = context.coordinator
 
         let scrollView = NSScrollView()
+        collectionView.autoresizingMask = [.width]
         scrollView.documentView = collectionView
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
+        scrollView.scrollerStyle = .overlay
         scrollView.drawsBackground = false
         scrollView.automaticallyAdjustsContentInsets = false
-        scrollView.contentInsets = NSEdgeInsets(top: 4, left: 0, bottom: 16, right: 0)
+        scrollView.contentInsets = NSEdgeInsets(top: 2, left: 0, bottom: 12, right: 0)
+        scrollView.contentView.postsFrameChangedNotifications = true
+        context.coordinator.observeViewportResize(of: scrollView.contentView)
         return scrollView
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         guard let collectionView = scrollView.documentView as? NSCollectionView else { return }
         context.coordinator.update(view: self, collectionView: collectionView)
+    }
+
+    static func dismantleNSView(_ nsView: NSScrollView, coordinator: Coordinator) {
+        coordinator.stopObservingViewportResize()
     }
 
     // MARK: Coordinator
@@ -133,9 +141,35 @@ struct VirtualGalleryView: NSViewRepresentable {
         private var lastDataSignature: DataSignature?
         private var lastLayoutSignature: LayoutParamsSignature?
         private var isSyncingSelection = false
+        private var lastViewportWidth: CGFloat = 0
+        private var resizeObserver: NSObjectProtocol?
 
         init(view: VirtualGalleryView) {
             self.view = view
+        }
+
+        func observeViewportResize(of clipView: NSClipView) {
+            stopObservingViewportResize()
+            resizeObserver = NotificationCenter.default.addObserver(
+                forName: NSView.frameDidChangeNotification,
+                object: clipView,
+                queue: .main
+            ) { [weak self, weak clipView] _ in
+                MainActor.assumeIsolated {
+                    guard let self, let clipView else { return }
+                    let w = clipView.bounds.width
+                    guard w > 1, abs(w - self.lastViewportWidth) > 0.5 else { return }
+                    self.lastViewportWidth = w
+                    self.masonryLayout?.invalidateLayout()
+                }
+            }
+        }
+
+        func stopObservingViewportResize() {
+            if let obs = resizeObserver {
+                NotificationCenter.default.removeObserver(obs)
+                resizeObserver = nil
+            }
         }
 
         struct DataSignature: Equatable {

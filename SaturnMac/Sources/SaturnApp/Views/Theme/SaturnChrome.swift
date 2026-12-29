@@ -17,10 +17,10 @@ import SaturnDesign
 //    (`ApplyLens`) y 5 controles de calibración en vivo.
 
 struct HyperGlassTuning: Equatable {
-    var frost: Double = 0.35      // Escarcha: controla alpha del NSVisualEffectView(.behindWindow) (0 = cristal puro, 1 = esmerilado)
-    var tint: Double = 0.18       // Tinte acromático mínimo para máxima transparencia del escritorio
-    var refract: Double = 0.82    // Refracción óptica perimetral (-135°)
-    var veil: Double = 0.18       // Velo del lienzo de contenido (ultraclara por defecto)
+    var frost: Double = 0.25      // 0% = cristal totalmente nítido (sin blur); 100% = escarcha acrílica densa
+    var tint: Double = 0.16       // 0% = sin tinte; 100% = obsidiana / platino 85%
+    var refract: Double = 0.75    // 0% = sin bisel; 100% = refracción perimetral -135° + brillo de lentes
+    var veil: Double = 0.14       // 0% = lienzo central 100% transparente; 100% = 90% sólido
     var liveDesktop: Bool = true  // Cristal real detrás de la ventana (.behindWindow + .containerBackground(.clear))
 }
 
@@ -39,18 +39,16 @@ struct SaturnThemeSpec {
     var outerPadding: CGFloat {
         switch kind {
         case .hyperGlass: return 0
-        case .neumorphism, .horrorNeo: return 22
-        case .aurora: return 16
-        case .vaporwave: return 14
+        case .neumorphism, .horrorNeo: return 10
+        case .aurora, .vaporwave: return 10
         }
     }
 
     var outerGap: CGFloat {
         switch kind {
         case .hyperGlass: return 0
-        case .neumorphism, .horrorNeo: return 18
-        case .aurora: return 16
-        case .vaporwave: return 14
+        case .neumorphism, .horrorNeo: return 10
+        case .aurora, .vaporwave: return 10
         }
     }
 
@@ -125,44 +123,27 @@ struct SaturnThemeSpec {
         }
     }
 
-    /// Fondos arquitectónicos dedicados de HyperGlass (`--hg-side-bg`, `--hg-bar-bg`, `--hg-content-bg`).
-    /// En modo cristal en vivo (`hg-live` de `themes.css`), la barra lateral es completamente
-    /// transparente, la barra superior lleva ~6–10 % y el lienzo central ~10–26 % para que el
-    /// escritorio real detrás se vea con total claridad.
+    /// Fondos arquitectónicos dedicados de HyperGlass (`--hg-side-bg`, `--hg-bar-bg`, `--hg-content-bg`)
+    /// con rango completo 0 % → 90 % para que cada deslizador cambie el aspecto de inmediato.
     var hgSideFill: Color {
-        if hgTuning.liveDesktop {
-            return .clear
-        }
-        let scale = max(0.25, min(1.8, hgTuning.tint / 0.42))
+        let a = hgTuning.liveDesktop ? (hgTuning.tint * 0.65) : (0.15 + hgTuning.tint * 0.72)
         return isDark
-            ? Color(red: 20/255, green: 20/255, blue: 24/255).opacity(min(0.75, 0.34 * scale))
-            : Color(red: 244/255, green: 245/255, blue: 248/255).opacity(min(0.75, 0.34 * scale))
+            ? Color(red: 16/255, green: 16/255, blue: 20/255).opacity(a)
+            : Color(red: 244/255, green: 245/255, blue: 248/255).opacity(a)
     }
 
     var hgBarFill: Color {
-        if hgTuning.liveDesktop {
-            let alpha = 0.03 + hgTuning.tint * 0.14
-            return isDark
-                ? Color(red: 18/255, green: 18/255, blue: 22/255).opacity(alpha)
-                : Color.white.opacity(alpha + 0.05)
-        }
-        let scale = max(0.25, min(1.8, hgTuning.tint / 0.42))
+        let a = hgTuning.liveDesktop ? (hgTuning.tint * 0.72) : (0.20 + hgTuning.tint * 0.72)
         return isDark
-            ? Color(red: 18/255, green: 18/255, blue: 22/255).opacity(min(0.80, 0.42 * scale))
-            : Color(red: 248/255, green: 249/255, blue: 251/255).opacity(min(0.80, 0.44 * scale))
+            ? Color(red: 14/255, green: 14/255, blue: 18/255).opacity(a)
+            : Color.white.opacity(a)
     }
 
     var hgContentFill: Color {
-        if hgTuning.liveDesktop {
-            let alpha = 0.03 + hgTuning.veil * 0.30
-            return isDark
-                ? Color(red: 12/255, green: 12/255, blue: 16/255).opacity(alpha)
-                : Color.white.opacity(alpha + 0.06)
-        }
-        let base = max(0.10, min(0.78, hgTuning.veil + 0.14))
+        let a = hgTuning.liveDesktop ? (hgTuning.veil * 0.90) : (0.12 + hgTuning.veil * 0.80)
         return isDark
-            ? Color(red: 14/255, green: 14/255, blue: 18/255).opacity(base)
-            : Color.white.opacity(min(0.80, base + 0.08))
+            ? Color(red: 12/255, green: 12/255, blue: 16/255).opacity(a)
+            : Color.white.opacity(a)
     }
 
     var borderColor: Color {
@@ -424,10 +405,6 @@ struct SaturnWindowBackground: View {
         .ignoresSafeArea()
     }
 
-    /// Fondo HyperGlass acromático fiel a `themes.css` (`rf-glass` / rustyfiles):
-    /// en macOS 26+ usa `NSGlassEffectView` nativo (Liquid Glass GPU `.clear`/`.regular`)
-    /// con transparencia real del escritorio y velos mínimos; en macOS 14-15 usa
-    /// `NSVisualEffectView(.behindWindow)` translúcido.
     private var hyperGlassBackdrop: some View {
         ZStack {
             if spec.hgTuning.liveDesktop {
@@ -436,10 +413,10 @@ struct SaturnWindowBackground: View {
                     frost: spec.hgTuning.frost,
                     tint: spec.hgTuning.tint
                 )
-                // Velo acromático ultra-ligero (en vivo el escritorio debe brillar a través)
+                // Tinte global directo (0 % = totalmente transparente; 100 % = 80 % obsidiana/nieve)
                 (spec.isDark
-                    ? Color(red: 12/255, green: 12/255, blue: 16/255).opacity(0.04 + spec.hgTuning.tint * 0.16)
-                    : Color.white.opacity(0.06 + spec.hgTuning.tint * 0.18))
+                    ? Color(red: 10/255, green: 10/255, blue: 14/255).opacity(spec.hgTuning.tint * 0.78)
+                    : Color(red: 246/255, green: 247/255, blue: 250/255).opacity(spec.hgTuning.tint * 0.80))
             } else {
                 // Fondo estático de estudio de `themes.css` (obsidiana #0A0A0C / platino #C8C9CB→#E4E4E6)
                 if spec.isDark {
@@ -456,51 +433,55 @@ struct SaturnWindowBackground: View {
                 }
             }
 
-            // Ondas de seda monocromas (`themes.css`): sutiles en modo cristal vivo y ricas en estudio
-            Canvas { ctx, size in
-                let w = size.width
-                let h = size.height
-                let ribbonOpacity = spec.hgTuning.liveDesktop ? (0.16 * spec.hgTuning.frost) : (0.78 * max(0.3, spec.hgTuning.frost))
+            // Ondas de seda monocromas (`themes.css`): escalan claramente con Escarcha
+            if spec.hgTuning.frost > 0.04 {
+                Canvas { ctx, size in
+                    let w = size.width
+                    let h = size.height
+                    let ribbonOpacity = spec.hgTuning.liveDesktop
+                        ? (0.48 * spec.hgTuning.frost)
+                        : (0.90 * spec.hgTuning.frost)
 
-                var path1 = Path()
-                path1.move(to: CGPoint(x: -w * 0.08, y: h * 0.76))
-                path1.addCurve(
-                    to: CGPoint(x: w * 0.70, y: h * 0.09),
-                    control1: CGPoint(x: w * 0.15, y: h * 0.61),
-                    control2: CGPoint(x: w * 0.34, y: h * 0.18)
-                )
-                path1.addCurve(
-                    to: CGPoint(x: w * 1.08, y: h * 0.04),
-                    control1: CGPoint(x: w * 0.84, y: h * 0.055),
-                    control2: CGPoint(x: w * 0.94, y: h * 0.16)
-                )
+                    var path1 = Path()
+                    path1.move(to: CGPoint(x: -w * 0.08, y: h * 0.76))
+                    path1.addCurve(
+                        to: CGPoint(x: w * 0.70, y: h * 0.09),
+                        control1: CGPoint(x: w * 0.15, y: h * 0.61),
+                        control2: CGPoint(x: w * 0.34, y: h * 0.18)
+                    )
+                    path1.addCurve(
+                        to: CGPoint(x: w * 1.08, y: h * 0.04),
+                        control1: CGPoint(x: w * 0.84, y: h * 0.055),
+                        control2: CGPoint(x: w * 0.94, y: h * 0.16)
+                    )
 
-                var path2 = Path()
-                path2.move(to: CGPoint(x: w * 0.08, y: h * 1.04))
-                path2.addCurve(
-                    to: CGPoint(x: w * 0.80, y: h * 0.68),
-                    control1: CGPoint(x: w * 0.30, y: h * 0.84),
-                    control2: CGPoint(x: w * 0.59, y: h * 0.94)
-                )
-                path2.addCurve(
-                    to: CGPoint(x: w * 1.06, y: h * 0.36),
-                    control1: CGPoint(x: w * 0.91, y: h * 0.54),
-                    control2: CGPoint(x: w * 0.98, y: h * 0.44)
-                )
+                    var path2 = Path()
+                    path2.move(to: CGPoint(x: w * 0.08, y: h * 1.04))
+                    path2.addCurve(
+                        to: CGPoint(x: w * 0.80, y: h * 0.68),
+                        control1: CGPoint(x: w * 0.30, y: h * 0.84),
+                        control2: CGPoint(x: w * 0.59, y: h * 0.94)
+                    )
+                    path2.addCurve(
+                        to: CGPoint(x: w * 1.06, y: h * 0.36),
+                        control1: CGPoint(x: w * 0.91, y: h * 0.54),
+                        control2: CGPoint(x: w * 0.98, y: h * 0.44)
+                    )
 
-                let gradColors: [Color] = spec.isDark
-                    ? [.clear, Color.white.opacity(0.18 * ribbonOpacity), Color.white.opacity(0.32 * ribbonOpacity), Color.white.opacity(0.10 * ribbonOpacity), .clear]
-                    : [.clear, Color(white: 0.44).opacity(0.22 * ribbonOpacity), Color.white.opacity(0.82 * ribbonOpacity), Color(white: 0.55).opacity(0.18 * ribbonOpacity), .clear]
-                let shading = GraphicsContext.Shading.linearGradient(
-                    Gradient(colors: gradColors),
-                    startPoint: CGPoint(x: 0, y: h),
-                    endPoint: CGPoint(x: w, y: 0)
-                )
-                ctx.stroke(path1, with: shading, style: StrokeStyle(lineWidth: 88, lineCap: .round))
-                ctx.stroke(path2, with: shading, style: StrokeStyle(lineWidth: 68, lineCap: .round))
+                    let gradColors: [Color] = spec.isDark
+                        ? [.clear, Color.white.opacity(0.22 * ribbonOpacity), Color.white.opacity(0.38 * ribbonOpacity), Color.white.opacity(0.12 * ribbonOpacity), .clear]
+                        : [.clear, Color(white: 0.44).opacity(0.26 * ribbonOpacity), Color.white.opacity(0.90 * ribbonOpacity), Color(white: 0.55).opacity(0.20 * ribbonOpacity), .clear]
+                    let shading = GraphicsContext.Shading.linearGradient(
+                        Gradient(colors: gradColors),
+                        startPoint: CGPoint(x: 0, y: h),
+                        endPoint: CGPoint(x: w, y: 0)
+                    )
+                    ctx.stroke(path1, with: shading, style: StrokeStyle(lineWidth: 92, lineCap: .round))
+                    ctx.stroke(path2, with: shading, style: StrokeStyle(lineWidth: 72, lineCap: .round))
+                }
+                .blur(radius: 18 + spec.hgTuning.frost * 14)
+                .allowsHitTesting(false)
             }
-            .blur(radius: 26)
-            .allowsHitTesting(false)
         }
     }
 
@@ -593,42 +574,52 @@ struct SaturnWindowBackground: View {
 }
 
 /// Overlay de refracción óptica perimetral -135° de HyperGlass (`body[data-th=hyperglass] .app::after`).
+/// Rango claramente visible al arrastrar el slider «Refracción perimetral» de 0 % a 100 %.
 struct HyperGlassPerimeterRefraction: View {
     let spec: SaturnThemeSpec
 
     var body: some View {
         let op = spec.hgTuning.refract
-        ZStack {
-            // Filo especular arriba-izquierda y bisel inferior-derecho
-            Rectangle()
-                .strokeBorder(
-                    LinearGradient(
-                        colors: spec.isDark
-                            ? [Color.white.opacity(0.28 * op), Color.white.opacity(0.06 * op), Color.white.opacity(0.12 * op)]
-                            : [Color.white.opacity(0.92 * op), Color.black.opacity(0.08 * op), Color.black.opacity(0.12 * op)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 1.5
-                )
-            // Brillo suave interior perimetral
-            Rectangle()
-                .strokeBorder(
-                    (spec.isDark ? Color.white.opacity(0.055 * op) : Color.white.opacity(0.30 * op)),
-                    lineWidth: 10
-                )
-                .blur(radius: 12)
+        if op > 0.01 {
+            ZStack {
+                // Filo especular óptico (-135° arriba-izquierda → bisel abajo-derecha)
+                Rectangle()
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: spec.isDark
+                                ? [Color.white.opacity(0.58 * op), Color.white.opacity(0.14 * op), Color.white.opacity(0.32 * op)]
+                                : [Color.white.opacity(1.0 * op), Color.black.opacity(0.10 * op), Color.black.opacity(0.22 * op)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1.0 + 1.8 * op
+                    )
+                // Halo interior de refracción en el borde del cristal
+                Rectangle()
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: spec.isDark
+                                ? [Color.white.opacity(0.24 * op), .clear, Color.white.opacity(0.16 * op)]
+                                : [Color.white.opacity(0.65 * op), .clear, Color.white.opacity(0.35 * op)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 8 + 14 * op
+                    )
+                    .blur(radius: 10 + 8 * op)
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
         }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
     }
 }
 
 /// Cristal vivo nativo detrás de la ventana para HyperGlass:
-/// usa `NSVisualEffectView(blendingMode: .behindWindow)` con `alphaValue` gobernado
-/// directamente por el slider `Escarcha` (junto con `.containerBackground(.clear, for: .window)`
-/// y `window.isOpaque = false`), logrando transparencia real del escritorio detrás regulable
-/// desde cristal totalmente limpio (0 %) hasta escarchado cremoso (100 %).
+/// 4 niveles reales según el slider «Escarcha» para que el cambio sea inmediato y evidente:
+///  - 0–4 %: sin blur (`isHidden = true`), cristal 100 % transparente donde se ve nítido detrás.
+///  - 5–35 %: `.menu` detrás de ventana con alpha suave (bruma ligera).
+///  - 36–70 %: `.popover` detrás de ventana (esmerilado HyperGlass).
+///  - 71–100 %: `.hudWindow` + alpha total (acrílico denso).
 struct HyperGlassLiveBlurView: NSViewRepresentable {
     let isDark: Bool
     let frost: Double
@@ -647,12 +638,20 @@ struct HyperGlassLiveBlurView: NSViewRepresentable {
     private static func configure(_ view: NSVisualEffectView, isDark: Bool, frost: Double) {
         view.blendingMode = .behindWindow
         view.state = .active
-        view.material = isDark ? .popover : .underWindowBackground
-        let clamped = max(0.0, min(1.0, frost))
-        view.isHidden = clamped < 0.02
-        // Escala progresiva: a 35 % (por defecto) el desenfoque es ~28 %, dejando ver el
-        // fondo de pantalla y ventanas detrás con la misma ligereza que `rf-glass` en Windows.
-        view.alphaValue = CGFloat(clamped * 0.80)
+        let f = max(0.0, min(1.0, frost))
+        if f < 0.04 {
+            view.isHidden = true
+            view.alphaValue = 0.0
+        } else {
+            view.isHidden = false
+            if f <= 0.70 {
+                view.material = isDark ? .popover : .underWindowBackground
+                view.alphaValue = CGFloat(f * 0.85)
+            } else {
+                view.material = isDark ? .hudWindow : .sheet
+                view.alphaValue = CGFloat(0.60 + ((f - 0.70) / 0.30) * 0.40)
+            }
+        }
     }
 }
 
@@ -752,24 +751,25 @@ struct SaturnHyperGlassLens: View {
     let radius: CGFloat
 
     var body: some View {
+        let rBoost = 0.55 + spec.hgTuning.refract * 0.65
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let fillGrad = LinearGradient(
             colors: spec.isDark
-                ? [Color.white.opacity(0.16), Color.white.opacity(0.072), Color.white.opacity(0.036)]
+                ? [Color.white.opacity(0.18 * rBoost), Color.white.opacity(0.08 * rBoost), Color.white.opacity(0.036)]
                 : [Color.white.opacity(0.94), Color.white.opacity(0.76), Color(red: 244/255, green: 245/255, blue: 248/255).opacity(0.70)],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
         let bevelGrad = LinearGradient(
             colors: spec.isDark
-                ? [Color.white.opacity(0.36), Color.white.opacity(0.14), Color.black.opacity(0.42)]
-                : [Color.white, Color.white.opacity(0.85), Color.black.opacity(0.12)],
+                ? [Color.white.opacity(min(0.85, 0.42 * rBoost)), Color.white.opacity(0.16 * rBoost), Color.black.opacity(0.42)]
+                : [Color.white, Color.white.opacity(0.85), Color.black.opacity(0.14)],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
         shape
             .fill(fillGrad)
-            .overlay(shape.strokeBorder(bevelGrad, lineWidth: 1.1))
+            .overlay(shape.strokeBorder(bevelGrad, lineWidth: 1.0 + 0.5 * spec.hgTuning.refract))
             .shadow(
                 color: Color.black.opacity(spec.isDark ? 0.36 : 0.13),
                 radius: 7, x: 0, y: 2
