@@ -151,19 +151,28 @@ struct GalleryScreen: View {
 
     private var filteredRealFiles: [FileRow] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let filtered = store.galleryFiles.filter { file in
-            switch quickFilter {
-            case .all: break
-            case .photos: if file.isVideo == 1 { return false }
-            case .videos: if file.isVideo == 0 { return false }
-            case .favorites: if file.favorite == 0 { return false }
+        // Camino rápido O(1): `CatalogDB.listar` ya entrega los archivos ordenados por reciente.
+        if quickFilter == .all && query.isEmpty && sortOrder == .recent {
+            return store.galleryFiles
+        }
+        let filtered: [FileRow]
+        if quickFilter == .all && query.isEmpty {
+            filtered = store.galleryFiles
+        } else {
+            filtered = store.galleryFiles.filter { file in
+                switch quickFilter {
+                case .all: break
+                case .photos: if file.isVideo == 1 { return false }
+                case .videos: if file.isVideo == 0 { return false }
+                case .favorites: if file.favorite == 0 { return false }
+                }
+                guard !query.isEmpty else { return true }
+                return file.path.localizedCaseInsensitiveContains(query)
             }
-            guard !query.isEmpty else { return true }
-            return file.path.localizedCaseInsensitiveContains(query)
         }
         switch sortOrder {
         case .recent:
-            return filtered.sorted { ($0.mtime ?? 0) > ($1.mtime ?? 0) }
+            return filtered
         case .old:
             return filtered.sorted { ($0.mtime ?? 0) < ($1.mtime ?? 0) }
         case .name:
@@ -196,13 +205,12 @@ struct GalleryScreen: View {
 
     var body: some View {
         let usingReal = store.hasRealLibrary
-        let realFiles = usingReal ? filteredRealFiles : []
+        let isDefaultView = quickFilter == .all && searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && sortOrder == .recent
+        let realFiles = usingReal ? (isDefaultView ? store.galleryFiles : filteredRealFiles) : []
         let items: [GalleryItem] = usingReal
-            ? realFiles.map(CatalogStore.galleryItem(from:))
+            ? (isDefaultView ? store.galleryItems : realFiles.map(CatalogStore.galleryItem(from:)))
             : visibleDemoItems
-        let realByID = usingReal
-            ? Dictionary(uniqueKeysWithValues: realFiles.map { ("file-\($0.id)", $0) })
-            : [:]
+        let realByID = usingReal ? store.galleryFilesByID : [:]
         let loader: GalleryThumbnailLoader = usingReal
             ? store.makeThumbnailLoader(for: realByID)
             : DemoGallerySource.demoThumbnailLoader

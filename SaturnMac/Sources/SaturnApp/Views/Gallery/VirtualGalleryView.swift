@@ -420,6 +420,14 @@ final class GalleryItemView: NSCollectionViewItem {
         ])
     }
 
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        loadTask?.cancel()
+        loadTask = nil
+        currentItemID = nil
+        imageHostView.image = nil
+    }
+
     func configure(with model: GalleryItem?, loader: GalleryThumbnailLoader?) {
         loadTask?.cancel()
         currentItemID = model?.id

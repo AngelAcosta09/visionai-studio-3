@@ -174,6 +174,35 @@ public struct BookmarkStore: @unchecked Sendable {
 
     // MARK: - Acceso con scope de seguridad (trampa §8.6)
 
+    /// Resuelve y abre el recurso security-scoped de una carpeta raíz para mantenerlo activo
+    /// en memoria durante la sesión (evita releer `folder_bookmarks.json` en cada miniatura).
+    /// Devuelve `(url, didStartAccess)`; el llamador debe llamar a `stopAccessingSecurityScopedResource()`
+    /// cuando desvincule la carpeta o cierre la sesión si `didStartAccess == true`.
+    public func startPersistentAccess(toPath path: String) -> (url: URL, started: Bool) {
+        let normalized = URL(fileURLWithPath: path).standardizedFileURL.path
+        var sidecar = (try? loadSidecar()) ?? FolderBookmarksSidecar()
+        var stale = false
+        guard let data = sidecar.bookmarksByPath[normalized] ?? sidecar.bookmarksByPath[path],
+              let url = try? URL(
+                  resolvingBookmarkData: data,
+                  options: [.withSecurityScope],
+                  relativeTo: nil,
+                  bookmarkDataIsStale: &stale)
+        else {
+            return (URL(fileURLWithPath: normalized), false)
+        }
+        let started = url.startAccessingSecurityScopedResource()
+        if stale, let refreshed = try? url.bookmarkData(
+            options: [.withSecurityScope],
+            includingResourceValuesForKeys: nil,
+            relativeTo: nil
+        ) {
+            sidecar.bookmarksByPath[normalized] = refreshed
+            try? saveSidecar(sidecar)
+        }
+        return (url, started)
+    }
+
     /// Resuelve el bookmark de `path` (si existe) y envuelve `body` entre
     /// `startAccessingSecurityScopedResource()` / `stopAccessing…()`. Sin bookmark o sidecar
     /// ilegible degrada a la ruta en plano sin abortar: tras un reinicio de la app, el acceso

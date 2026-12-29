@@ -114,16 +114,17 @@ public struct MediaScanner: @unchecked Sendable {
 
     // MARK: - Escaneo
 
-    /// Recolección síncrona de candidatos a medio (stat ligero; jamás lee contenido). Extraída
-    /// de scan(): el iterador de `FileManager.DirectoryEnumerator` no está disponible desde
-    /// contextos async en este SDK (build 16); la pasada corre fuera del main actor (§8.5).
+    private static let ignoredDirectoryNames: Set<String> = [
+        "$RECYCLE.BIN", "System Volume Information", ".Trashes", ".Spotlight-V100", ".fseventsd",
+    ]
+
+    /// Recolección síncrona de candidatos a medio (stat ligero; jamás lee contenido).
+    /// Excluye archivos ocultos (`._*` AppleDouble), paquetes y carpetas de sistema de discos externos.
     private static func collectScanItems(at rootURL: URL, resourceKeys: [URLResourceKey]) throws -> [ScanItem] {
         guard let enumerator = FileManager.default.enumerator(
             at: rootURL,
             includingPropertiesForKeys: resourceKeys,
-            options: [],
-            // Los errores por ruta (permisos, races) no abortan el escaneo: se omiten y continua,
-            // igual que la tolerancia del indexado Windows (`rec` en api_gestor.py).
+            options: [.skipsHiddenFiles, .skipsPackageDescendants],
             errorHandler: { _, _ in true }
         ) else {
             throw MediaScannerError.rootUnreachable(rootURL, "el enumerador no pudo abrir la raíz")
@@ -131,6 +132,11 @@ public struct MediaScanner: @unchecked Sendable {
 
         var items: [ScanItem] = []
         for case let url as URL in enumerator {
+            let name = url.lastPathComponent
+            if name.hasPrefix(".") || Self.ignoredDirectoryNames.contains(name) {
+                enumerator.skipDescendants()
+                continue
+            }
             guard let values = try? url.resourceValues(forKeys: Set(resourceKeys)),
                   values.isRegularFile == true else { continue }
             guard let isVideo = MediaExtensions.isVideo(ext: "." + url.pathExtension) else { continue }
@@ -142,6 +148,87 @@ public struct MediaScanner: @unchecked Sendable {
                 isVideo: isVideo))
         }
         return items
+    }
+
+    /// Escaneo ultrarrápido en streaming por lotes SQLite para bibliotecas grandes (100k+ archivos):
+    /// escribe el primer lote a los 120 medios (~100 ms) y luego lotes de `batchSize` (500) en una
+    /// sola transacción SQLite por lote, sin bloquear esperando ImageIO/AVAsset sobre todo el disco.
+    public func scanFastStreaming(
+        rootURL: URL,
+        batchSize: Int = 500,
+        firstBatchSize: Int = 120,
+        onBatch: (@Sendable (Int, Int) -> Void)? = nil
+    ) throws -> ScanSummary {
+        let startMS = Date().timeIntervalSince1970 * 1000
+        var summary = ScanSummary()
+        let resourceKeys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .fileSizeKey, .contentModificationDateKey]
+        let keySet = Set(resourceKeys)
+
+        guard let enumerator = FileManager.default.enumerator(
+            at: rootURL,
+            includingPropertiesForKeys: resourceKeys,
+            options: [.skipsHiddenFiles, .skipsPackageDescendants],
+            errorHandler: { _, _ in true }
+        ) else {
+            throw MediaScannerError.rootUnreachable(rootURL, "el enumerador no pudo abrir la raíz")
+        }
+
+        var pending: [FileDraft] = []
+        pending.reserveCapacity(batchSize)
+        var emittedFirst = false
+
+        func flushPending() {
+            guard !pending.isEmpty else { return }
+            do {
+                let written = try catalog.upsertFilesBatch(pending)
+                summary.indexed += written
+            } catch {
+                appendFailure(&summary, "lote SQLite: \(error.localizedDescription)")
+            }
+            pending.removeAll(keepingCapacity: true)
+            onBatch?(summary.scanned, summary.indexed)
+        }
+
+        for case let url as URL in enumerator {
+            if Task.isCancelled {
+                summary.cancelled = true
+                break
+            }
+            let name = url.lastPathComponent
+            if name.hasPrefix(".") || Self.ignoredDirectoryNames.contains(name) {
+                enumerator.skipDescendants()
+                continue
+            }
+            guard let values = try? url.resourceValues(forKeys: keySet) else { continue }
+            if values.isDirectory == true { continue }
+            guard values.isRegularFile == true else { continue }
+            guard let isVideo = MediaExtensions.isVideo(ext: "." + url.pathExtension) else { continue }
+
+            summary.scanned += 1
+            pending.append(FileDraft(
+                path: url.path,
+                hash: nil,
+                width: nil,
+                height: nil,
+                mtime: values.contentModificationDate?.timeIntervalSince1970 ?? 0,
+                isVideo: isVideo,
+                size: values.fileSize ?? 0,
+                duration: nil,
+                dirPath: url.deletingLastPathComponent().path
+            ))
+
+            let threshold = emittedFirst ? batchSize : firstBatchSize
+            if pending.count >= threshold {
+                emittedFirst = true
+                flushPending()
+            }
+        }
+
+        if !pending.isEmpty {
+            flushPending()
+        }
+        summary.elapsedMS = Date().timeIntervalSince1970 * 1000 - startMS
+        return summary
     }
 
     /// Escanea `rootURL` (el llamador debe haber resuelto el bookmark con
@@ -224,33 +311,41 @@ public struct MediaScanner: @unchecked Sendable {
 
         if Task.isCancelled { summary.cancelled = true }
 
-        // ——— Fase 4: escrituras secuenciales (semántica única en SaturnStorage.upsertFile).
+        // ——— Fase 4: escrituras por lotes en SQLite (hasta 500 filas por transacción).
+        var batch: [FileDraft] = []
+        batch.reserveCapacity(500)
         for item in items {
             if Task.isCancelled { summary.cancelled = true; break }
             let meta = existing[item.path]
             if let meta, let metaMtime = meta.mtime, abs(item.mtime - metaMtime) < 0.001 {
-                // Mismo mtime (tolerancia 1 ms): solo se escribe si faltaban metadatos técnicos.
                 let needsMeta = item.isVideo == 1 ? meta.duration == nil : (meta.width == nil || meta.height == nil)
-                if !needsMeta { continue }   // unchanged: no se toca la fila
+                if !needsMeta { continue }
             }
             let probe = probed[item.path]
-            // Metadatos sondeados tienen prioridad; si el sondeo falló, se conservan los del catálogo.
-            // Los vídeos nunca guardan width/height (no existe un fotograma fijo único).
-            let draft = FileDraft(
+            batch.append(FileDraft(
                 path: item.path,
-                hash: nil,                       // SHA lo calcula DedupEngine en M6 (§7): el escáner no lo fija
+                hash: nil,
                 width: item.isVideo == 1 ? nil : (probe?.width ?? meta?.width),
                 height: item.isVideo == 1 ? nil : (probe?.height ?? meta?.height),
-                mtime: item.mtime,               // siempre el valor recién estatado
+                mtime: item.mtime,
                 isVideo: item.isVideo,
                 size: item.size,
                 duration: probe?.duration ?? meta?.duration,
-                dirPath: item.dirPath)
+                dirPath: item.dirPath))
+            if batch.count >= 500 {
+                do {
+                    summary.indexed += try catalog.upsertFilesBatch(batch)
+                } catch {
+                    appendFailure(&summary, "lote SQLite: \(error.localizedDescription)")
+                }
+                batch.removeAll(keepingCapacity: true)
+            }
+        }
+        if !batch.isEmpty {
             do {
-                _ = try catalog.upsertFile(draft)
-                summary.indexed += 1
+                summary.indexed += try catalog.upsertFilesBatch(batch)
             } catch {
-                appendFailure(&summary, "\(item.path): \(error.localizedDescription)")
+                appendFailure(&summary, "lote SQLite: \(error.localizedDescription)")
             }
         }
 

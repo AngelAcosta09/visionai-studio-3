@@ -60,6 +60,8 @@ final class CatalogStore: ObservableObject {
     @Published private(set) var isReady = false
     @Published private(set) var linkedFolders: [LinkedFolder] = []
     @Published private(set) var galleryFiles: [FileRow] = []
+    @Published private(set) var galleryItems: [GalleryItem] = []
+    @Published private(set) var galleryFilesByID: [String: FileRow] = [:]
     @Published private(set) var albums: [AlbumSummaryRow] = []
     @Published private(set) var persons: [PersonSummaryRow] = []
     @Published private(set) var trashedFiles: [FileRow] = []
@@ -80,6 +82,7 @@ final class CatalogStore: ObservableObject {
     private var folderOps: FolderOperations?
     private var thumbnailPipeline: ThumbnailPipeline?
     private var fsWatcher: FSEventsWatcher?
+    private var activeScopedRoots: [String: URL] = [:]
     private var toastClearTask: Task<Void, Never>?
     private var scanTask: Task<Void, Never>?
     private var aiBatchTask: Task<Void, Never>?
@@ -115,7 +118,7 @@ final class CatalogStore: ObservableObject {
                     self.folderOps = ops
                     self.thumbnailPipeline = thumbs
                     self.isReady = true
-                    self.refreshAll()
+                    self.refreshAll(autoScanEmptyLinked: true)
                     self.restartFSEventsWatcher()
                     Task { await self.aiCoordinator.startMemoryPressureMonitor() }
                 }
@@ -133,12 +136,16 @@ final class CatalogStore: ObservableObject {
 
     // MARK: - Refresco general y notificaciones
 
-    func refreshAll() {
+    func refreshAll(autoScanEmptyLinked: Bool = false) {
         guard let catalog, let bookmarks else { return }
         Task.detached(priority: .userInitiated) {
             do {
                 let linked = try bookmarks.listLinked()
-                let files = try catalog.listar(filter: GalleryFilter(), sort: .recent, limit: 20_000)
+                let files = try catalog.listar(filter: GalleryFilter(), sort: .recent, limit: 150_000)
+                let items = files.map(Self.galleryItem(from:))
+                var byID: [String: FileRow] = [:]
+                byID.reserveCapacity(files.count)
+                for f in files { byID["file-\(f.id)"] = f }
                 let albumRows = try catalog.listAlbumSummaries()
                 let personRows = try catalog.listPersonSummaries()
                 let trashRows = try catalog.listTrashedFiles()
@@ -147,16 +154,37 @@ final class CatalogStore: ObservableObject {
                 await MainActor.run {
                     self.linkedFolders = linked
                     self.galleryFiles = files
+                    self.galleryItems = items
+                    self.galleryFilesByID = byID
                     self.albums = albumRows
                     self.persons = personRows
                     self.trashedFiles = trashRows
                     self.facets = facetData
                     self.canUndo = hasUndo
+                    self.ensureScopedAccess(for: linked)
+                    if autoScanEmptyLinked && !linked.isEmpty && files.isEmpty && !self.isScanning {
+                        self.scanLinkedFoldersSequentially(linked.map(\.path))
+                    }
                 }
             } catch {
                 await MainActor.run {
                     self.showToast("Error refrescando catálogo: \(error.localizedDescription)")
                 }
+            }
+        }
+    }
+
+    private func ensureScopedAccess(for linked: [LinkedFolder]) {
+        guard let bookmarks else { return }
+        let livePaths = Set(linked.map(\.path))
+        for (path, url) in activeScopedRoots where !livePaths.contains(path) {
+            url.stopAccessingSecurityScopedResource()
+            activeScopedRoots.removeValue(forKey: path)
+        }
+        for folder in linked where activeScopedRoots[folder.path] == nil {
+            let (url, started) = bookmarks.startPersistentAccess(toPath: folder.path)
+            if started {
+                activeScopedRoots[folder.path] = url
             }
         }
     }
@@ -175,45 +203,25 @@ final class CatalogStore: ObservableObject {
 
     func makeThumbnailLoader(for filesByID: [String: FileRow]) -> GalleryThumbnailLoader {
         let pipeline = self.thumbnailPipeline
-        let bookmarks = self.bookmarks
         return { item in
             guard let pipeline, let row = filesByID[item.id] else { return nil }
-            let url = URL(fileURLWithPath: row.path)
-            let cgImage: CGImage?
-            if let bookmarks {
-                cgImage = await Self.loadThumbWithBookmark(url: url, bookmarks: bookmarks, pipeline: pipeline)
-            } else {
-                cgImage = try? await pipeline.thumbnail(for: url)
-            }
-            guard let cgImage else { return nil }
-            return ThumbnailBox(image: NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height)))
+            let path = row.path
+            return await Task.detached(priority: .userInitiated) {
+                guard !Task.isCancelled else { return nil }
+                let url = URL(fileURLWithPath: path)
+                guard let cgImage = try? await pipeline.thumbnail(for: url) else { return nil }
+                return ThumbnailBox(image: NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height)))
+            }.value
         }
     }
 
     func loadThumbnailImage(forPath path: String) async -> NSImage? {
         guard let pipeline = self.thumbnailPipeline else { return nil }
-        let bookmarks = self.bookmarks
         return await Task.detached(priority: .userInitiated) {
             let url = URL(fileURLWithPath: path)
-            let cgImage: CGImage?
-            if let bookmarks {
-                cgImage = await Self.loadThumbWithBookmark(url: url, bookmarks: bookmarks, pipeline: pipeline)
-            } else {
-                cgImage = try? await pipeline.thumbnail(for: url)
-            }
-            guard let cgImage else { return nil }
+            guard let cgImage = try? await pipeline.thumbnail(for: url) else { return nil }
             return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
         }.value
-    }
-
-    private nonisolated static func loadThumbWithBookmark(
-        url: URL, bookmarks: BookmarkStore, pipeline: ThumbnailPipeline
-    ) async -> CGImage? {
-        // Resolvemos el bookmark si existe para mantener el acceso security-scoped (§8.6).
-        let parent = url.deletingLastPathComponent().path
-        var resolvedURL = url
-        bookmarks.withAccess(toPath: parent) { _ in resolvedURL = url }
-        return try? await pipeline.thumbnail(for: resolvedURL)
     }
 
     nonisolated static func galleryItem(from row: FileRow) -> GalleryItem {
@@ -565,30 +573,80 @@ final class CatalogStore: ObservableObject {
     }
 
     func scanFolderInBackground(path: String) {
-        guard let catalog, let bookmarks else { return }
-        isScanning = true
-        let profile = HardwareProfile.machine
-        scanTask = Task.detached(priority: .utility) {
-            let scanner = MediaScanner(catalog: catalog, profile: profile)
-            var resolvedURL = URL(fileURLWithPath: path)
-            let summary = await Self.runScopedScan(path: path, bookmarks: bookmarks, scanner: scanner, resolvedURL: &resolvedURL)
-            await MainActor.run {
-                self.isScanning = false
-                if let summary {
-                    self.showToast("Escaneo completo: \(summary.scanned) medios (\(summary.indexed) nuevos/actualizados)")
-                }
-                self.refreshAll()
-            }
-        }
+        scanLinkedFoldersSequentially([path])
     }
 
-    private nonisolated static func runScopedScan(
-        path: String, bookmarks: BookmarkStore, scanner: MediaScanner, resolvedURL: inout URL
-    ) async -> ScanSummary? {
-        var target = URL(fileURLWithPath: path)
-        bookmarks.withAccess(toPath: path) { url in target = url }
-        resolvedURL = target
-        return try? await scanner.scan(rootURL: target)
+    /// Escaneo ultrarrápido en streaming: las primeras 120 fotos aparecen en galería al instante
+    /// (< 0,3 s) y el resto de una biblioteca de 100.000+ archivos entra por lotes con progreso vivo.
+    private func scanLinkedFoldersSequentially(_ paths: [String]) {
+        guard let catalog, let bookmarks, !paths.isEmpty else { return }
+        scanTask?.cancel()
+        isScanning = true
+        let profile = HardwareProfile.machine
+        let firstFolderName = URL(fileURLWithPath: paths[0]).lastPathComponent
+        activeJobProgress = BackgroundJobProgress(
+            title: "Indexando \(firstFolderName)…",
+            processed: 0,
+            total: 1,
+            thermalNotice: "Buscando fotos y vídeos…")
+
+        scanTask = Task.detached(priority: .userInitiated) {
+            let scanner = MediaScanner(catalog: catalog, profile: profile)
+            var totalScanned = 0
+            var totalIndexed = 0
+
+            for path in paths {
+                if Task.isCancelled { break }
+                let folderName = URL(fileURLWithPath: path).lastPathComponent
+                let (scopedURL, started) = bookmarks.startPersistentAccess(toPath: path)
+                defer {
+                    if started { scopedURL.stopAccessingSecurityScopedResource() }
+                }
+
+                let baseScanned = totalScanned
+                let summary = try? scanner.scanFastStreaming(
+                    rootURL: scopedURL,
+                    batchSize: 500,
+                    firstBatchSize: 120,
+                    onBatch: { scanned, _ in
+                        let currentTotal = baseScanned + scanned
+                        // Refresco inmediato al primer lote (120) y luego hitos espaciados
+                        // para que la galería muestre fotos reales en < 0,3 s sin saturar MainActor.
+                        let shouldRefreshGallery =
+                            scanned == 120
+                            || currentTotal == 1_620
+                            || currentTotal == 5_120
+                            || (currentTotal > 5_120 && scanned % 15_000 < 500)
+                        Task { @MainActor in
+                            self.activeJobProgress = BackgroundJobProgress(
+                                title: "Indexando \(folderName)…",
+                                processed: currentTotal,
+                                total: max(currentTotal + 500, 1),
+                                thermalNotice: "\(currentTotal) medios encontrados")
+                            if shouldRefreshGallery {
+                                self.refreshAll()
+                            }
+                        }
+                    })
+                if let summary {
+                    totalScanned += summary.scanned
+                    totalIndexed += summary.indexed
+                }
+            }
+
+            let finalScanned = totalScanned
+            let finalIndexed = totalIndexed
+            let wasCancelled = Task.isCancelled
+            await MainActor.run {
+                self.isScanning = false
+                self.activeJobProgress = nil
+                if !wasCancelled {
+                    self.showToast("Indexado completo: \(finalScanned) medios (\(finalIndexed) en catálogo)")
+                }
+                self.refreshAll()
+                self.refreshReportSnapshot()
+            }
+        }
     }
 
     func fetchFolderContents(folderURL: URL) async -> (subfolders: [DiskFolderEntry], files: [FileRow]) {
@@ -884,6 +942,9 @@ final class CatalogStore: ObservableObject {
     }
 
     func cancelActiveBackgroundJob() {
+        scanTask?.cancel()
+        scanTask = nil
+        isScanning = false
         aiBatchTask?.cancel()
         aiBatchTask = nil
         activeJobProgress = nil

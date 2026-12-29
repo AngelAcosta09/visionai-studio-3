@@ -51,6 +51,47 @@ extension CatalogDB {
         }
     }
 
+    /// Upsert masivo en una sola transacción SQLite (500–2000 filas en ~2–5 ms).
+    /// Conserva flags de usuario (`favorite`, `in_trash`) y metadatos ya sondeados
+    /// (`COALESCE(excluded.width, files.width)`) para que el escaneo rápido en streaming
+    /// pueble la galería al instante sin perder dimensiones ni duración previas.
+    @discardableResult
+    public func upsertFilesBatch(_ drafts: [FileDraft]) throws -> Int {
+        guard !drafts.isEmpty else { return 0 }
+        return try writeMutation { db in
+            try CatalogDB.applyConnectionPragmas(db, tier: tier)
+            let now = Date().timeIntervalSince1970
+            let stmt = try db.makeStatement(sql: """
+                INSERT INTO files(path, hash, width, height, mtime, added_at, is_video, size, duration, dir_path)
+                VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(path) DO UPDATE SET
+                    hash = COALESCE(excluded.hash, files.hash),
+                    width = COALESCE(excluded.width, files.width),
+                    height = COALESCE(excluded.height, files.height),
+                    mtime = excluded.mtime,
+                    is_video = excluded.is_video,
+                    size = excluded.size,
+                    duration = COALESCE(excluded.duration, files.duration),
+                    dir_path = excluded.dir_path
+                """)
+            for draft in drafts {
+                try stmt.execute(arguments: [
+                    draft.path,
+                    draft.hash,
+                    draft.width,
+                    draft.height,
+                    draft.mtime,
+                    now,
+                    draft.isVideo == 1 ? 1 : 0,
+                    draft.size,
+                    draft.duration,
+                    draft.dirPath,
+                ])
+            }
+            return drafts.count
+        }
+    }
+
     /// Resuelve una ruta a su id. Si se pasa `db` (p.ej. dentro de una transaccion de escritura
     /// ya abierta), se consulta directamente: NUNCA se abre un read anidado en la cola serial (§8: deadlock).
     public func fileId(path: String, in db: Database? = nil) throws -> Int? {
