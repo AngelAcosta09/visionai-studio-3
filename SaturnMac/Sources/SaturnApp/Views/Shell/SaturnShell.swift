@@ -27,15 +27,16 @@ struct SaturnShell: View {
 
     @AppStorage("saturn.theme.kind") private var storedKind: String = SaturnTheme.defaultSelection.kind.rawValue
     @AppStorage("saturn.theme.mode") private var storedMode: String = SaturnTheme.defaultSelection.mode.rawValue
-    @AppStorage("saturn.hg.frost") private var hgFrost: Double = 0.72
-    @AppStorage("saturn.hg.tint") private var hgTint: Double = 0.42
-    @AppStorage("saturn.hg.refract") private var hgRefract: Double = 0.72
-    @AppStorage("saturn.hg.veil") private var hgVeil: Double = 0.42
+    @AppStorage("saturn.hg.frost") private var hgFrost: Double = 0.35
+    @AppStorage("saturn.hg.tint") private var hgTint: Double = 0.18
+    @AppStorage("saturn.hg.refract") private var hgRefract: Double = 0.82
+    @AppStorage("saturn.hg.veil") private var hgVeil: Double = 0.18
     @AppStorage("saturn.hg.liveDesktop") private var hgLiveDesktop: Bool = true
 
     @State private var isSidebarCollapsed = false
     @State private var isRightPanelVisible = false
     @State private var isAppearancePopoverPresented = false
+    @State private var snapshotStarted = false
 
     @State private var history: [SidebarSection] = [.gallery]
     @State private var historyIndex = 0
@@ -117,7 +118,7 @@ struct SaturnShell: View {
 
                 if isRightPanelVisible {
                     rightContextualPanel(s)
-                        .frame(width: 278)
+                        .frame(width: 294)
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
@@ -216,6 +217,62 @@ struct SaturnShell: View {
         }
         .tint(p.acc1.color)
         .preferredColorScheme(mode == .dark ? .dark : .light)
+        .onAppear {
+            // Evitar que macOS dibuje el aro de foco sobre el buscador al abrir la app.
+            DispatchQueue.main.async {
+                searchFocused = false
+                NSApp.keyWindow?.makeFirstResponder(nil)
+            }
+            if !snapshotStarted, let dir = ProcessInfo.processInfo.environment["SATURN_SNAPSHOT_DIR"], !dir.isEmpty {
+                snapshotStarted = true
+                Task { @MainActor in
+                    await runThemeSnapshotSuite(outputDir: dir)
+                }
+            }
+        }
+    }
+
+    /// Modo de autocaptura visual nativa (`SATURN_SNAPSHOT_DIR`): fotografía los 5 temas
+    /// desde el propio `NSWindow.contentView` (sin permisos externos) para auditoría 1:1.
+    @MainActor
+    private func runThemeSnapshotSuite(outputDir: String) async {
+        let fm = FileManager.default
+        try? fm.createDirectory(atPath: outputDir, withIntermediateDirectories: true)
+        let jobs: [(String, ThemeKind, AppearanceMode, SidebarSection, Bool)] = [
+            ("mac_aurora_oscuro", .aurora, .dark, .gallery, true),
+            ("mac_aurora_claro", .aurora, .light, .gallery, true),
+            ("mac_vaporwave_oscuro", .vaporwave, .dark, .gallery, true),
+            ("mac_neu_oscuro", .neumorphism, .dark, .gallery, true),
+            ("mac_neu_claro", .neumorphism, .light, .gallery, true),
+            ("mac_hneu_oscuro", .horrorNeo, .dark, .gallery, true),
+            ("mac_hneu_claro", .horrorNeo, .light, .gallery, true),
+            ("mac_hyperglass_oscuro_live", .hyperGlass, .dark, .gallery, true),
+            ("mac_hyperglass_claro_live", .hyperGlass, .light, .gallery, true),
+            ("mac_hyperglass_ajustes", .hyperGlass, .dark, .settings, false),
+        ]
+        try? await Task.sleep(nanoseconds: 800_000_000)
+        for (name, th, md, sec, rightOpen) in jobs {
+            storedKind = th.rawValue
+            storedMode = md.rawValue
+            isRightPanelVisible = rightOpen
+            history = [sec]
+            historyIndex = 0
+            try? await Task.sleep(nanoseconds: 550_000_000)
+            if let window = NSApp.windows.first(where: { $0.isVisible }),
+               let contentView = window.contentView {
+                contentView.layoutSubtreeIfNeeded()
+                let bounds = contentView.bounds
+                if let rep = contentView.bitmapImageRepForCachingDisplay(in: bounds) {
+                    contentView.cacheDisplay(in: bounds, to: rep)
+                    if let png = rep.representation(using: .png, properties: [:]) {
+                        let url = URL(fileURLWithPath: outputDir).appendingPathComponent("\(name).png")
+                        try? png.write(to: url)
+                    }
+                }
+            }
+        }
+        // Restaurar Aurora oscuro o dejar HyperGlass según preferencia y salir limpio
+        NSApp.terminate(nil)
     }
 
     // MARK: - Sidebar `.col-side` fiel a Saturn Windows
@@ -229,7 +286,13 @@ struct SaturnShell: View {
                     Text(s.isVaporwave ? "SATURN" : "Saturn")
                         .font(s.displayFont(size: s.isHorror ? 20 : 16, weight: .bold))
                         .foregroundStyle(s.palette.tx.color)
-                        .shadow(color: s.isVaporwave ? s.palette.acc1.color.opacity(s.isDark ? 0.55 : 0.22) : .clear, radius: 8)
+                        .shadow(
+                            color: s.isVaporwave
+                                ? s.palette.acc1.color.opacity(s.isDark ? 0.55 : 0.22)
+                                : ((s.isHyperGlass && s.isDark) ? .black.opacity(0.45) : .clear),
+                            radius: s.isVaporwave ? 8 : 2,
+                            y: s.isHyperGlass ? 1 : 0
+                        )
                     Spacer(minLength: 4)
                 }
                 Button(action: { isSidebarCollapsed.toggle() }) {
@@ -342,8 +405,10 @@ struct SaturnShell: View {
                         .foregroundStyle(navTextColor(isActive: isActive, spec: s))
                         .shadow(
                             color: (isActive && (s.isHorror || s.isVaporwave) && s.isDark)
-                                ? s.palette.acc1.color.opacity(0.45) : .clear,
-                            radius: 6)
+                                ? s.palette.acc1.color.opacity(0.45)
+                                : ((s.isHyperGlass && s.isDark) ? .black.opacity(0.42) : .clear),
+                            radius: (s.isHyperGlass && s.isDark) ? 2 : 6,
+                            y: (s.isHyperGlass && s.isDark) ? 1 : 0)
                         .lineLimit(1)
 
                     Spacer(minLength: 4)
@@ -691,6 +756,7 @@ struct SaturnShell: View {
                     .foregroundStyle(s.palette.mu.color)
                 }
                 .padding(15)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .saturnPanel(s, radius: s.innerCardRadius)
 
                 // Tarjeta 2: Categorías (con barras de progreso fieles a `01-galeria.png`)
@@ -704,6 +770,7 @@ struct SaturnShell: View {
                         Text("Se rellenan al analizar la biblioteca con Apple Vision IA.")
                             .font(s.bodyFont(size: 11.5))
                             .foregroundStyle(s.palette.mu.color)
+                            .fixedSize(horizontal: false, vertical: true)
                     } else {
                         let maxCount = max(1, store.reportSnapshot.categoryBreakdown.map(\.count).max() ?? 1)
                         VStack(spacing: 8) {
@@ -744,6 +811,7 @@ struct SaturnShell: View {
                     }
                 }
                 .padding(15)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .saturnPanel(s, radius: s.innerCardRadius)
 
                 // Tarjeta 3: Consejo / Acciones rápidas
@@ -765,10 +833,12 @@ struct SaturnShell: View {
                     quickActionRow("Analizar con Vision IA", icon: "sparkles", spec: s) { store.runLibraryAIAnalysis() }
                 }
                 .padding(15)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .saturnPanel(s, radius: s.innerCardRadius)
             }
-            .padding(s.isHyperGlass ? 14 : 2)
-            .padding(.top, s.isHyperGlass ? 26 : 0)
+            .padding(.horizontal, s.isHyperGlass ? 14 : 12)
+            .padding(.vertical, s.isHyperGlass ? 14 : 10)
+            .padding(.top, s.isHyperGlass ? 16 : 0)
         }
         .background(s.isHyperGlass ? s.hgSideFill : Color.clear)
         .overlay(alignment: .leading) {

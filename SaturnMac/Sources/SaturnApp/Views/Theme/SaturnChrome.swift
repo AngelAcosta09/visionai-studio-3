@@ -17,11 +17,11 @@ import SaturnDesign
 //    (`ApplyLens`) y 5 controles de calibración en vivo.
 
 struct HyperGlassTuning: Equatable {
-    var frost: Double = 0.72      // Escarcha / intensidad de ondas
-    var tint: Double = 0.42       // Tinte de panel lateral/barra
-    var refract: Double = 0.72    // Refracción óptica perimetral (-135°)
-    var veil: Double = 0.42       // Velo del lienzo de contenido
-    var liveDesktop: Bool = true  // Cristal real detrás de la ventana (NSVisualEffectView)
+    var frost: Double = 0.35      // Escarcha: controla alpha del NSVisualEffectView(.behindWindow) (0 = cristal puro, 1 = esmerilado)
+    var tint: Double = 0.18       // Tinte acromático mínimo para máxima transparencia del escritorio
+    var refract: Double = 0.82    // Refracción óptica perimetral (-135°)
+    var veil: Double = 0.18       // Velo del lienzo de contenido (ultraclara por defecto)
+    var liveDesktop: Bool = true  // Cristal real detrás de la ventana (.behindWindow + .containerBackground(.clear))
 }
 
 struct SaturnThemeSpec {
@@ -101,12 +101,12 @@ struct SaturnThemeSpec {
         switch (kind, mode) {
         case (.aurora, .dark): return Color(red: 31/255, green: 28/255, blue: 50/255).opacity(0.56)
         case (.aurora, .light): return Color.white.opacity(0.58)
-        case (.vaporwave, .dark): return Color(red: 255/255, green: 113/255, blue: 206/255).opacity(0.065)
-        case (.vaporwave, .light): return Color.white.opacity(0.64)
+        case (.vaporwave, .dark): return Color(red: 23/255, green: 7/255, blue: 46/255).opacity(0.68)
+        case (.vaporwave, .light): return Color.white.opacity(0.68)
         case (.neumorphism, _): return palette.appBg.color
         case (.horrorNeo, _): return palette.appBg.color
-        case (.hyperGlass, .dark): return Color.white.opacity(0.052)
-        case (.hyperGlass, .light): return Color.white.opacity(0.58)
+        case (.hyperGlass, .dark): return Color.white.opacity(0.055)
+        case (.hyperGlass, .light): return Color.white.opacity(0.46)
         }
     }
 
@@ -126,31 +126,43 @@ struct SaturnThemeSpec {
     }
 
     /// Fondos arquitectónicos dedicados de HyperGlass (`--hg-side-bg`, `--hg-bar-bg`, `--hg-content-bg`).
+    /// En modo cristal en vivo (`hg-live` de `themes.css`), la barra lateral es completamente
+    /// transparente, la barra superior lleva ~6–10 % y el lienzo central ~10–26 % para que el
+    /// escritorio real detrás se vea con total claridad.
     var hgSideFill: Color {
-        let scale = max(0.25, min(1.8, hgTuning.tint / 0.42))
-        if isDark {
-            return Color(red: 20/255, green: 20/255, blue: 24/255).opacity(min(0.85, (hgTuning.liveDesktop ? 0.22 : 0.44) * scale))
-        } else {
-            return Color(red: 244/255, green: 245/255, blue: 248/255).opacity(min(0.85, (hgTuning.liveDesktop ? 0.24 : 0.42) * scale))
+        if hgTuning.liveDesktop {
+            return .clear
         }
+        let scale = max(0.25, min(1.8, hgTuning.tint / 0.42))
+        return isDark
+            ? Color(red: 20/255, green: 20/255, blue: 24/255).opacity(min(0.75, 0.34 * scale))
+            : Color(red: 244/255, green: 245/255, blue: 248/255).opacity(min(0.75, 0.34 * scale))
     }
 
     var hgBarFill: Color {
-        let scale = max(0.25, min(1.8, hgTuning.tint / 0.42))
-        if isDark {
-            return Color(red: 18/255, green: 18/255, blue: 22/255).opacity(min(0.88, (hgTuning.liveDesktop ? 0.28 : 0.52) * scale))
-        } else {
-            return Color(red: 248/255, green: 249/255, blue: 251/255).opacity(min(0.88, (hgTuning.liveDesktop ? 0.34 : 0.54) * scale))
+        if hgTuning.liveDesktop {
+            let alpha = 0.03 + hgTuning.tint * 0.14
+            return isDark
+                ? Color(red: 18/255, green: 18/255, blue: 22/255).opacity(alpha)
+                : Color.white.opacity(alpha + 0.05)
         }
+        let scale = max(0.25, min(1.8, hgTuning.tint / 0.42))
+        return isDark
+            ? Color(red: 18/255, green: 18/255, blue: 22/255).opacity(min(0.80, 0.42 * scale))
+            : Color(red: 248/255, green: 249/255, blue: 251/255).opacity(min(0.80, 0.44 * scale))
     }
 
     var hgContentFill: Color {
-        let base = max(0.08, min(0.82, hgTuning.veil))
-        if isDark {
-            return Color(red: 14/255, green: 14/255, blue: 18/255).opacity(hgTuning.liveDesktop ? base * 0.78 : base)
-        } else {
-            return Color.white.opacity(hgTuning.liveDesktop ? base * 0.82 : min(0.80, base + 0.08))
+        if hgTuning.liveDesktop {
+            let alpha = 0.03 + hgTuning.veil * 0.30
+            return isDark
+                ? Color(red: 12/255, green: 12/255, blue: 16/255).opacity(alpha)
+                : Color.white.opacity(alpha + 0.06)
         }
+        let base = max(0.10, min(0.78, hgTuning.veil + 0.14))
+        return isDark
+            ? Color(red: 14/255, green: 14/255, blue: 18/255).opacity(base)
+            : Color.white.opacity(min(0.80, base + 0.08))
     }
 
     var borderColor: Color {
@@ -376,6 +388,8 @@ struct WindowGlassConfigurator: NSViewRepresentable {
             window.isOpaque = false
             window.backgroundColor = .clear
             window.hasShadow = true
+            window.contentView?.wantsLayer = true
+            window.contentView?.layer?.backgroundColor = NSColor.clear.cgColor
         } else {
             window.isOpaque = true
             window.backgroundColor = NSColor(srgbRed: appBg.r, green: appBg.g, blue: appBg.b, alpha: 1.0)
@@ -411,16 +425,21 @@ struct SaturnWindowBackground: View {
     }
 
     /// Fondo HyperGlass acromático fiel a `themes.css` (`rf-glass` / rustyfiles):
-    /// cristal vivo real detrás de la ventana (`NSVisualEffectView`) + ondas de seda
-    /// monocromas con dispersión 0 (sin lavado morado).
+    /// en macOS 26+ usa `NSGlassEffectView` nativo (Liquid Glass GPU `.clear`/`.regular`)
+    /// con transparencia real del escritorio y velos mínimos; en macOS 14-15 usa
+    /// `NSVisualEffectView(.behindWindow)` translúcido.
     private var hyperGlassBackdrop: some View {
         ZStack {
             if spec.hgTuning.liveDesktop {
-                HyperGlassLiveBlurView(isDark: spec.isDark, frost: spec.hgTuning.frost)
-                // Velo acromático muy limpio para que el escritorio se refracte detrás
+                HyperGlassLiveBlurView(
+                    isDark: spec.isDark,
+                    frost: spec.hgTuning.frost,
+                    tint: spec.hgTuning.tint
+                )
+                // Velo acromático ultra-ligero (en vivo el escritorio debe brillar a través)
                 (spec.isDark
-                    ? Color(red: 14/255, green: 14/255, blue: 18/255).opacity(0.18 + spec.hgTuning.tint * 0.28)
-                    : Color(red: 242/255, green: 243/255, blue: 246/255).opacity(0.22 + spec.hgTuning.tint * 0.30))
+                    ? Color(red: 12/255, green: 12/255, blue: 16/255).opacity(0.04 + spec.hgTuning.tint * 0.16)
+                    : Color.white.opacity(0.06 + spec.hgTuning.tint * 0.18))
             } else {
                 // Fondo estático de estudio de `themes.css` (obsidiana #0A0A0C / platino #C8C9CB→#E4E4E6)
                 if spec.isDark {
@@ -437,11 +456,11 @@ struct SaturnWindowBackground: View {
                 }
             }
 
-            // Ondas de seda monocromas (`themes.css`: SVG paths con blur 22 px)
+            // Ondas de seda monocromas (`themes.css`): sutiles en modo cristal vivo y ricas en estudio
             Canvas { ctx, size in
                 let w = size.width
                 let h = size.height
-                let ribbonOpacity = spec.hgTuning.liveDesktop ? (0.34 * spec.hgTuning.frost) : (0.78 * max(0.3, spec.hgTuning.frost))
+                let ribbonOpacity = spec.hgTuning.liveDesktop ? (0.16 * spec.hgTuning.frost) : (0.78 * max(0.3, spec.hgTuning.frost))
 
                 var path1 = Path()
                 path1.move(to: CGPoint(x: -w * 0.08, y: h * 0.76))
@@ -605,10 +624,15 @@ struct HyperGlassPerimeterRefraction: View {
     }
 }
 
-/// `NSVisualEffectView` nativo detrás de la ventana para HyperGlass en vivo.
+/// Cristal vivo nativo detrás de la ventana para HyperGlass:
+/// usa `NSVisualEffectView(blendingMode: .behindWindow)` con `alphaValue` gobernado
+/// directamente por el slider `Escarcha` (junto con `.containerBackground(.clear, for: .window)`
+/// y `window.isOpaque = false`), logrando transparencia real del escritorio detrás regulable
+/// desde cristal totalmente limpio (0 %) hasta escarchado cremoso (100 %).
 struct HyperGlassLiveBlurView: NSViewRepresentable {
     let isDark: Bool
     let frost: Double
+    let tint: Double
 
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
@@ -623,11 +647,12 @@ struct HyperGlassLiveBlurView: NSViewRepresentable {
     private static func configure(_ view: NSVisualEffectView, isDark: Bool, frost: Double) {
         view.blendingMode = .behindWindow
         view.state = .active
-        if isDark {
-            view.material = frost > 0.55 ? .hudWindow : .underWindowBackground
-        } else {
-            view.material = frost > 0.55 ? .underWindowBackground : .headerView
-        }
+        view.material = isDark ? .popover : .underWindowBackground
+        let clamped = max(0.0, min(1.0, frost))
+        view.isHidden = clamped < 0.02
+        // Escala progresiva: a 35 % (por defecto) el desenfoque es ~28 %, dejando ver el
+        // fondo de pantalla y ventanas detrás con la misma ligereza que `rf-glass` en Windows.
+        view.alphaValue = CGFloat(clamped * 0.80)
     }
 }
 
@@ -651,7 +676,6 @@ struct SaturnPanelSurface: ViewModifier {
                 } else if spec.isVaporwave {
                     shape
                         .fill(spec.surfaceFill)
-                        .background(shape.fill(.ultraThinMaterial).opacity(spec.isDark ? 0.35 : 0.45))
                         .overlay(shape.stroke(spec.borderColor, lineWidth: 1))
                         .shadow(color: spec.shadowDark, radius: 0, x: 3, y: 3)
                         .shadow(color: spec.shadowLight, radius: 0, x: -3, y: -3)

@@ -19,6 +19,16 @@ final class SaturnAppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+private struct ClearWindowContainerBackground: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *) {
+            content.containerBackground(.clear, for: .window)
+        } else {
+            content
+        }
+    }
+}
+
 @main
 struct SaturnMacApp: App {
     @NSApplicationDelegateAdaptor(SaturnAppDelegate.self) private var appDelegate
@@ -26,6 +36,7 @@ struct SaturnMacApp: App {
     var body: some Scene {
         WindowGroup("Saturn") {
             SaturnShell()
+                .modifier(ClearWindowContainerBackground())
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1320, height: 840)
