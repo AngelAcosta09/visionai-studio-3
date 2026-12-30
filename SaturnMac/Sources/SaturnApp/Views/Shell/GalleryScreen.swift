@@ -117,7 +117,7 @@ enum DemoGallerySource {
     }
 }
 
-private enum QuickGalleryFilter: String, CaseIterable, Identifiable {
+enum QuickGalleryFilter: String, CaseIterable, Identifiable {
     case all = "Todo"
     case photos = "Fotos"
     case videos = "Vídeos"
@@ -243,6 +243,14 @@ struct GalleryScreen: View {
         )
     }
 
+    /// Temáticas presentes en los ítems remotos ya cargados (el menú «Temática» filtra por ellas).
+    private var remoteTematicasDisponibles: [String] {
+        Array(Set(store.remoteGalleryItems.compactMap { item in
+            guard let t = item.tematica?.trimmingCharacters(in: .whitespaces), !t.isEmpty else { return nil }
+            return t
+        })).sorted()
+    }
+
     var body: some View {
         let isRemote = store.isRemoteMode
         let usingReal = !isRemote && store.hasRealLibrary
@@ -252,7 +260,7 @@ struct GalleryScreen: View {
             if isRemote {
                 let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
                 if semanticSearchActive, !q.isEmpty { return store.remoteSemanticResults }
-                return store.remoteGalleryModels
+                return store.remoteGalleryModelosVisibles
             }
             if usingReal { return isDefaultView ? store.galleryItems : realFiles.map(CatalogStore.galleryItem(from:)) }
             return visibleDemoItems
@@ -333,6 +341,39 @@ struct GalleryScreen: View {
                 .fixedSize()
                 .help("Orden de la galería")
 
+                if isRemote, sortOrder == .tematica {
+                    Menu {
+                        Button("Todas las temáticas") { store.remotaTematicaFiltro = nil }
+                        ForEach(remoteTematicasDisponibles, id: \.self) { tema in
+                            Button(tema) { store.remotaTematicaFiltro = tema }
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "tag")
+                                .font(.system(size: 10, weight: .semibold))
+                            Text(store.remotaTematicaFiltro ?? "Temática")
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(spec.palette.tx.color)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5.5)
+                        .background {
+                            let shape = RoundedRectangle(cornerRadius: spec.controlRadius, style: .continuous)
+                            if spec.isNeumorphic {
+                                shape.fill(spec.surfaceSoft)
+                                    .shadow(color: spec.shadowDark, radius: 5, x: 3.5, y: 3.5)
+                                    .shadow(color: spec.shadowLight, radius: 5, x: -3.5, y: -3.5)
+                            } else {
+                                shape.fill(spec.surfaceSoft)
+                                    .overlay(shape.stroke(spec.borderColor, lineWidth: 1))
+                            }
+                        }
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .help("Dividir la galería por temática")
+                }
+
                 if !isRemote, !usingReal, let onGoToFolders {
                     SaturnChipButton(
                         title: "Vincular carpeta",
@@ -362,7 +403,7 @@ struct GalleryScreen: View {
                 thumbnailLoader: loader,
                 onActivateItem: { _, index in
                     if isRemote {
-                        let details = store.remoteGalleryItems.map(CatalogStore.viewerDetail(fromRemote:))
+                        let details = store.remoteGalleryItemsVisibles.map(CatalogStore.viewerDetail(fromRemote:))
                         onOpenRemoteInViewer?(details, index)
                     } else if usingReal {
                         onOpenFilesInViewer?(realFiles, index)
@@ -384,7 +425,8 @@ struct GalleryScreen: View {
         .onChange(of: quickFilter) { _, _ in
             if store.isRemoteMode { triggerRemoteQuery(append: false) }
         }
-        .onChange(of: sortOrder) { _, _ in
+        .onChange(of: sortOrder) { _, nuevo in
+            if nuevo != .tematica { store.remotaTematicaFiltro = nil }
             if store.isRemoteMode { triggerRemoteQuery(append: false) }
         }
         .onChange(of: searchText) { _, _ in
@@ -461,7 +503,7 @@ struct GalleryScreen: View {
                let idx = items.firstIndex(where: { $0.id == firstSelected }) {
                 SaturnChipButton(title: "Ver", systemImage: "eye", isActive: false, spec: spec, compact: true) {
                     if isRemote {
-                        let details = store.remoteGalleryItems.map(CatalogStore.viewerDetail(fromRemote:))
+                        let details = store.remoteGalleryItemsVisibles.map(CatalogStore.viewerDetail(fromRemote:))
                         onOpenRemoteInViewer?(details, idx)
                     } else if usingReal {
                         onOpenFilesInViewer?(realFiles, idx)

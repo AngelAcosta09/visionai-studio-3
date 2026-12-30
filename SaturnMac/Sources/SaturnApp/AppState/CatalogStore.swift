@@ -101,6 +101,31 @@ final class CatalogStore: ObservableObject {
             remapearModelosRemotos()
         }
     }
+
+    /// B01 · paridad con Saturn Windows: además de difuminar, puede OCULTAR por completo los marcados +18.
+    @Published var blur18Ocultar: Bool = UserDefaults.standard.bool(forKey: "saturn.blur18.ocultar") {
+        didSet { UserDefaults.standard.set(blur18Ocultar, forKey: "saturn.blur18.ocultar") }
+    }
+
+    /// Filtro activo por temática en la galería remota (nil = todas); lo llena el menú «Temática».
+    @Published var remotaTematicaFiltro: String?
+
+    /// Ítems remotos con «Ocultar +18» y el filtro de temática aplicados.
+    var remoteGalleryItemsVisibles: [RemoteGalleryItem] {
+        remoteGalleryItems.filter { item in
+            if blur18Ocultar, item.isBlurry18 { return false }
+            if let t = remotaTematicaFiltro, (item.tematica ?? "") != t { return false }
+            return true
+        }
+    }
+
+    /// Modelos de cuadrícula alineados 1:1 con `remoteGalleryItemsVisibles` (mismo predicado y orden),
+    /// para que abrir el visor por índice no desface la selección.
+    var remoteGalleryModelosVisibles: [GalleryItem] {
+        guard blur18Ocultar || remotaTematicaFiltro != nil else { return remoteGalleryModels }
+        let visibles = Set(remoteGalleryItemsVisibles.map(\.id))
+        return zip(remoteGalleryItems, remoteGalleryModels).filter { visibles.contains($0.0.id) }.map { $0.1 }
+    }
     /// Resultados de la búsqueda semántica remota (vacío = se muestra el listado normal).
     @Published private(set) var remoteSemanticResults: [GalleryItem] = []
     @Published private(set) var remoteDuplicateGroups: [RemoteDuplicateGroup] = []
@@ -1258,7 +1283,8 @@ final class CatalogStore: ObservableObject {
                 let page = try await client.buscarSemanticaRemota(trimmed, filtros: filtros)
                 guard !Task.isCancelled else { return }
                 await MainActor.run {
-                    self.remoteSemanticResults = page.items.map { Self.galleryItem(fromRemote: $0, blurActive: self.blur18Activo) }
+                    self.remoteSemanticResults = page.items.filter { !self.blur18Ocultar || !$0.isBlurry18 }
+                .map { Self.galleryItem(fromRemote: $0, blurActive: self.blur18Activo) }
                     if page.items.isEmpty {
                         self.showToast("Sin resultados para «\(trimmed)».")
                     }
@@ -1415,6 +1441,14 @@ final class CatalogStore: ObservableObject {
             await MainActor.run { self.showToast("No se pudo descargar el vídeo del servidor: \(error.localizedDescription)") }
             return nil
         }
+    }
+
+    /// Paridad con el visor de Saturn Windows: `/_api/video_src` decide la fuente del vídeo
+    /// (original si hay códec nativo o transcodificado H.264/AAC si no). AVFoundation del Mac
+    /// no decodifica contenedores como .mkv, así que reproducir el original a ciegas falla.
+    func resolveRemoteVideoSource(fileId: Int) async -> URL? {
+        guard let client = remoteClient else { return nil }
+        return await client.fetchRemoteVideoURL(fileId: fileId)
     }
 
     func setRemoteFavorite(fileIds: [Int], favorite: Bool) {

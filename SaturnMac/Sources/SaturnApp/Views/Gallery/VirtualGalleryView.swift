@@ -502,7 +502,7 @@ final class GalleryItemView: NSCollectionViewItem {
             let box = await loader(model)
             guard !Task.isCancelled, currentItemID == model.id else { return }
             if model.isBlurry18, let src = box?.image {
-                imageHostView.image = Self.bakedBlur18Thumbnail(src)
+                imageHostView.image = Self.bakedBlur18Thumbnail(src, cacheKey: model.id)
             } else {
                 imageHostView.image = box?.image
             }
@@ -520,8 +520,16 @@ final class GalleryItemView: NSCollectionViewItem {
         checkBadge.isHidden = !isSelected
     }
 
-    /// B01 · Copia desenfoqueada de la miniatura con insignia «18+» (solo presentación; el original nunca se toca).
-    static func bakedBlur18Thumbnail(_ image: NSImage) -> NSImage {
+    // nonisolated(unsafe): NSCache/CIContext son inmutables tras la creación; se comparten
+    // entre celdas para no recalcular el desenfoque ni crear un CIContext por celda (scroll fluido).
+    private nonisolated(unsafe) static let blurCache = NSCache<NSString, NSImage>()
+    private nonisolated(unsafe) static let sharedBlurContext = CIContext()
+
+    /// B01 · Copia desenfoqueada de la miniatura (solo presentación; el original nunca se toca).
+    /// Cacheada por id de ítem: al reutilizar celdas al hacer scroll no se vuelve a difuminar.
+    static func bakedBlur18Thumbnail(_ image: NSImage, cacheKey: String) -> NSImage {
+        let key = cacheKey as NSString
+        if let cached = blurCache.object(forKey: key) { return cached }
         guard let tiff = image.tiffRepresentation,
               let rep = NSBitmapImageRep(data: tiff),
               let cg = rep.cgImage else { return image }
@@ -530,24 +538,14 @@ final class GalleryItemView: NSCollectionViewItem {
         if let filter = CIFilter(name: "CIGaussianBlur") {
             filter.setValue(CIImage(cgImage: cg), forKey: kCIInputImageKey)
             filter.setValue(Float(max(8, size.width * 0.045)), forKey: kCIInputRadiusKey)
-            if let out = filter.outputImage {
-               let ctx = CIContext()
-               if let blurred = ctx.createCGImage(out, from: out.extent) { output = blurred }
-            }
+            if let out = filter.outputImage,
+               let blurred = sharedBlurContext.createCGImage(out, from: out.extent) { output = blurred }
         }
         let result = NSImage(size: size)
         result.lockFocus()
         NSImage(cgImage: output, size: size).draw(in: NSRect(origin: .zero, size: size))
-        let text = "18+" as NSString
-        let fontSize = max(9, size.width * 0.10)
-        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.boldSystemFont(ofSize: fontSize), .foregroundColor: NSColor.white]
-        let ts = text.size(withAttributes: attrs)
-        let pad = max(3, size.width * 0.03)
-        let chipRect = NSRect(x: pad, y: pad, width: ts.width + pad * 1.6, height: ts.height + pad * 1.1)
-        NSColor.black.withAlphaComponent(0.72).setFill()
-        NSBezierPath(roundedRect: chipRect, xRadius: 4, yRadius: 4).fill()
-        text.draw(at: NSPoint(x: chipRect.minX + pad * 0.8, y: chipRect.midY - ts.height / 2), withAttributes: attrs)
         result.unlockFocus()
+        blurCache.setObject(result, forKey: key)
         return result
     }
 }

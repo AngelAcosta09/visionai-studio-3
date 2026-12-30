@@ -152,6 +152,9 @@ struct SaturnShell: View {
                     remoteVideoPreparer: { url in
                         await store.prepareRemoteVideo(for: url)
                     },
+                    remoteVideoSourceResolver: { fileId in
+                        await store.resolveRemoteVideoSource(fileId: fileId)
+                    },
                     onToggleFavorite: { detail in
                         if let fileId = detail.fileId {
                             if store.isRemoteMode {
@@ -251,6 +254,9 @@ struct SaturnShell: View {
         }
         .tint(p.acc1.color)
         .preferredColorScheme(mode == .dark ? .dark : .light)
+        .onReceive(NotificationCenter.default.publisher(for: .saturnAbrirArchivoVisor)) { _ in
+            openLocalMediaPanel()
+        }
         .onAppear {
             // Evitar que macOS dibuje el aro de foco sobre el buscador al abrir la app.
             DispatchQueue.main.async {
@@ -666,11 +672,6 @@ struct SaturnShell: View {
             }
             .buttonStyle(.plain)
             .help(store.isRemoteMode ? "Conectado a \(store.remoteServerURL) — pulsa para gestionar o desconectar" : "Servicio 100 % local — pulsa para conectar a una biblioteca remota o externa")
-
-            SaturnIconButton(systemImage: "play.rectangle", help: "Abrir archivo en visor (Cmd+O)", spec: s) {
-                openLocalMediaPanel()
-            }
-            .keyboardShortcut("o", modifiers: .command)
 
             SaturnIconButton(systemImage: "keyboard", help: "Atajos de teclado", spec: s, isActive: isShortcutsPresented) {
                 isShortcutsPresented = true
@@ -1388,4 +1389,9 @@ struct MouseNavigationMonitor: NSViewRepresentable {
             }
         }
     }
+}
+
+extension Notification.Name {
+    /// Puente menú → shell para «Abrir archivo en visor» (⌘O); el botón de la barra se eliminó.
+    static let saturnAbrirArchivoVisor = Notification.Name("saturn.abrirArchivoVisor")
 }

@@ -30,6 +30,7 @@ struct PeopleView: View {
     // Cuadrícula del contenedor interno remoto (mismo patrón que Álbumes).
     @State private var galleryMode: GalleryGridMode = .masonry
     @State private var tileWidth: CGFloat = GalleryTilePreset.m.targetWidth
+    @State private var mediaFiltro: QuickGalleryFilter = .all
     @State private var selection: [String] = []
 
     // Modo filtro «Solo estas personas…» (§7 M5)
@@ -592,6 +593,19 @@ struct PeopleView: View {
         .clipShape(Circle())
     }
 
+    /// Ítems del detalle remoto con «Ocultar +18» y el filtro Fotos/Vídeos aplicados; la
+    /// cuadrícula, el loader de miniaturas y el visor comparten esta lista para no desfacear índices.
+    private var remotePersonItemsFiltrados: [RemoteGalleryItem] {
+        remotePersonItems.filter { item in
+            if store.blur18Ocultar, item.isBlurry18 { return false }
+            switch mediaFiltro {
+            case .photos: return !item.isVideo
+            case .videos: return item.isVideo
+            default: return true
+            }
+        }
+    }
+
     private func remotePersonDetail(_ person: RemotePersonSummary) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
@@ -610,6 +624,24 @@ struct PeopleView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
+
+            HStack(spacing: 7) {
+                ForEach([QuickGalleryFilter.all, .photos, .videos]) { option in
+                    SaturnChipButton(
+                        title: option.rawValue,
+                        systemImage: option.icon,
+                        isActive: mediaFiltro == option,
+                        spec: spec,
+                        compact: true
+                    ) {
+                        mediaFiltro = option
+                    }
+                }
+                Spacer(minLength: 8)
+                SizeControlBar(mode: $galleryMode, tileWidth: $tileWidth, spec: spec)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
 
             if person.fileCount > remotePersonItems.count && !remotePersonItems.isEmpty {
                 Text("Mostrando los primeros \(remotePersonItems.count) de \(person.fileCount). La galería carga la persona completa.")
@@ -630,7 +662,7 @@ struct PeopleView: View {
                         .foregroundStyle(palette.mu.color)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if remotePersonItems.isEmpty {
+            } else if remotePersonItemsFiltrados.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "person.crop.circle.badge.questionmark")
                         .font(.system(size: 36, weight: .light))
@@ -645,18 +677,18 @@ struct PeopleView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 VirtualGalleryView(
-                    items: remotePersonItems.map { CatalogStore.galleryItem(fromRemote: $0, blurActive: store.blur18Activo) },
+                    items: remotePersonItemsFiltrados.map { CatalogStore.galleryItem(fromRemote: $0, blurActive: store.blur18Activo) },
                     mode: galleryMode,
                     tileWidth: tileWidth,
                     itemSpacing: 10,
                     tileCornerRadius: spec.tileRadius,
                     accentColor: spec.nsAccentColor,
                     selection: $selection,
-                    thumbnailLoader: store.makeRemoteThumbnailLoader(itemsSource: remotePersonItems),
+                    thumbnailLoader: store.makeRemoteThumbnailLoader(itemsSource: remotePersonItemsFiltrados),
                     onActivateItem: { _, index in
                         // Contenedor interno también en remoto: el visor abre sobre la página
                         // de la persona sin salir de Personas.
-                        let details = remotePersonItems.map(CatalogStore.viewerDetail(fromRemote:))
+                        let details = remotePersonItemsFiltrados.map(CatalogStore.viewerDetail(fromRemote:))
                         onOpenRemoteInViewer?(details, index)
                     }
                 )

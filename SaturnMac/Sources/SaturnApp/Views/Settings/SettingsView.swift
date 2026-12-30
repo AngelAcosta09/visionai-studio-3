@@ -106,6 +106,17 @@ struct SettingsView: View {
                     .controlSize(.small)
                     Spacer()
                 }
+
+                HStack(spacing: 8) {
+                    Toggle(isOn: $store.blur18Ocultar) {
+                        Text("Ocultar los marcados +18 (no mostrarlos en la galería)")
+                            .font(spec.bodyFont(size: 12))
+                            .foregroundStyle(palette.tx.color)
+                    }
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    Spacer()
+                }
             } else {
                 HStack(spacing: 10) {
                     TextField("Dirección IP o URL (p.ej. 192.168.68.72:8765 o Tailscale)", text: $remoteBaseURL)

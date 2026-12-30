@@ -63,6 +63,14 @@ struct SaturnMacApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1320, height: 840)
         .commands {
+            // «Abrir archivo en visor» (⌘O): el botón de la barra se quitó a petición del usuario;
+            // la acción vive en el menú y SaturnShell la recibe por notificación.
+            CommandGroup(replacing: .newItem) {
+                Button("Abrir archivo en visor…") {
+                    NotificationCenter.default.post(name: .saturnAbrirArchivoVisor, object: nil)
+                }
+                .keyboardShortcut("o", modifiers: .command)
+            }
             // Respaldo explícito del atajo: si AppKit no reincorpora su elemento
             // estándar de pantalla completa, la ventana conserva una entrada propia.
             CommandGroup(after: .windowArrangement) {

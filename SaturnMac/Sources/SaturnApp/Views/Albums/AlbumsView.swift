@@ -24,6 +24,7 @@ struct AlbumsView: View {
     @State private var albumFiles: [FileRow] = []
     @State private var galleryMode: GalleryGridMode = .masonry
     @State private var tileWidth: CGFloat = GalleryTilePreset.m.targetWidth
+    @State private var mediaFiltro: QuickGalleryFilter = .all
     @State private var selection: [String] = []
 
     // Modo remoto: álbumes del servidor con detalle interno propio.
@@ -499,6 +500,19 @@ struct AlbumsView: View {
         }
     }
 
+    /// Ítems del álbum remoto con «Ocultar +18» y el filtro Fotos/Vídeos aplicados; la
+    /// cuadrícula, el loader de miniaturas y el visor comparten esta lista para no desfacear índices.
+    private var remoteAlbumItemsFiltrados: [RemoteGalleryItem] {
+        remoteAlbumItems.filter { item in
+            if store.blur18Ocultar, item.isBlurry18 { return false }
+            switch mediaFiltro {
+            case .photos: return !item.isVideo
+            case .videos: return item.isVideo
+            default: return true
+            }
+        }
+    }
+
     private func remoteAlbumDetail(_ album: RemoteAlbumSummary) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
@@ -517,6 +531,24 @@ struct AlbumsView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
+
+            HStack(spacing: 7) {
+                ForEach([QuickGalleryFilter.all, .photos, .videos]) { option in
+                    SaturnChipButton(
+                        title: option.rawValue,
+                        systemImage: option.icon,
+                        isActive: mediaFiltro == option,
+                        spec: spec,
+                        compact: true
+                    ) {
+                        mediaFiltro = option
+                    }
+                }
+                Spacer(minLength: 8)
+                SizeControlBar(mode: $galleryMode, tileWidth: $tileWidth, spec: spec)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
 
             if album.count > remoteAlbumItems.count && !remoteAlbumItems.isEmpty {
                 Text("Mostrando los primeros \(remoteAlbumItems.count) de \(album.count). La galería carga el álbum completo.")
@@ -537,7 +569,7 @@ struct AlbumsView: View {
                         .foregroundStyle(palette.mu.color)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if remoteAlbumItems.isEmpty {
+            } else if remoteAlbumItemsFiltrados.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "photo.on.rectangle.angled")
                         .font(.system(size: 36, weight: .light))
@@ -552,18 +584,18 @@ struct AlbumsView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 VirtualGalleryView(
-                    items: remoteAlbumItems.map { CatalogStore.galleryItem(fromRemote: $0, blurActive: store.blur18Activo) },
+                    items: remoteAlbumItemsFiltrados.map { CatalogStore.galleryItem(fromRemote: $0, blurActive: store.blur18Activo) },
                     mode: galleryMode,
                     tileWidth: tileWidth,
                     itemSpacing: 10,
                     tileCornerRadius: spec.tileRadius,
                     accentColor: spec.nsAccentColor,
                     selection: $selection,
-                    thumbnailLoader: store.makeRemoteThumbnailLoader(itemsSource: remoteAlbumItems),
+                    thumbnailLoader: store.makeRemoteThumbnailLoader(itemsSource: remoteAlbumItemsFiltrados),
                     onActivateItem: { _, index in
                         // Contenedor interno también en remoto: el visor abre sobre la página
                         // del álbum sin salir de Álbumes.
-                        let details = remoteAlbumItems.map(CatalogStore.viewerDetail(fromRemote:))
+                        let details = remoteAlbumItemsFiltrados.map(CatalogStore.viewerDetail(fromRemote:))
                         onOpenRemoteInViewer?(details, index)
                     }
                 )

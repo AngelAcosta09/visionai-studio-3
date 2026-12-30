@@ -28,6 +28,8 @@ struct MediaViewerSheet: View {
     var remotePhotoLoader: ((URL) async -> NSImage?)? = nil
     /// Descarga un vídeo remoto vía sesión confiable al caché local; devuelve URL playable.
     var remoteVideoPreparer: ((URL) async -> URL?)? = nil
+    /// Resuelve en el servidor la fuente óptima del vídeo (`/_api/video_src`): original o transcodificado.
+    var remoteVideoSourceResolver: ((Int) async -> URL?)? = nil
     var onToggleFavorite: ((ViewerItemDetail) -> Void)? = nil
     var onMoveToTrash: ((ViewerItemDetail) -> Void)? = nil
     var onUpdateTematica: ((ViewerItemDetail, String?) -> Void)? = nil
@@ -55,6 +57,7 @@ struct MediaViewerSheet: View {
         fallbackPhotoProvider: (@Sendable (ViewerItemDetail) -> NSImage?)? = nil,
         remotePhotoLoader: ((URL) async -> NSImage?)? = nil,
         remoteVideoPreparer: ((URL) async -> URL?)? = nil,
+        remoteVideoSourceResolver: ((Int) async -> URL?)? = nil,
         onToggleFavorite: ((ViewerItemDetail) -> Void)? = nil,
         onMoveToTrash: ((ViewerItemDetail) -> Void)? = nil,
         onUpdateTematica: ((ViewerItemDetail, String?) -> Void)? = nil,
@@ -69,6 +72,7 @@ struct MediaViewerSheet: View {
         self.fallbackPhotoProvider = fallbackPhotoProvider
         self.remotePhotoLoader = remotePhotoLoader
         self.remoteVideoPreparer = remoteVideoPreparer
+        self.remoteVideoSourceResolver = remoteVideoSourceResolver
         self.onToggleFavorite = onToggleFavorite
         self.onMoveToTrash = onMoveToTrash
         self.onUpdateTematica = onUpdateTematica
@@ -742,14 +746,31 @@ struct MediaViewerSheet: View {
         switch item.kind {
         case .video:
             loadedPhoto = nil
-            if let url = item.url, !url.isFileURL, let preparer = remoteVideoPreparer {
+            let resolver = remoteVideoSourceResolver
+            let preparer = remoteVideoPreparer
+            let sourceURL = item.url
+            let fileId = item.fileId
+            if let resolver, let fileId {
+                // Paridad con el visor web de Saturn: la fuente la decide `/_api/video_src`
+                // (original o transcodificado H.264/AAC); AVFoundation no decodifica .mkv y compañía.
+                photoLoadTask = Task {
+                    guard let source = await resolver(fileId) ?? sourceURL, !Task.isCancelled else { return }
+                    if !source.isFileURL, let preparer {
+                        // AVFoundation rechaza el certificado autofirmado del servidor LAN: pasamos por caché local.
+                        guard let localURL = await preparer(source), !Task.isCancelled else { return }
+                        playerCore.load(url: localURL, autoPlay: true)
+                    } else {
+                        playerCore.load(url: source, autoPlay: true)
+                    }
+                }
+            } else if let url = sourceURL, !url.isFileURL, let preparer {
                 // AVFoundation rechaza el certificado autofirmado del servidor LAN (su stack de
                 // red no usa delegados): descargar vía sesión confiable y reproducir de caché.
                 photoLoadTask = Task {
                     guard let localURL = await preparer(url), !Task.isCancelled else { return }
                     playerCore.load(url: localURL, autoPlay: true)
                 }
-            } else if let url = item.url {
+            } else if let url = sourceURL {
                 playerCore.load(url: url, autoPlay: true)
             } else {
                 playerCore.pause()
