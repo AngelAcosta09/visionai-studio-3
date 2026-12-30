@@ -1228,13 +1228,15 @@ final class CatalogStore: ObservableObject {
     ) {
         guard let client = remoteClient, isRemoteMode else { return }
         let offset = append ? remoteGalleryItems.count : 0
+        // «imagen»/«video» (claves del servidor) → onlyVideos que entiende el cliente unificado.
+        let onlyVideos: Bool? = mediaFilter == "video" ? true : (mediaFilter == "imagen" ? false : nil)
         Task {
             do {
                 let page = try await client.fetchRemoteGalleryPage(
                     limit: 300,
                     offset: offset,
                     onlyFavorites: onlyFavorites,
-                    mediaFilter: mediaFilter,
+                    onlyVideos: onlyVideos,
                     sort: sort,
                     query: query
                 )

@@ -23,7 +23,7 @@ def _crear_jpg(ruta: Path, color: tuple[int, int, int], tam: tuple[int, int] = (
 
 
 def test_rust_fm_filtra_solo_imagenes_y_videos(tmp_path: Path):
-    import visionai_rust
+    visionai_rust = pytest.importorskip("visionai_rust", reason="extensión Rust no compilada")
 
     for fn in (
         "fm_list_drives",
@@ -75,7 +75,7 @@ def test_rust_fm_filtra_solo_imagenes_y_videos(tmp_path: Path):
 
 
 def test_rust_fm_crear_renombrar_mover_carpetas_y_archivos(tmp_path: Path):
-    import visionai_rust
+    visionai_rust = pytest.importorskip("visionai_rust", reason="extensión Rust no compilada")
 
     orig = tmp_path / "Origen"
     orig.mkdir()

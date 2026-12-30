@@ -44,8 +44,15 @@ def _rust_fm():
 
 
 def _limpiar_ruta(p: str) -> str:
-    """Normaliza una ruta conservando siempre la barra final en raíces de unidad (p. ej. `F:\\`)."""
-    s = str(p or "").strip().strip('"').replace("/", "\\")
+    """Normaliza una ruta al separador de su plataforma, sin barra final salvo en raíces.
+
+    Las rutas de Windows (`F:\\...`, UNC) usan `\\`. En macOS/Linux se conserva `/`: convertirlo
+    rompía cualquier operación de carpetas fuera de Windows.
+    """
+    s = str(p or "").strip().strip('"')
+    if os.name != "nt" and s.startswith("/"):
+        return s.rstrip("/") or "/"
+    s = s.replace("/", "\\")
     if len(s) == 2 and s[1] == ":":
         return s + "\\"
     while len(s) > 3 and s.endswith("\\"):
@@ -64,7 +71,7 @@ def _esta_dentro(ruta_norm: str, raiz_norm: str) -> bool:
         return True
     if ruta_norm.startswith(raiz_norm):
         rest = ruta_norm[len(raiz_norm):]
-        return rest.startswith("\\") or rest.startswith("/") or raiz_norm.endswith("\\")
+        return rest.startswith("\\") or rest.startswith("/") or raiz_norm.endswith(("\\", "/"))
     return False
 
 
@@ -974,6 +981,19 @@ class ApiGestorMixin:
                         a["alto"] = int(dm[1])
             except Exception:
                 pass
+        elif sin_dims:
+            # Sin la extensión Rust: basta la cabecera (Pillow no decodifica los píxeles).
+            from PIL import Image
+
+            for a in sin_dims:
+                try:
+                    with Image.open(a["ruta"]) as im:
+                        ancho, alto = im.size
+                        if im.getexif().get(0x0112) in (5, 6, 7, 8):  # girada 90°/270° por EXIF
+                            ancho, alto = alto, ancho
+                    a["ancho"], a["alto"] = ancho, alto
+                except Exception:
+                    continue
 
         # Migas acotadas desde la raíz vinculada (nunca exponer carpetas del sistema por encima)
         raiz_v = _limpiar_ruta(raiz_vinc or ruta_s)

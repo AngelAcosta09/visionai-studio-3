@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 from ..core.report import build as build_informe
+from .api_gestor import _esta_dentro, _limpiar_ruta, _norm_ruta
 
 _log = logging.getLogger("visionai.gui_web")
 
@@ -492,24 +493,16 @@ class ApiDuplicadosMixin:
                                   forzar_reanalisis=False) -> dict:
         """Busca duplicados DENTRO DE LA MISMA CARPETA (`carpeta_origen`), sin mezclar con el resto
         de la biblioteca. Si hay análisis global previo y no se pide reanálisis, filtra al instante."""
-        carp_raw = str(carpeta_origen or "").strip().strip('"').replace("/", "\\")
-        if len(carp_raw) == 2 and carp_raw[1] == ":":
-            carp_limpia = carp_raw + "\\"
-        else:
-            carp_limpia = carp_raw.rstrip("\\") if len(carp_raw) > 3 else carp_raw
+        carp_limpia = _limpiar_ruta(carpeta_origen)
         if not carp_limpia:
             return {"ok": False, "mensaje": "Elige una carpeta para buscar duplicados internos."}
         incluir_sub = bool(incluir_subcarpetas)
-        nombre_carp = os.path.basename(carp_limpia.rstrip("\\")) or carp_limpia
-        d_norm = os.path.normcase(carp_limpia.rstrip("\\") if len(carp_limpia) > 3 else carp_limpia)
-        pref_bs = d_norm if d_norm.endswith("\\") else (d_norm + "\\")
-        pref_sl = pref_bs.replace("\\", "/")
+        nombre_carp = os.path.basename(carp_limpia.rstrip("\\/")) or carp_limpia
+        d_norm = _norm_ruta(carp_limpia)
 
         def _pertenece(carp_m: str) -> bool:
-            dp = os.path.normcase(str(carp_m or "").replace("/", "\\"))
-            if len(dp) > 3:
-                dp = dp.rstrip("\\")
-            return (dp == d_norm) or (incluir_sub and (dp.startswith(pref_bs) or dp.startswith(pref_sl)))
+            dp = _norm_ruta(carp_m)
+            return dp == d_norm or (incluir_sub and _esta_dentro(dp, d_norm))
 
         # Vía rápida instantánea sobre resultados ya analizados
         if not forzar_reanalisis:
