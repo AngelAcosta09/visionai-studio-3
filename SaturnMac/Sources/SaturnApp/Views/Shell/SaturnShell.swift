@@ -149,6 +149,9 @@ struct SaturnShell: View {
                     remotePhotoLoader: { url in
                         await store.loadRemoteImage(from: url)
                     },
+                    remoteVideoPreparer: { url in
+                        await store.prepareRemoteVideo(for: url)
+                    },
                     onToggleFavorite: { detail in
                         if let fileId = detail.fileId {
                             if store.isRemoteMode {

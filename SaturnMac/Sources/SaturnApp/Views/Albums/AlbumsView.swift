@@ -436,6 +436,7 @@ struct AlbumsView: View {
             isLoadingRemoteAlbum = true
             selection = []
             let items = await store.loadRemoteCategoryPage(albumId: album.id)
+            guard !Task.isCancelled else { return }
             isLoadingRemoteAlbum = false
             if selectedRemoteAlbum?.id == album.id { remoteAlbumItems = items }
         }
@@ -529,6 +530,14 @@ struct AlbumsView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
+
+            if album.count > remoteAlbumItems.count && !remoteAlbumItems.isEmpty {
+                Text("Mostrando los primeros \(remoteAlbumItems.count) de \(album.count). La galería carga el álbum completo.")
+                    .font(.caption)
+                    .foregroundStyle(palette.mu.color)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 14)
+            }
 
             Rectangle().fill(palette.mu.color.opacity(0.25)).frame(height: 1)
 

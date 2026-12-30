@@ -231,7 +231,7 @@ struct EnhanceView: View {
                                         .font(spec.bodyFont(size: 12, weight: .semibold))
                                         .foregroundStyle(palette.tx.color)
                                     if !localOK {
-                                        Text("Solo vía Servidor Remoto RTX 5070 Ti")
+                                        Text("Solo vía servidor remoto")
                                             .font(spec.bodyFont(size: 10))
                                             .foregroundStyle(palette.mu.color)
                                     }

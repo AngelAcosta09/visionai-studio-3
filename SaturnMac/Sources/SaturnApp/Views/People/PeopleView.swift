@@ -529,6 +529,7 @@ struct PeopleView: View {
             isLoadingRemotePerson = true
             selection = []
             let items = await store.loadRemoteCategoryPage(personId: person.id)
+            guard !Task.isCancelled else { return }
             isLoadingRemotePerson = false
             if selectedRemotePerson?.id == person.id { remotePersonItems = items }
         }
@@ -622,6 +623,14 @@ struct PeopleView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
+
+            if person.fileCount > remotePersonItems.count && !remotePersonItems.isEmpty {
+                Text("Mostrando los primeros \(remotePersonItems.count) de \(person.fileCount). La galería carga la persona completa.")
+                    .font(.caption)
+                    .foregroundStyle(palette.mu.color)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 14)
+            }
 
             Rectangle().fill(palette.mu.color.opacity(0.25)).frame(height: 1)
 

@@ -1239,6 +1239,8 @@ final class CatalogStore: ObservableObject {
         guard let client = remoteClient, isRemoteMode else { return }
         // El scroll infinito puede disparar mientras hay una página en vuelo: nunca solapar.
         guard !remoteGalleryIsLoading else { return }
+        // Todo ya descargado: evita pedir páginas vacías cada 0,5 s de scroll.
+        if append, remoteTotalCount > 0, remoteGalleryItems.count >= remoteTotalCount { return }
         remoteGalleryIsLoading = true
         let offset = append ? remoteGalleryItems.count : 0
         // «imagen»/«video» (claves del servidor) → onlyVideos que entiende el cliente unificado.
@@ -1286,13 +1288,18 @@ final class CatalogStore: ObservableObject {
                 limit: limit, offset: 0, albumId: albumId, personId: personId)
             return page.items
         } catch {
-            await MainActor.run { self.showToast("Error cargando categoría remota: \(error.localizedDescription)") }
+            // Cancelación por cambio de selección no es un error del servidor: sin toast fantasma.
+            if !Task.isCancelled {
+                await MainActor.run { self.showToast("Error cargando categoría remota: \(error.localizedDescription)") }
+            }
             return []
         }
     }
 
     /// Lote de mejoras SeedVR2 desde la barra flotante remota: un único aviso si no hay
     /// servidor conectado y tope por selección para no saturar la cola del PC remoto.
+    private var remoteEnhanceInFlight = false
+
     func triggerRemoteEnhanceBatch(fileIds: [Int], profile: String = "seedvr2", limit: Int = 10) {
         guard remoteClient != nil else {
             showToast("Conecta primero tu servidor remoto en Ajustes")
@@ -1300,6 +1307,9 @@ final class CatalogStore: ObservableObject {
         }
         let ids = Array(fileIds.prefix(limit))
         guard !ids.isEmpty else { return }
+        // Doble clic no debe duplicar la cola del PC: un lote en vuelo bloquea el siguiente.
+        guard !remoteEnhanceInFlight else { return }
+        remoteEnhanceInFlight = true
         Task {
             var okCount = 0
             for fid in ids {
@@ -1309,10 +1319,35 @@ final class CatalogStore: ObservableObject {
             }
             let done = okCount
             await MainActor.run {
+                self.remoteEnhanceInFlight = false
                 self.showToast(done == ids.count
                     ? "\(done) trabajo(s) SeedVR2 enviados al servidor remoto"
                     : "Solo \(done)/\(ids.count) trabajos SeedVR2 lanzados")
             }
+        }
+    }
+
+    /// Descarga un vídeo remoto al caché local y devuelve su URL para reproducir.
+    /// AVFoundation (stack de red propio, sin delegados) rechaza el certificado autofirmado
+    /// del servidor LAN; `fetchMediaData` sí pasa por la sesión confiable del cliente.
+    func prepareRemoteVideo(for url: URL) async -> URL? {
+        guard let client = remoteClient, isRemoteMode else { return nil }
+        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("SaturnRemoteMedia", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let fileURL = dir.appendingPathComponent(RemoteMediaCache.fileName(for: url))
+        if let size = try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 0 {
+            return fileURL   // Ya cacheado: segunda reproducción instantánea.
+        }
+        do {
+            let data = try await client.fetchMediaData(from: url)
+            try data.write(to: fileURL, options: .atomic)
+            RemoteMediaCache.prune(directory: dir)
+            return fileURL
+        } catch {
+            // shortcut: sin dedupe de descargas simultáneas del mismo vídeo; la escritura atómica hace inocua una duplicación.
+            await MainActor.run { self.showToast("No se pudo descargar el vídeo del servidor: \(error.localizedDescription)") }
+            return nil
         }
     }
 

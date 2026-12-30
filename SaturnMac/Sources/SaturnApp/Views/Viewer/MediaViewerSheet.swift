@@ -26,6 +26,8 @@ struct MediaViewerSheet: View {
     var fallbackPhotoProvider: (@Sendable (ViewerItemDetail) -> NSImage?)? = nil
     /// Cargador de fotos remotas HTTP/HTTPS (con token Bearer).
     var remotePhotoLoader: ((URL) async -> NSImage?)? = nil
+    /// Descarga un vídeo remoto vía sesión confiable al caché local; devuelve URL playable.
+    var remoteVideoPreparer: ((URL) async -> URL?)? = nil
     var onToggleFavorite: ((ViewerItemDetail) -> Void)? = nil
     var onMoveToTrash: ((ViewerItemDetail) -> Void)? = nil
     var onUpdateTematica: ((ViewerItemDetail, String?) -> Void)? = nil
@@ -52,6 +54,7 @@ struct MediaViewerSheet: View {
         palette: ThemePalette,
         fallbackPhotoProvider: (@Sendable (ViewerItemDetail) -> NSImage?)? = nil,
         remotePhotoLoader: ((URL) async -> NSImage?)? = nil,
+        remoteVideoPreparer: ((URL) async -> URL?)? = nil,
         onToggleFavorite: ((ViewerItemDetail) -> Void)? = nil,
         onMoveToTrash: ((ViewerItemDetail) -> Void)? = nil,
         onUpdateTematica: ((ViewerItemDetail, String?) -> Void)? = nil,
@@ -65,6 +68,7 @@ struct MediaViewerSheet: View {
         self.palette = palette
         self.fallbackPhotoProvider = fallbackPhotoProvider
         self.remotePhotoLoader = remotePhotoLoader
+        self.remoteVideoPreparer = remoteVideoPreparer
         self.onToggleFavorite = onToggleFavorite
         self.onMoveToTrash = onMoveToTrash
         self.onUpdateTematica = onUpdateTematica
@@ -738,7 +742,14 @@ struct MediaViewerSheet: View {
         switch item.kind {
         case .video:
             loadedPhoto = nil
-            if let url = item.url {
+            if let url = item.url, !url.isFileURL, let preparer = remoteVideoPreparer {
+                // AVFoundation rechaza el certificado autofirmado del servidor LAN (su stack de
+                // red no usa delegados): descargar vía sesión confiable y reproducir de caché.
+                photoLoadTask = Task {
+                    guard let localURL = await preparer(url), !Task.isCancelled else { return }
+                    playerCore.load(url: localURL, autoPlay: true)
+                }
+            } else if let url = item.url {
                 playerCore.load(url: url, autoPlay: true)
             } else {
                 playerCore.pause()
