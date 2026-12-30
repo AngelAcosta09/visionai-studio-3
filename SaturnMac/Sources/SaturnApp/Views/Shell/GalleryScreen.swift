@@ -307,19 +307,7 @@ struct GalleryScreen: View {
                 .fixedSize()
                 .help("Orden de la galería")
 
-                if isRemote {
-                    if store.remoteGalleryItems.count < store.remoteTotalCount {
-                        SaturnChipButton(
-                            title: "Cargar más (\(store.remoteGalleryItems.count)/\(store.remoteTotalCount))",
-                            systemImage: "arrow.down.circle",
-                            isActive: true,
-                            spec: spec,
-                            compact: true
-                        ) {
-                            triggerRemoteQuery(append: true)
-                        }
-                    }
-                } else if !usingReal, let onGoToFolders {
+                if !isRemote, !usingReal, let onGoToFolders {
                     SaturnChipButton(
                         title: "Vincular carpeta",
                         systemImage: "folder.badge.plus",
@@ -355,6 +343,10 @@ struct GalleryScreen: View {
                     } else {
                         onOpenDemoInViewer?(items, index)
                     }
+                },
+                onLoadMoreReached: {
+                    guard store.isRemoteMode else { return }
+                    triggerRemoteQuery(append: true)
                 })
             .padding(.horizontal, hPad)
         }
@@ -454,6 +446,10 @@ struct GalleryScreen: View {
             if isRemote, !selectedRemoteIds.isEmpty {
                 SaturnChipButton(title: "Favorito", systemImage: "heart", isActive: false, spec: spec, compact: true) {
                     store.setRemoteFavorite(fileIds: selectedRemoteIds, favorite: true)
+                }
+                SaturnChipButton(title: "Mejorar IA", systemImage: "sparkles", isActive: false, spec: spec, compact: true) {
+                    // SeedVR2 nativo en remoto: la selección entra a la cola del servidor.
+                    store.triggerRemoteEnhanceBatch(fileIds: selectedRemoteIds)
                 }
                 SaturnChipButton(title: "Papelera", systemImage: "trash", isActive: false, spec: spec, compact: true) {
                     store.moveRemoteToTrash(fileIds: selectedRemoteIds)

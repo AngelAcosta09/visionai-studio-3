@@ -96,6 +96,8 @@ final class CatalogStore: ObservableObject {
     @Published private(set) var remoteGalleryItems: [RemoteGalleryItem] = []
     @Published private(set) var remoteGalleryModels: [GalleryItem] = []
     @Published private(set) var remoteTotalCount: Int = 0
+    /// Página remota en vuelo: el scroll infinito puede disparar varias veces seguidas.
+    @Published private(set) var remoteGalleryIsLoading = false
     @Published private(set) var remoteAlbums: [RemoteAlbumSummary] = []
     @Published private(set) var remotePersons: [RemotePersonSummary] = []
     @Published private(set) var savedRemoteProfiles: [RemoteServerProfile] = []
@@ -1224,9 +1226,14 @@ final class CatalogStore: ObservableObject {
         mediaFilter: String? = nil,
         sort: String = "recientes",
         query: String = "",
-        append: Bool = false
+        append: Bool = false,
+        albumId: Int? = nil,
+        personId: Int? = nil
     ) {
         guard let client = remoteClient, isRemoteMode else { return }
+        // El scroll infinito puede disparar mientras hay una página en vuelo: nunca solapar.
+        guard !remoteGalleryIsLoading else { return }
+        remoteGalleryIsLoading = true
         let offset = append ? remoteGalleryItems.count : 0
         // «imagen»/«video» (claves del servidor) → onlyVideos que entiende el cliente unificado.
         let onlyVideos: Bool? = mediaFilter == "video" ? true : (mediaFilter == "imagen" ? false : nil)
@@ -1238,9 +1245,12 @@ final class CatalogStore: ObservableObject {
                     onlyFavorites: onlyFavorites,
                     onlyVideos: onlyVideos,
                     sort: sort,
-                    query: query
+                    query: query,
+                    albumId: albumId,
+                    personId: personId
                 )
                 await MainActor.run {
+                    self.remoteGalleryIsLoading = false
                     if append {
                         let existingIDs = Set(self.remoteGalleryItems.map(\.id))
                         let fresh = page.items.filter { !existingIDs.contains($0.id) }
@@ -1254,8 +1264,48 @@ final class CatalogStore: ObservableObject {
                 }
             } catch {
                 await MainActor.run {
+                    self.remoteGalleryIsLoading = false
                     self.showToast("Error cargando galería remota: \(error.localizedDescription)")
                 }
+            }
+        }
+    }
+
+    /// Página de ítems para una categoría remota (álbum o persona): la consumen directamente
+    /// las vistas Álbumes/Personas en modo remoto, sin pisar el estado de la galería principal.
+    func loadRemoteCategoryPage(albumId: Int? = nil, personId: Int? = nil, limit: Int = 300) async -> [RemoteGalleryItem] {
+        guard let client = remoteClient, isRemoteMode else { return [] }
+        do {
+            let page = try await client.fetchRemoteGalleryPage(
+                limit: limit, offset: 0, albumId: albumId, personId: personId)
+            return page.items
+        } catch {
+            await MainActor.run { self.showToast("Error cargando categoría remota: \(error.localizedDescription)") }
+            return []
+        }
+    }
+
+    /// Lote de mejoras SeedVR2 desde la barra flotante remota: un único aviso si no hay
+    /// servidor conectado y tope por selección para no saturar la cola del PC remoto.
+    func triggerRemoteEnhanceBatch(fileIds: [Int], profile: String = "seedvr2", limit: Int = 10) {
+        guard remoteClient != nil else {
+            showToast("Conecta primero tu servidor remoto en Ajustes")
+            return
+        }
+        let ids = Array(fileIds.prefix(limit))
+        guard !ids.isEmpty else { return }
+        Task {
+            var okCount = 0
+            for fid in ids {
+                if (try? await remoteClient?.triggerRemoteEnhance(fileId: fid, profile: profile)) != nil {
+                    okCount += 1
+                }
+            }
+            let done = okCount
+            await MainActor.run {
+                self.showToast(done == ids.count
+                    ? "\(done) trabajo(s) SeedVR2 enviados al servidor remoto"
+                    : "Solo \(done)/\(ids.count) trabajos SeedVR2 lanzados")
             }
         }
     }
@@ -1317,7 +1367,7 @@ final class CatalogStore: ObservableObject {
 
     func triggerRemoteEnhance(fileId: Int, profile: String = "seedvr2") {
         guard let client = remoteClient else {
-            showToast("Conecta primero el servidor remoto RTX 5070 Ti en Ajustes")
+            showToast("Conecta primero tu servidor remoto en Ajustes")
             return
         }
         Task {
@@ -1332,10 +1382,12 @@ final class CatalogStore: ObservableObject {
         }
     }
 
-    func makeRemoteThumbnailLoader() -> GalleryThumbnailLoader {
+    func makeRemoteThumbnailLoader(itemsSource: [RemoteGalleryItem]? = nil) -> GalleryThumbnailLoader {
         let client = self.remoteClient
         let cache = self.remoteThumbCache
-        let urlsByID: [String: URL] = Dictionary(uniqueKeysWithValues: remoteGalleryItems.compactMap { item in
+        // Álbumes/Personas remotas pasan su propia página; por defecto, la galería principal.
+        let sourceItems = itemsSource ?? remoteGalleryItems
+        let urlsByID: [String: URL] = Dictionary(uniqueKeysWithValues: sourceItems.compactMap { item in
             guard let u = item.thumbnailURL else { return nil }
             return (item.id, u)
         })

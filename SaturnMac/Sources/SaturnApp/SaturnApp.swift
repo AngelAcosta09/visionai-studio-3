@@ -29,6 +29,27 @@ private struct ClearWindowContainerBackground: ViewModifier {
     }
 }
 
+/// En macOS 26 con `.hiddenTitleBar` la ventana SwiftUI puede quedar sin
+/// `.fullScreenPrimary`: ⌃⌘F y el elemento de menú de pantalla completa dejan de
+/// existir y la app solo ofrece mosaico (que deja estados colgados). Este enabler
+/// AppKit asegura el comportamiento real en cuanto la vista entra en la ventana.
+private struct FullScreenEnabler: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async { Self.configure(view.window) }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        DispatchQueue.main.async { Self.configure(nsView.window) }
+    }
+
+    private static func configure(_ window: NSWindow?) {
+        guard let window else { return }
+        window.collectionBehavior.insert(.fullScreenPrimary)
+    }
+}
+
 @main
 struct SaturnMacApp: App {
     @NSApplicationDelegateAdaptor(SaturnAppDelegate.self) private var appDelegate
@@ -37,8 +58,19 @@ struct SaturnMacApp: App {
         WindowGroup("Saturn") {
             SaturnShell()
                 .modifier(ClearWindowContainerBackground())
+                .background(FullScreenEnabler())
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1320, height: 840)
+        .commands {
+            // Respaldo explícito del atajo: si AppKit no reincorpora su elemento
+            // estándar de pantalla completa, la ventana conserva una entrada propia.
+            CommandGroup(after: .windowArrangement) {
+                Button("Entrar en pantalla completa") {
+                    NSApp.keyWindow?.toggleFullScreen(nil)
+                }
+                .keyboardShortcut("f", modifiers: [.control, .command])
+            }
+        }
     }
 }

@@ -3,14 +3,18 @@ import SwiftUI
 import SaturnCore
 import SaturnDesign
 import SaturnStorage
+import SaturnRemote
 
 // Hito M5 (§7): vista de Personas con índice virtualizado, detalle interno, renombrado
 // reversible (`Cmd+Z`), fusión con buscador, selección de portada, acciones «No pertenece» /
 // «No es persona» y filtro «Solo estas personas…».
+// En modo remoto muestra las personas del servidor (reconocimientos FacetRank) con detalle interno.
 
 struct PeopleView: View {
     @ObservedObject var store: CatalogStore
     let spec: SaturnThemeSpec
+    /// Apertura del visor para ítems remotos (personas/álbumes del servidor). Opcional.
+    var onOpenRemoteInViewer: (([ViewerItemDetail], Int) -> Void)? = nil
     var onOpenFilesInViewer: ([FileRow], Int) -> Void
 
     private var palette: ThemePalette { spec.palette }
@@ -18,6 +22,15 @@ struct PeopleView: View {
     @State private var searchQuery = ""
     @State private var selectedPerson: PersonSummaryRow?
     @State private var personFaces: [PersonFaceEntry] = []
+
+    // Modo remoto: personas del servidor con detalle interno propio.
+    @State private var selectedRemotePerson: RemotePersonSummary?
+    @State private var remotePersonItems: [RemoteGalleryItem] = []
+    @State private var isLoadingRemotePerson = false
+    // Cuadrícula del contenedor interno remoto (mismo patrón que Álbumes).
+    @State private var galleryMode: GalleryGridMode = .masonry
+    @State private var tileWidth: CGFloat = GalleryTilePreset.m.targetWidth
+    @State private var selection: [String] = []
 
     // Modo filtro «Solo estas personas…» (§7 M5)
     @State private var isOnlyFilterMode = false
@@ -40,7 +53,9 @@ struct PeopleView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let results = onlyFilterResults {
+            if store.isRemoteMode {
+                remotePeopleContainer
+            } else if let results = onlyFilterResults {
                 onlyThesePersonsResultsView(results)
             } else if let person = selectedPerson {
                 personDetailView(person)
@@ -493,6 +508,164 @@ struct PeopleView: View {
         }
         .padding(16)
         .frame(width: 440, height: 380)
+    }
+
+    // MARK: - Modo remoto: personas del servidor
+
+    @ViewBuilder
+    private var remotePeopleContainer: some View {
+        Group {
+            if let person = selectedRemotePerson {
+                remotePersonDetail(person)
+            } else {
+                remotePeopleIndex
+            }
+        }
+        .task(id: selectedRemotePerson?.id) {
+            guard let person = selectedRemotePerson else {
+                remotePersonItems = []
+                return
+            }
+            isLoadingRemotePerson = true
+            selection = []
+            let items = await store.loadRemoteCategoryPage(personId: person.id)
+            isLoadingRemotePerson = false
+            if selectedRemotePerson?.id == person.id { remotePersonItems = items }
+        }
+    }
+
+    private var remotePeopleIndex: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SaturnSectionTitle(title: "Personas", spec: spec)
+            Text(store.remotePersons.isEmpty
+                 ? "Tu servidor aún no tiene personas reconocidas."
+                 : "\(store.remotePersons.count) persona(s) en tu servidor remoto")
+                .font(.callout)
+                .foregroundStyle(palette.mu.color)
+
+            if store.remotePersons.isEmpty {
+                Spacer()
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
+                        ForEach(store.remotePersons, id: \.id) { person in
+                            Button {
+                                selectedRemotePerson = person
+                            } label: {
+                                VStack(spacing: 7) {
+                                    remotePersonAvatar(person)
+                                        .frame(width: 84, height: 84)
+
+                                    Text(person.displayName)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(palette.tx.color)
+                                        .lineLimit(1)
+                                    Text("\(person.fileCount) archivos")
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(palette.mu.color)
+                                }
+                                .padding(10)
+                                .frame(maxWidth: .infinity)
+                                .background(RoundedRectangle(cornerRadius: spec.innerCardRadius, style: .continuous).fill(spec.surfaceSoft))
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    @ViewBuilder
+    private func remotePersonAvatar(_ person: RemotePersonSummary) -> some View {
+        ZStack {
+            Circle()
+                .fill(palette.mu.color.opacity(0.12))
+            if let cover = person.coverThumbnailURL {
+                AsyncImage(url: cover) { phase in
+                    if let img = phase.image {
+                        img.resizable().aspectRatio(contentMode: .fill)
+                    } else {
+                        Image(systemName: "person.crop.circle")
+                            .font(.system(size: 30, weight: .light))
+                            .foregroundStyle(palette.mu.color)
+                    }
+                }
+            } else {
+                Image(systemName: "person.crop.circle")
+                    .font(.system(size: 30, weight: .light))
+                    .foregroundStyle(palette.mu.color)
+            }
+        }
+        .clipShape(Circle())
+    }
+
+    private func remotePersonDetail(_ person: RemotePersonSummary) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                SaturnChipButton(title: "Personas", systemImage: "chevron.left", isActive: false, spec: spec, compact: true) {
+                    selectedRemotePerson = nil
+                    remotePersonItems = []
+                }
+                Text(person.displayName)
+                    .font(.headline)
+                    .foregroundStyle(palette.tx.color)
+                    .lineLimit(1)
+                Text("\(person.fileCount) archivos")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(palette.mu.color)
+                Spacer()
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+
+            Rectangle().fill(palette.mu.color.opacity(0.25)).frame(height: 1)
+
+            if isLoadingRemotePerson {
+                VStack(spacing: 10) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Cargando persona del servidor…")
+                        .font(.callout)
+                        .foregroundStyle(palette.mu.color)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if remotePersonItems.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "person.crop.circle.badge.questionmark")
+                        .font(.system(size: 36, weight: .light))
+                        .foregroundStyle(palette.acc1.color)
+                    Text("Nada que mostrar aquí")
+                        .font(.headline)
+                        .foregroundStyle(palette.tx.color)
+                    Text("Esta persona no tiene elementos visibles desde el servidor.")
+                        .font(.callout)
+                        .foregroundStyle(palette.mu.color)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                VirtualGalleryView(
+                    items: remotePersonItems.map(CatalogStore.galleryItem(fromRemote:)),
+                    mode: galleryMode,
+                    tileWidth: tileWidth,
+                    itemSpacing: 10,
+                    tileCornerRadius: spec.tileRadius,
+                    accentColor: spec.nsAccentColor,
+                    selection: $selection,
+                    thumbnailLoader: store.makeRemoteThumbnailLoader(itemsSource: remotePersonItems),
+                    onActivateItem: { _, index in
+                        // Contenedor interno también en remoto: el visor abre sobre la página
+                        // de la persona sin salir de Personas.
+                        let details = remotePersonItems.map(CatalogStore.viewerDetail(fromRemote:))
+                        onOpenRemoteInViewer?(details, index)
+                    }
+                )
+            }
+        }
     }
 
     // MARK: - Helpers

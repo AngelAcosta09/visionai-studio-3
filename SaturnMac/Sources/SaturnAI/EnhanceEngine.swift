@@ -29,7 +29,7 @@ public enum EnhanceProfile: String, Sendable, CaseIterable, Identifiable, Hashab
         switch self {
         case .fastMetal: return "Rápido Metal"
         case .lightweightTiles: return "IA Ligero (tiles 256 px)"
-        case .remoteSeedVR2: return "Remoto RTX 5070 Ti (SeedVR2)"
+        case .remoteSeedVR2: return "Remoto"
         }
     }
 

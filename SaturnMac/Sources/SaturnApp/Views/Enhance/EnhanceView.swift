@@ -374,7 +374,19 @@ struct EnhanceView: View {
         enhancedImage = nil
         lastResult = nil
         statusText = nil
-        originalImage = NSImage(contentsOf: url)
+        if url.isFileURL {
+            originalImage = NSImage(contentsOf: url)
+        } else {
+            // Fuente remota (biblioteca del servidor): la imagen llega por HTTP y se
+            // muestra en cuanto descarga; el trabajo SeedVR2 solo necesita el fileId.
+            originalImage = nil
+            Task { [store] in
+                let img = await store.loadRemoteImage(from: url)
+                await MainActor.run {
+                    if self.sourceURL == url { self.originalImage = img }
+                }
+            }
+        }
     }
 
     private func runEnhancement() {
@@ -382,11 +394,11 @@ struct EnhanceView: View {
         if profile == .remoteSeedVR2 && !profile.isSupportedLocally(for: hardware) {
             if store.isRemoteMode, let fid = sourceFileId {
                 store.triggerRemoteEnhance(fileId: fid, profile: "seedvr2")
-                statusText = "Trabajo SeedVR2 enviado a tu servidor remoto RTX 5070 Ti."
+                statusText = "Trabajo SeedVR2 enviado al servidor remoto."
                 return
             }
-            statusText = "SeedVR2 está deshabilitado en local en M1 8 GB (§2.3). Conecta tu PC RTX 5070 Ti en Ajustes → Biblioteca remota."
-            store.showToast("Conecta el Servidor Remoto RTX 5070 Ti en Ajustes para SeedVR2")
+            statusText = "SeedVR2 solo existe en el servidor remoto (§2.3). Conéctalo en Ajustes → Biblioteca remota."
+            store.showToast("Conecta tu servidor remoto en Ajustes para usar SeedVR2")
             return
         }
 

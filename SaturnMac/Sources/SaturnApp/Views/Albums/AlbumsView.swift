@@ -3,14 +3,19 @@ import SwiftUI
 import SaturnCore
 import SaturnDesign
 import SaturnStorage
+import SaturnRemote
 
 // Hito M5 (§7): vista de Álbumes con contenedor INTERNO (jamás redirige a Galería),
 // barra de tamaño propia, selección múltiple, portada, creación/renombrado/borrado
 // y adición/extracción de elementos del catálogo.
+// En modo remoto muestra los álbumes del servidor con el mismo patrón de contenedor interno.
 
 struct AlbumsView: View {
     @ObservedObject var store: CatalogStore
     let spec: SaturnThemeSpec
+    /// Apertura del visor para ítems remotos (álbumes/personas del servidor). Opcional:
+    /// las construcciones que solo usan catálogo local no lo necesitan.
+    var onOpenRemoteInViewer: (([ViewerItemDetail], Int) -> Void)? = nil
     var onOpenFilesInViewer: ([FileRow], Int) -> Void
 
     private var palette: ThemePalette { spec.palette }
@@ -21,6 +26,11 @@ struct AlbumsView: View {
     @State private var tileWidth: CGFloat = GalleryTilePreset.m.targetWidth
     @State private var selection: [String] = []
 
+    // Modo remoto: álbumes del servidor con detalle interno propio.
+    @State private var selectedRemoteAlbum: RemoteAlbumSummary?
+    @State private var remoteAlbumItems: [RemoteGalleryItem] = []
+    @State private var isLoadingRemoteAlbum = false
+
     @State private var isCreatingAlbum = false
     @State private var newAlbumName = ""
     @State private var renamingAlbum: AlbumSummaryRow?
@@ -30,7 +40,9 @@ struct AlbumsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let album = selectedAlbum {
+            if store.isRemoteMode {
+                remoteAlbumsContainer
+            } else if let album = selectedAlbum {
                 albumInternalContainer(album)
             } else {
                 albumsGridView
@@ -403,6 +415,164 @@ struct AlbumsView: View {
         }
         .padding(18)
         .frame(width: 340)
+    }
+
+    // MARK: - Modo remoto: álbumes del servidor
+
+    @ViewBuilder
+    private var remoteAlbumsContainer: some View {
+        Group {
+            if let album = selectedRemoteAlbum {
+                remoteAlbumDetail(album)
+            } else {
+                remoteAlbumsIndex
+            }
+        }
+        .task(id: selectedRemoteAlbum?.id) {
+            guard let album = selectedRemoteAlbum else {
+                remoteAlbumItems = []
+                return
+            }
+            isLoadingRemoteAlbum = true
+            selection = []
+            let items = await store.loadRemoteCategoryPage(albumId: album.id)
+            isLoadingRemoteAlbum = false
+            if selectedRemoteAlbum?.id == album.id { remoteAlbumItems = items }
+        }
+    }
+
+    private var remoteAlbumsIndex: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SaturnSectionTitle(title: "Álbumes", spec: spec)
+            Text(store.remoteAlbums.isEmpty
+                 ? "Tu servidor aún no tiene álbumes."
+                 : "\(store.remoteAlbums.count) álbum(es) en tu servidor remoto")
+                .font(.callout)
+                .foregroundStyle(palette.mu.color)
+
+            if store.remoteAlbums.isEmpty {
+                Spacer()
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 12)], spacing: 12) {
+                        ForEach(store.remoteAlbums, id: \.id) { album in
+                            Button {
+                                selectedRemoteAlbum = album
+                            } label: {
+                                VStack(alignment: .leading, spacing: 7) {
+                                    remoteAlbumCover(album)
+                                        .frame(height: 108)
+                                        .clipShape(RoundedRectangle(cornerRadius: spec.innerCardRadius, style: .continuous))
+
+                                    Text(album.name)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(palette.tx.color)
+                                        .lineLimit(1)
+                                    Text("\(album.count) elementos")
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(palette.mu.color)
+                                }
+                                .padding(10)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(RoundedRectangle(cornerRadius: spec.innerCardRadius, style: .continuous).fill(spec.surfaceSoft))
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    @ViewBuilder
+    private func remoteAlbumCover(_ album: RemoteAlbumSummary) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: spec.innerCardRadius, style: .continuous)
+                .fill(palette.mu.color.opacity(0.12))
+            if let cover = album.coverThumbnailURL {
+                AsyncImage(url: cover) { phase in
+                    if let img = phase.image {
+                        img.resizable().aspectRatio(contentMode: .fill)
+                    } else {
+                        Image(systemName: "square.grid.2x2")
+                            .font(.system(size: 26, weight: .light))
+                            .foregroundStyle(palette.mu.color)
+                    }
+                }
+            } else {
+                Image(systemName: "square.grid.2x2")
+                    .font(.system(size: 26, weight: .light))
+                    .foregroundStyle(palette.mu.color)
+            }
+        }
+    }
+
+    private func remoteAlbumDetail(_ album: RemoteAlbumSummary) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                SaturnChipButton(title: "Álbumes", systemImage: "chevron.left", isActive: false, spec: spec, compact: true) {
+                    selectedRemoteAlbum = nil
+                    remoteAlbumItems = []
+                }
+                Text(album.name)
+                    .font(.headline)
+                    .foregroundStyle(palette.tx.color)
+                    .lineLimit(1)
+                Text("\(album.count) elementos")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(palette.mu.color)
+                Spacer()
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+
+            Rectangle().fill(palette.mu.color.opacity(0.25)).frame(height: 1)
+
+            if isLoadingRemoteAlbum {
+                VStack(spacing: 10) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Cargando álbum del servidor…")
+                        .font(.callout)
+                        .foregroundStyle(palette.mu.color)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if remoteAlbumItems.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "photo.on.rectangle.angled")
+                        .font(.system(size: 36, weight: .light))
+                        .foregroundStyle(palette.acc1.color)
+                    Text("Nada que mostrar aquí")
+                        .font(.headline)
+                        .foregroundStyle(palette.tx.color)
+                    Text("El álbum no tiene elementos visibles desde el servidor.")
+                        .font(.callout)
+                        .foregroundStyle(palette.mu.color)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                VirtualGalleryView(
+                    items: remoteAlbumItems.map(CatalogStore.galleryItem(fromRemote:)),
+                    mode: galleryMode,
+                    tileWidth: tileWidth,
+                    itemSpacing: 10,
+                    tileCornerRadius: spec.tileRadius,
+                    accentColor: spec.nsAccentColor,
+                    selection: $selection,
+                    thumbnailLoader: store.makeRemoteThumbnailLoader(itemsSource: remoteAlbumItems),
+                    onActivateItem: { _, index in
+                        // Contenedor interno también en remoto: el visor abre sobre la página
+                        // del álbum sin salir de Álbumes.
+                        let details = remoteAlbumItems.map(CatalogStore.viewerDetail(fromRemote:))
+                        onOpenRemoteInViewer?(details, index)
+                    }
+                )
+            }
+        }
     }
 
     // MARK: - Carga

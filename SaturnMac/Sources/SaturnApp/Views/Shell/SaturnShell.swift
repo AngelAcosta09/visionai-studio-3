@@ -183,6 +183,13 @@ struct SaturnShell: View {
                             pendingEnhanceURL = url
                             pendingEnhanceFileId = detail.fileId
                             navigateTo(.enhanceAI)
+                        } else if store.isRemoteMode, let remoteURL = detail.url {
+                            // Foto de la biblioteca remota: el visor pasa su URL http y el
+                            // fileId; EnhanceView carga la vista previa por HTTP y envía el
+                            // trabajo SeedVR2 al servidor sin pasos intermedios.
+                            pendingEnhanceURL = remoteURL
+                            pendingEnhanceFileId = detail.fileId
+                            navigateTo(.enhanceAI)
                         } else if let path = detail.path, FileManager.default.fileExists(atPath: path) {
                             pendingEnhanceURL = URL(fileURLWithPath: path)
                             pendingEnhanceFileId = detail.fileId
@@ -838,12 +845,15 @@ struct SaturnShell: View {
                         Spacer()
                     }
 
-                    HStack {
+                    HStack(spacing: 0) {
+                        // Tercios iguales con contenido a la izquierda: ritmo uniforme y
+                        // coherente con el encabezado de la tarjeta (sin Spacers sueltos).
                         Label("\(store.facets.favorites)", systemImage: "heart.fill")
-                        Spacer()
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         Label("\(store.facets.videos)", systemImage: "film")
-                        Spacer()
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         Label("\(store.linkedFolders.count)", systemImage: "folder")
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .font(s.bodyFont(size: 11))
                     .monospacedDigit()
@@ -953,6 +963,10 @@ struct SaturnShell: View {
                 Text(title)
                     .font(s.bodyFont(size: 12, weight: .medium))
                     .foregroundStyle(s.palette.tx.color)
+                    // Una sola línea siempre: las filas de acciones rápidas miden igual y
+                    // los chevrones quedan alineados sin importar el largo del título.
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 Spacer()
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10))
@@ -1002,11 +1016,19 @@ struct SaturnShell: View {
                     navigateTo(.folders)
                 })
         case .albums:
-            AlbumsView(store: store, spec: s) { files, index in
+            AlbumsView(store: store, spec: s, onOpenRemoteInViewer: { details, index in
+                viewerItems = details
+                viewerInitialIndex = index
+                isViewerPresented = true
+            }) { files, index in
                 openRealFilesInViewer(files: files, startIndex: index)
             }
         case .people:
-            PeopleView(store: store, spec: s) { files, index in
+            PeopleView(store: store, spec: s, onOpenRemoteInViewer: { details, index in
+                viewerItems = details
+                viewerInitialIndex = index
+                isViewerPresented = true
+            }) { files, index in
                 openRealFilesInViewer(files: files, startIndex: index)
             }
         case .duplicates:

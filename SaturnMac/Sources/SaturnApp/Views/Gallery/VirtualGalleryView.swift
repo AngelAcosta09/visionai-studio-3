@@ -83,6 +83,9 @@ struct VirtualGalleryView: NSViewRepresentable {
     var thumbnailLoader: GalleryThumbnailLoader?
     /// Invocado al hacer doble clic o pulsar Return/Espacio sobre un ítem (abre visor M4).
     var onActivateItem: ((GalleryItem, Int) -> Void)?
+    /// Dispara cuando el scroll entra a «una pantalla más» del final del contenido: la
+    /// galería remota pide su siguiente página sin botón manual ni huecos visibles.
+    var onLoadMoreReached: (() -> Void)?
 
     func makeCoordinator() -> Coordinator {
         Coordinator(view: self)
@@ -118,6 +121,11 @@ struct VirtualGalleryView: NSViewRepresentable {
         scrollView.contentInsets = NSEdgeInsets(top: 2, left: 0, bottom: 12, right: 0)
         scrollView.contentView.postsFrameChangedNotifications = true
         context.coordinator.observeViewportResize(of: scrollView.contentView)
+        // Scroll infinito: el clip view avisa de cada desplazamiento (y el contenido de
+        // cada crecimiento de página) para pedir la siguiente antes de ver el final vacío.
+        collectionView.postsBoundsChangedNotifications = true
+        scrollView.contentView.postsBoundsChangedNotifications = true
+        context.coordinator.observeScrollProgress(of: scrollView, clipView: scrollView.contentView)
         return scrollView
     }
 
@@ -128,6 +136,7 @@ struct VirtualGalleryView: NSViewRepresentable {
 
     static func dismantleNSView(_ nsView: NSScrollView, coordinator: Coordinator) {
         coordinator.stopObservingViewportResize()
+        coordinator.stopObservingScrollProgress()
     }
 
     // MARK: Coordinator
@@ -269,6 +278,48 @@ struct VirtualGalleryView: NSViewRepresentable {
                 // layout existente evita reconstruir ni recargar todas las celdas en cada tick.
                 layout.invalidateLayout()
             }
+        }
+
+        // MARK: Scroll infinito (páginas remotas incrementales)
+
+        private var boundsObserver: NSObjectProtocol?
+        private var contentGrowthObserver: NSObjectProtocol?
+        private var lastLoadMoreTick = Date.distantPast
+
+        /// Observa el clip view (scroll) y el contenido (crecimiento de página): cuando el
+        /// usuario entra a «una pantalla más» del final, avisa a la vista para que pida la
+        /// siguiente página remota antes de que se vea huecos o el final vacío.
+        func observeScrollProgress(of scrollView: NSScrollView, clipView: NSClipView) {
+            guard boundsObserver == nil else { return }
+            let handler: (Notification) -> Void = { [weak self, weak scrollView] _ in
+                guard let self, let scrollView else { return }
+                MainActor.assumeIsolated {
+                    self.evaluateLoadMore(in: scrollView)
+                }
+            }
+            boundsObserver = NotificationCenter.default.addObserver(
+                forName: NSView.boundsDidChangeNotification, object: clipView, queue: .main, using: handler)
+            contentGrowthObserver = NotificationCenter.default.addObserver(
+                forName: NSView.boundsDidChangeNotification, object: scrollView.documentView, queue: .main, using: handler)
+        }
+
+        func stopObservingScrollProgress() {
+            if let o = boundsObserver { NotificationCenter.default.removeObserver(o); boundsObserver = nil }
+            if let o = contentGrowthObserver { NotificationCenter.default.removeObserver(o); contentGrowthObserver = nil }
+        }
+
+        private func evaluateLoadMore(in scrollView: NSScrollView) {
+            guard view.onLoadMoreReached != nil else { return }
+            guard let doc = scrollView.documentView, doc.bounds.height > 0 else { return }
+            let visible = scrollView.contentView.documentVisibleRect
+            // Margen de una pantalla extra (mínimo 420 pt): el final nunca se ve vacío.
+            let threshold = max(visible.height * 1.2, 420)
+            guard doc.bounds.maxY - visible.maxY <= threshold else { return }
+            // Anti-ráfaga: como máximo un disparo cada medio segundo mientras hay scroll.
+            let now = Date()
+            guard now.timeIntervalSince(lastLoadMoreTick) > 0.5 else { return }
+            lastLoadMoreTick = now
+            view.onLoadMoreReached?()
         }
 
         /// Sincroniza la selección desde SwiftUI → AppKit (p.ej. al pulsar «Limpiar» en la
