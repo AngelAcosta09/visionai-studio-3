@@ -658,7 +658,7 @@ struct PeopleView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 VirtualGalleryView(
-                    items: remotePersonItems.map(CatalogStore.galleryItem(fromRemote:)),
+                    items: remotePersonItems.map { CatalogStore.galleryItem(fromRemote: $0, blurActive: store.blur18Activo) },
                     mode: galleryMode,
                     tileWidth: tileWidth,
                     itemSpacing: 10,

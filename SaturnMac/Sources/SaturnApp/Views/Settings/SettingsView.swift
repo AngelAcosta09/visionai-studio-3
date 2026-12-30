@@ -95,6 +95,17 @@ struct SettingsView: View {
                         store.disconnectRemote()
                     }
                 }
+
+                HStack(spacing: 8) {
+                    Toggle(isOn: $store.blur18Activo) {
+                        Text("Desenfoque +18 en miniaturas (galería remota)")
+                            .font(spec.bodyFont(size: 12))
+                            .foregroundStyle(palette.tx.color)
+                    }
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    Spacer()
+                }
             } else {
                 HStack(spacing: 10) {
                     TextField("Dirección IP o URL (p.ej. 192.168.68.72:8765 o Tailscale)", text: $remoteBaseURL)

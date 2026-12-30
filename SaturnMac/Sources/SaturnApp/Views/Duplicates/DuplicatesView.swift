@@ -2,6 +2,7 @@ import SwiftUI
 import SaturnAI
 import SaturnCore
 import SaturnDesign
+import SaturnRemote
 import SaturnStorage
 
 // Hito M6 (§7) + Paridad 1:1 Saturn Windows: vista de Duplicados con chips temáticos
@@ -48,6 +49,10 @@ struct DuplicatesView: View {
     }
 
     var body: some View {
+        Group {
+        if store.isRemoteMode {
+            remoteDuplicatesPane
+        } else {
         VStack(spacing: 0) {
             controlsBar
             Rectangle().fill(spec.borderColor).frame(height: 1)
@@ -80,11 +85,93 @@ struct DuplicatesView: View {
                 emptyState
             }
         }
+        }
+        }
         .onAppear {
-            if selectedFolderPath.isEmpty, let first = store.linkedFolders.first {
+            if store.isRemoteMode {
+                store.refreshRemoteDuplicates()
+            } else if selectedFolderPath.isEmpty, let first = store.linkedFolders.first {
                 selectedFolderPath = first.path
             }
         }
+    }
+
+    // MARK: - Rama remota (paridad con los duplicados detectados por el servidor Saturn PC)
+
+    private var remoteDuplicatesPane: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .center, spacing: 12) {
+                SaturnSectionTitle(
+                    title: "Duplicados del servidor",
+                    subtitle: "Grupos detectados por el PC Saturn (exactos + similares)",
+                    spec: spec
+                )
+                Spacer()
+                SaturnChipButton(
+                    title: "Actualizar",
+                    systemImage: "arrow.clockwise",
+                    isActive: false,
+                    spec: spec,
+                    compact: true
+                ) {
+                    store.refreshRemoteDuplicates()
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+            Rectangle().fill(spec.borderColor).frame(height: 1)
+
+            if store.remoteDuplicateGroups.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "doc.on.doc")
+                        .font(.system(size: 38, weight: .light))
+                        .foregroundStyle(palette.acc1.color)
+                    Text(store.remoteDuplicatesMessage ?? "Aún no se han cargado los duplicados del servidor.")
+                        .font(spec.bodyFont(size: 13))
+                        .foregroundStyle(palette.mu.color)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 14) {
+                        ForEach(store.remoteDuplicateGroups) { group in
+                            remoteDuplicateGroupCard(group)
+                        }
+                    }
+                    .padding(18)
+                }
+            }
+        }
+    }
+
+    private func remoteDuplicateGroupCard(_ group: RemoteDuplicateGroup) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(group.kind == "exacto" ? "Grupo \(group.groupNumber) · Exacto" : "Grupo \(group.groupNumber) · Similar")
+                .font(spec.bodyFont(size: 12.5, weight: .semibold))
+                .foregroundStyle(palette.tx.color)
+            ForEach(group.members) { member in
+                HStack(spacing: 6) {
+                    Image(systemName: member.isBest ? "star.fill" : "doc")
+                        .font(.system(size: 10))
+                        .foregroundStyle(member.isBest ? palette.acc2.color : palette.mu.color)
+                    Text(member.name)
+                        .font(spec.bodyFont(size: 11.5))
+                        .foregroundStyle(palette.tx.color)
+                        .lineLimit(1)
+                    if let path = member.path, !path.isEmpty {
+                        Text(path)
+                            .font(spec.bodyFont(size: 10.5))
+                            .foregroundStyle(palette.mu.color)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .saturnPanel(spec, radius: spec.innerCardRadius)
     }
 
     private var controlsBar: some View {

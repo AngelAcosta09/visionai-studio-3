@@ -1,3 +1,4 @@
+import CoreImage
 import AppKit
 import SwiftUI
 
@@ -18,19 +19,23 @@ struct GalleryItem: Identifiable, Sendable, Hashable {
     let durationLabel: String?
     /// true cuando el elemento está marcado como favorito (muestra insignia corazón).
     let isFavorite: Bool
+    /// B01 · true cuando el ítem está marcado +18 y el desenfoque global está activo.
+    let isBlurry18: Bool
 
     init(
         id: String,
         aspect: CGFloat,
         isVideo: Bool = false,
         durationLabel: String? = nil,
-        isFavorite: Bool = false
+        isFavorite: Bool = false,
+        isBlurry18: Bool = false
     ) {
         self.id = id
         self.aspect = aspect
         self.isVideo = isVideo
         self.durationLabel = durationLabel
         self.isFavorite = isFavorite
+        self.isBlurry18 = isBlurry18
     }
 }
 
@@ -496,7 +501,11 @@ final class GalleryItemView: NSCollectionViewItem {
         loadTask = Task {
             let box = await loader(model)
             guard !Task.isCancelled, currentItemID == model.id else { return }
-            imageHostView.image = box?.image
+            if model.isBlurry18, let src = box?.image {
+                imageHostView.image = Self.bakedBlur18Thumbnail(src)
+            } else {
+                imageHostView.image = box?.image
+            }
         }
     }
 
@@ -509,6 +518,37 @@ final class GalleryItemView: NSCollectionViewItem {
         view.layer?.borderColor = themeAccentColor.cgColor
         checkBadge.contentTintColor = themeAccentColor
         checkBadge.isHidden = !isSelected
+    }
+
+    /// B01 · Copia desenfoqueada de la miniatura con insignia «18+» (solo presentación; el original nunca se toca).
+    static func bakedBlur18Thumbnail(_ image: NSImage) -> NSImage {
+        guard let tiff = image.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff),
+              let cg = rep.cgImage else { return image }
+        let size = NSSize(width: cg.width, height: cg.height)
+        var output = cg
+        if let filter = CIFilter(name: "CIGaussianBlur") {
+            filter.setValue(CIImage(cgImage: cg), forKey: kCIInputImageKey)
+            filter.setValue(Float(max(8, size.width * 0.045)), forKey: kCIInputRadiusKey)
+            if let out = filter.outputImage {
+               let ctx = CIContext()
+               if let blurred = ctx.createCGImage(out, from: out.extent) { output = blurred }
+            }
+        }
+        let result = NSImage(size: size)
+        result.lockFocus()
+        NSImage(cgImage: output, size: size).draw(in: NSRect(origin: .zero, size: size))
+        let text = "18+" as NSString
+        let fontSize = max(9, size.width * 0.10)
+        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.boldSystemFont(ofSize: fontSize), .foregroundColor: NSColor.white]
+        let ts = text.size(withAttributes: attrs)
+        let pad = max(3, size.width * 0.03)
+        let chipRect = NSRect(x: pad, y: pad, width: ts.width + pad * 1.6, height: ts.height + pad * 1.1)
+        NSColor.black.withAlphaComponent(0.72).setFill()
+        NSBezierPath(roundedRect: chipRect, xRadius: 4, yRadius: 4).fill()
+        text.draw(at: NSPoint(x: chipRect.minX + pad * 0.8, y: chipRect.midY - ts.height / 2), withAttributes: attrs)
+        result.unlockFocus()
+        return result
     }
 }
 

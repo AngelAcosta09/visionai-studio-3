@@ -151,6 +151,7 @@ struct GalleryScreen: View {
     @State private var sortOrder: GallerySort = .recent
     @State private var isTematicaSheetPresented = false
     @State private var tematicaInputDraft = ""
+    @State private var semanticSearchActive = false
 
     private static let demoItems = DemoGallerySource.items()
 
@@ -220,6 +221,14 @@ struct GalleryScreen: View {
 
     private func triggerRemoteQuery(append: Bool = false) {
         guard store.isRemoteMode else { return }
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if semanticSearchActive {
+            // Búsqueda IA (CLIP del servidor): una sola página, sin paginado por lotes.
+            guard !append else { return }
+            let mediaFilter: String? = quickFilter == .photos ? "imagen" : (quickFilter == .videos ? "video" : nil)
+            store.buscarRemotoSemantico(query, onlyFavorites: quickFilter == .favorites, mediaFilter: mediaFilter)
+            return
+        }
         let mediaFilter: String? = switch quickFilter {
         case .photos: "imagen"
         case .videos: "video"
@@ -240,7 +249,11 @@ struct GalleryScreen: View {
         let isDefaultView = quickFilter == .all && searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && sortOrder == .recent
         let realFiles = usingReal ? (isDefaultView ? store.galleryFiles : filteredRealFiles) : []
         let items: [GalleryItem] = {
-            if isRemote { return store.remoteGalleryModels }
+            if isRemote {
+                let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+                if semanticSearchActive, !q.isEmpty { return store.remoteSemanticResults }
+                return store.remoteGalleryModels
+            }
             if usingReal { return isDefaultView ? store.galleryItems : realFiles.map(CatalogStore.galleryItem(from:)) }
             return visibleDemoItems
         }()
@@ -265,6 +278,19 @@ struct GalleryScreen: View {
                         compact: true
                     ) {
                         quickFilter = f
+                    }
+                }
+
+                if isRemote {
+                    SaturnChipButton(
+                        title: "Búsqueda IA",
+                        systemImage: "text.magnifyingglass",
+                        isActive: semanticSearchActive,
+                        spec: spec,
+                        compact: true
+                    ) {
+                        semanticSearchActive.toggle()
+                        triggerRemoteQuery(append: false)
                     }
                 }
 
@@ -415,9 +441,11 @@ struct GalleryScreen: View {
         realByID: [String: FileRow]
     ) -> some View {
         let selectedRealIds = selection.compactMap { realByID[$0]?.id }
-        let selectedRemoteIds: [Int] = isRemote
-            ? store.remoteGalleryItems.filter { selection.contains($0.id) }.compactMap(\.fileId)
+        let selRemoteItems: [RemoteGalleryItem] = isRemote
+            ? store.remoteGalleryItems.filter { selection.contains($0.id) }
             : []
+        let selectedRemoteIds = selRemoteItems.compactMap(\.fileId)
+        let allSelectedAre18 = !selRemoteItems.isEmpty && selRemoteItems.allSatisfy(\.isBlurry18)
 
         return HStack(spacing: 7) {
             Text("\(selection.count) sel.")
@@ -450,6 +478,10 @@ struct GalleryScreen: View {
                 SaturnChipButton(title: "Mejorar IA", systemImage: "sparkles", isActive: false, spec: spec, compact: true) {
                     // SeedVR2 nativo en remoto: la selección entra a la cola del servidor.
                     store.triggerRemoteEnhanceBatch(fileIds: selectedRemoteIds)
+                }
+                SaturnChipButton(title: allSelectedAre18 ? "Quitar +18" : "+18", systemImage: "eye.slash", isActive: false, spec: spec, compact: true) {
+                    // B01 · marca manual en el servidor; el desenfoque local solo afecta a la presentación.
+                    store.setRemoteBlur18(fileIds: selectedRemoteIds, valor: !allSelectedAre18)
                 }
                 SaturnChipButton(title: "Papelera", systemImage: "trash", isActive: false, spec: spec, compact: true) {
                     store.moveRemoteToTrash(fileIds: selectedRemoteIds)

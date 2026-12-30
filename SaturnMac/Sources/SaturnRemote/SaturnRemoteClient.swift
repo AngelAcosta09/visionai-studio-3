@@ -49,6 +49,8 @@ public struct RemoteGalleryItem: Identifiable, Sendable, Equatable {
     public let thumbnailURL: URL?
     public let fullImageURL: URL?
     public let videoURL: URL?
+    /// B01 · Marcado manualmente +18 en el servidor (solo afecta a la presentación).
+    public var isBlurry18: Bool
 
     public init(
         id: String,
@@ -65,7 +67,8 @@ public struct RemoteGalleryItem: Identifiable, Sendable, Equatable {
         mtime: Double? = nil,
         thumbnailURL: URL? = nil,
         fullImageURL: URL? = nil,
-        videoURL: URL? = nil
+        videoURL: URL? = nil,
+        isBlurry18: Bool = false
     ) {
         self.id = id
         self.fileId = fileId
@@ -82,6 +85,7 @@ public struct RemoteGalleryItem: Identifiable, Sendable, Equatable {
         self.thumbnailURL = thumbnailURL
         self.fullImageURL = fullImageURL
         self.videoURL = videoURL
+        self.isBlurry18 = isBlurry18
     }
 }
 
@@ -127,6 +131,40 @@ public struct RemotePersonSummary: Identifiable, Sendable, Equatable {
         self.name = name
         self.fileCount = fileCount
         self.coverThumbnailURL = coverThumbnailURL
+    }
+}
+
+/// Miembro de un grupo de duplicados devuelto por `/_api/duplicados`.
+public struct RemoteDuplicateMember: Identifiable, Sendable, Equatable {
+    public var id: Int { fileId }
+    public let fileId: Int
+    public let name: String
+    public let path: String?
+    /// true cuando el servidor la marcó como la mejor copia del grupo.
+    public let isBest: Bool
+
+    public init(fileId: Int, name: String, path: String?, isBest: Bool) {
+        self.fileId = fileId
+        self.name = name
+        self.path = path
+        self.isBest = isBest
+    }
+}
+
+/// Grupo de duplicados del servidor (`grupo` + `tipo` exacto/similar + miembros).
+public struct RemoteDuplicateGroup: Identifiable, Sendable, Equatable {
+    public var id: String { "\(groupNumber)-\(kind)" }
+    public let groupNumber: Int
+    /// "exacto" (mismo hash) o "similar" (dedupe visual).
+    public let kind: String
+    public let chosenFileId: Int?
+    public let members: [RemoteDuplicateMember]
+
+    public init(groupNumber: Int, kind: String, chosenFileId: Int?, members: [RemoteDuplicateMember]) {
+        self.groupNumber = groupNumber
+        self.kind = kind
+        self.chosenFileId = chosenFileId
+        self.members = members
     }
 }
 
@@ -316,6 +354,13 @@ public actor SaturnRemoteClient {
         }
     }
 
+    /// Nombre de archivo tolerante a rutas del servidor PC (Windows: `D:\Carpeta\foto.jpg`).
+    /// shortcut: no normaliza rutas remotas exóticas; alcanza porque el servidor manda ruta+nombre.
+    static func nombreDeArchivo(_ ruta: String) -> String {
+        let partes = ruta.split(whereSeparator: { $0 == "/" || $0 == "\\" })
+        return partes.last.map(String.init) ?? ruta
+    }
+
     /// Obtiene y cachea el prefijo oficial `/thumb/<mediaToken>/` de `api_media.py`.
     public func ensureThumbsBase() async -> String {
         if !cachedThumbsBase.isEmpty { return cachedThumbsBase }
@@ -385,7 +430,7 @@ public actor SaturnRemoteClient {
             let path = (item["ruta"] as? String) ?? (item["path"] as? String) ?? ""
             let title = (item["nombre"] as? String)
                 ?? (item["name"] as? String)
-                ?? (path.isEmpty ? "Remoto #\(idx + 1)" : URL(fileURLWithPath: path).lastPathComponent)
+                ?? (path.isEmpty ? "Remoto #\(idx + 1)" : Self.nombreDeArchivo(path))
             let isVideo: Bool = {
                 if let b = item["video"] as? Bool { return b }
                 if let b = item["is_video"] as? Bool { return b }
@@ -450,7 +495,8 @@ public actor SaturnRemoteClient {
                 mtime: (item["mtime"] as? NSNumber)?.doubleValue,
                 thumbnailURL: thumbURL,
                 fullImageURL: fullImageURL,
-                videoURL: videoURL
+                videoURL: videoURL,
+                isBlurry18: (item["blur18"] as? Bool) ?? ((item["blur18"] as? NSNumber).map { $0.intValue != 0 } ?? false)
             )
         }
         return RemoteGalleryPage(items: items, total: total)
@@ -471,6 +517,108 @@ public actor SaturnRemoteClient {
     }
 
     /// Lista álbumes remotos (`/_api/albums_lista`).
+    /// B01 · Marca/desmarca archivos como +18 en el servidor (`blur18_marcar`, posicional `(ids, valor)`).
+    public func setRemoteBlur18(fileIds: [Int], valor: Bool) async throws {
+        try await invokeAction(method: "blur18_marcar", args: [fileIds, valor])
+    }
+
+    /// Búsqueda semántica remota (`buscar_semantica`): texto natural contra los embeddings del servidor.
+    public func buscarSemanticaRemota(_ consulta: String, filtros: [String: Any] = [:], limite: Int = 120) async throws -> (items: [RemoteGalleryItem], total: Int) {
+        let trimmed = consulta.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return ([], 0) }
+        let res = try await invokeAPIUnwrapped(method: "buscar_semantica", args: [trimmed, filtros, max(1, min(limite, 240))])
+        guard let root = res as? [String: Any] else {
+            throw SaturnRemoteError.malformedResponse("Se esperaba objeto en /_api/buscar_semantica")
+        }
+        var thumbsBase = await ensureThumbsBase()
+        if thumbsBase.isEmpty { thumbsBase = cachedThumbsBase }
+        let imgBase = thumbsBase.replacingOccurrences(of: "/thumb/", with: "/img/")
+        let mediaBase = thumbsBase.replacingOccurrences(of: "/thumb/", with: "/media/")
+        let rawItems = (root["items"] as? [[String: Any]]) ?? []
+        let items: [RemoteGalleryItem] = rawItems.enumerated().map { idx, item in
+            let fid = (item["id"] as? NSNumber)?.intValue
+            let path = (item["ruta"] as? String) ?? (item["path"] as? String) ?? ""
+            let title = (item["nombre"] as? String) ?? (item["name"] as? String)
+                ?? (path.isEmpty ? "Resultado #\(idx + 1)" : Self.nombreDeArchivo(path))
+            var isVideo = false
+            if let b = item["video"] as? Bool { isVideo = b }
+            else if let b = item["is_video"] as? Bool { isVideo = b }
+            else if let n = item["video"] as? NSNumber { isVideo = n.intValue != 0 }
+            var favorite = false
+            if let b = item["favorito"] as? Bool { favorite = b }
+            else if let b = item["favorite"] as? Bool { favorite = b }
+            else if let n = item["favorito"] as? NSNumber { favorite = n.intValue != 0 }
+            var blur18 = false
+            if let b = item["blur18"] as? Bool { blur18 = b }
+            else if let n = item["blur18"] as? NSNumber { blur18 = n.intValue != 0 }
+            let explicitThumb = (item["thumb"] as? String) ?? (item["thumb_url"] as? String)
+            let explicitVideo = (item["video_src"] as? String) ?? (item["video_url"] as? String)
+            let thumbURL: URL? = {
+                if let explicitThumb, !explicitThumb.isEmpty { return resolveMediaURL(explicitThumb, prefix: thumbsBase) }
+                if let fid, !thumbsBase.isEmpty { return URL(string: "\(thumbsBase)\(fid)?tam=360") }
+                return nil
+            }()
+            let fullImageURL: URL? = {
+                if !isVideo, let fid, !imgBase.isEmpty, imgBase != thumbsBase { return URL(string: "\(imgBase)\(fid)") }
+                return thumbURL
+            }()
+            let videoURL: URL? = {
+                if let explicitVideo, !explicitVideo.isEmpty { return resolveMediaURL(explicitVideo, prefix: "") }
+                if isVideo, let fid, !mediaBase.isEmpty, mediaBase != thumbsBase { return URL(string: "\(mediaBase)\(fid)") }
+                return nil
+            }()
+            return RemoteGalleryItem(
+                id: "sem-\(fid ?? idx)",
+                fileId: fid,
+                title: title,
+                path: path,
+                isVideo: isVideo,
+                favorite: favorite,
+                width: (item["ancho"] as? NSNumber)?.intValue ?? (item["width"] as? NSNumber)?.intValue,
+                height: (item["alto"] as? NSNumber)?.intValue ?? (item["height"] as? NSNumber)?.intValue,
+                sizeBytes: (item["peso"] as? NSNumber)?.intValue ?? (item["size"] as? NSNumber)?.intValue,
+                duration: (item["duracion"] as? NSNumber)?.doubleValue ?? (item["duration"] as? NSNumber)?.doubleValue,
+                tematica: (item["tematica"] as? String) ?? (item["categoria"] as? String),
+                mtime: (item["mtime"] as? NSNumber)?.doubleValue,
+                thumbnailURL: thumbURL,
+                fullImageURL: fullImageURL,
+                videoURL: videoURL,
+                isBlurry18: blur18
+            )
+        }
+        let total = (root["total"] as? NSNumber)?.intValue ?? items.count
+        return (items, total)
+    }
+
+    /// Duplicados detectados por el servidor (`duplicados`): grupos crudos para la vista remota.
+    public func fetchRemoteDuplicateGroups() async throws -> (groups: [RemoteDuplicateGroup], message: String?) {
+        let res = try await invokeAPIUnwrapped(method: "duplicados", args: [])
+        guard let root = res as? [String: Any] else { return ([], nil) }
+        let rawGroups = (root["grupos"] as? [[String: Any]]) ?? []
+        if rawGroups.isEmpty, let msg = root["mensaje"] as? String {
+            return ([], msg)
+        }
+        let groups: [RemoteDuplicateGroup] = rawGroups.compactMap { g in
+            let num = (g["grupo"] as? NSNumber)?.intValue ?? 0
+            let tipo = (g["tipo"] as? String) ?? "exacto"
+            let elegida = (g["elegida_id"] as? NSNumber)?.intValue
+            let miembrosRaw = (g["miembros"] as? [[String: Any]]) ?? (g["archivos"] as? [[String: Any]]) ?? []
+            let miembros: [RemoteDuplicateMember] = miembrosRaw.compactMap { m in
+                guard let fid = (m["file_id"] as? NSNumber)?.intValue ?? (m["id"] as? NSNumber)?.intValue else { return nil }
+                let ruta = (m["ruta"] as? String) ?? (m["path"] as? String)
+                var nombre = (m["nombre"] as? String) ?? (m["name"] as? String) ?? ""
+                if nombre.isEmpty, let ruta, !ruta.isEmpty {
+                    nombre = Self.nombreDeArchivo(ruta)
+                }
+                if nombre.isEmpty { nombre = "Archivo #\(fid)" }
+                return RemoteDuplicateMember(fileId: fid, name: nombre, path: ruta, isBest: (m["mejor"] as? Bool) ?? false)
+            }
+            guard !miembros.isEmpty else { return nil }
+            return RemoteDuplicateGroup(groupNumber: num, kind: tipo, chosenFileId: elegida, members: miembros)
+        }
+        return (groups, nil)
+    }
+
     public func fetchRemoteAlbums() async throws -> [RemoteAlbumSummary] {
         let thumbsBase = await ensureThumbsBase()
         let res = try await invokeAPIUnwrapped(method: "albums_lista", args: [])

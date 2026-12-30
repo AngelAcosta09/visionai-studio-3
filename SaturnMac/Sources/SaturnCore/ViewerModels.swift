@@ -169,6 +169,8 @@ public struct ViewerItemDetail: Identifiable, Sendable, Equatable, Hashable {
     public var aspect: CGFloat
     public var favorite: Bool
     public var tematica: String?
+    /// B01 · Contenido marcado +18 (el desenfoque de presentación lo decide el ajuste global).
+    public var isBlurry18: Bool
     public var faces: [ViewerFaceBox]
     public var similarItems: [ViewerSimilarItem]
 
@@ -186,6 +188,7 @@ public struct ViewerItemDetail: Identifiable, Sendable, Equatable, Hashable {
         aspect: CGFloat = 1,
         favorite: Bool = false,
         tematica: String? = nil,
+        isBlurry18: Bool = false,
         faces: [ViewerFaceBox] = [],
         similarItems: [ViewerSimilarItem] = []
     ) {
@@ -202,6 +205,7 @@ public struct ViewerItemDetail: Identifiable, Sendable, Equatable, Hashable {
         self.aspect = aspect.isFinite && aspect > 0 ? aspect : 1
         self.favorite = favorite
         self.tematica = tematica
+        self.isBlurry18 = isBlurry18
         self.faces = faces
         self.similarItems = similarItems
     }

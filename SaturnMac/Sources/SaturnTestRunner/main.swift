@@ -21,6 +21,7 @@ let saturnSuites: [(String, [(String, () throws -> Void)])] = [
     ("SaturnAITests", SaturnAITests.cases), // Hito M6 (§7): AIModelCoordinator, QualityEngine, DedupEngine, VisionClassifier y FaceEngine.
     ("M7EnhanceRemoteTests", M7EnhanceRemoteTests.cases), // Hito M7 (§6/§7): EnhanceEngine Metal/tiles y SaturnRemoteClient.
     ("M8RemoteMediaCacheTests", M8RemoteMediaCacheTests.cases), // Caché de vídeo remoto: nombres deterministas y poda del fix TLS autofirmado.
+    ("M9RemoteParityTests", M9RemoteParityTests.cases), // Paridad oleada: blur18_marcar, buscar_semantica y duplicados remotos.
 ]
 
 let filter = CommandLine.arguments.dropFirst().first

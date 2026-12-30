@@ -565,7 +565,7 @@ struct AlbumsView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 VirtualGalleryView(
-                    items: remoteAlbumItems.map(CatalogStore.galleryItem(fromRemote:)),
+                    items: remoteAlbumItems.map { CatalogStore.galleryItem(fromRemote: $0, blurActive: store.blur18Activo) },
                     mode: galleryMode,
                     tileWidth: tileWidth,
                     itemSpacing: 10,

@@ -94,6 +94,18 @@ final class CatalogStore: ObservableObject {
     @Published private(set) var remoteServerURL: String = ""
     @Published private(set) var remoteStatusMessage: String?
     @Published private(set) var remoteGalleryItems: [RemoteGalleryItem] = []
+    /// B01 · Desenfoque de presentación del contenido +18 remoto (nunca altera los originales). Persistido.
+    @Published var blur18Activo: Bool = UserDefaults.standard.bool(forKey: "saturn.blur18.activo") {
+        didSet {
+            UserDefaults.standard.set(blur18Activo, forKey: "saturn.blur18.activo")
+            remapearModelosRemotos()
+        }
+    }
+    /// Resultados de la búsqueda semántica remota (vacío = se muestra el listado normal).
+    @Published private(set) var remoteSemanticResults: [GalleryItem] = []
+    @Published private(set) var remoteDuplicateGroups: [RemoteDuplicateGroup] = []
+    @Published private(set) var remoteDuplicatesMessage: String?
+    private var remoteSemanticTask: Task<Void, Never>?
     @Published private(set) var remoteGalleryModels: [GalleryItem] = []
     @Published private(set) var remoteTotalCount: Int = 0
     /// Página remota en vuelo: el scroll infinito puede disparar varias veces seguidas.
@@ -1183,7 +1195,7 @@ final class CatalogStore: ObservableObject {
                     self.isRemoteMode = true
                     self.isConnectingRemote = false
                     self.remoteGalleryItems = page.items
-                    self.remoteGalleryModels = page.items.map(Self.galleryItem(fromRemote:))
+                    self.remoteGalleryModels = page.items.map { Self.galleryItem(fromRemote: $0, blurActive: blur18Activo) }
                     self.remoteTotalCount = page.total
                     self.remoteAlbums = rAlbums
                     self.remotePersons = rPersons
@@ -1227,6 +1239,60 @@ final class CatalogStore: ObservableObject {
         showToast("Volviste a la biblioteca local")
     }
 
+    /// Paridad con Saturn Windows: búsqueda remota por embeddings del servidor (debounce 300 ms).
+    func buscarRemotoSemantico(_ consulta: String, onlyFavorites: Bool = false, mediaFilter: String? = nil) {
+        guard let client = remoteClient else { return }
+        remoteSemanticTask?.cancel()
+        let trimmed = consulta.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            remoteSemanticResults = []
+            return
+        }
+        remoteSemanticTask = Task {
+            do {
+                try await Task.sleep(nanoseconds: 300_000_000)
+                guard !Task.isCancelled else { return }
+                var filtros: [String: Any] = [:]
+                if onlyFavorites { filtros["favorito"] = true }
+                if let mediaFilter { filtros[mediaFilter] = true }
+                let page = try await client.buscarSemanticaRemota(trimmed, filtros: filtros)
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    self.remoteSemanticResults = page.items.map { Self.galleryItem(fromRemote: $0, blurActive: self.blur18Activo) }
+                    if page.items.isEmpty {
+                        self.showToast("Sin resultados para «\(trimmed)».")
+                    }
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    self.remoteSemanticResults = []
+                    self.showToast(error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    func refreshRemoteDuplicates(done: (() -> Void)? = nil) {
+        guard let client = remoteClient else { done?(); return }
+        Task {
+            do {
+                let res = try await client.fetchRemoteDuplicateGroups()
+                await MainActor.run {
+                    self.remoteDuplicateGroups = res.groups
+                    self.remoteDuplicatesMessage = res.message
+                    done?()
+                }
+            } catch {
+                await MainActor.run {
+                    self.remoteDuplicateGroups = []
+                    self.remoteDuplicatesMessage = error.localizedDescription
+                    done?()
+                }
+            }
+        }
+    }
+
     func refreshRemoteGallery(
         onlyFavorites: Bool = false,
         mediaFilter: String? = nil,
@@ -1263,10 +1329,10 @@ final class CatalogStore: ObservableObject {
                         let existingIDs = Set(self.remoteGalleryItems.map(\.id))
                         let fresh = page.items.filter { !existingIDs.contains($0.id) }
                         self.remoteGalleryItems.append(contentsOf: fresh)
-                        self.remoteGalleryModels.append(contentsOf: fresh.map(Self.galleryItem(fromRemote:)))
+                        self.remoteGalleryModels.append(contentsOf: fresh.map { Self.galleryItem(fromRemote: $0, blurActive: blur18Activo) })
                     } else {
                         self.remoteGalleryItems = page.items
-                        self.remoteGalleryModels = page.items.map(Self.galleryItem(fromRemote:))
+                        self.remoteGalleryModels = page.items.map { Self.galleryItem(fromRemote: $0, blurActive: blur18Activo) }
                     }
                     self.remoteTotalCount = page.total
                 }
@@ -1365,6 +1431,26 @@ final class CatalogStore: ObservableObject {
         }
     }
 
+    /// B01 · Marca/quita el +18 de archivos remotos y refresca la UI localmente (sin re-listar).
+    func setRemoteBlur18(fileIds: [Int], valor: Bool) {
+        guard let client = remoteClient, !fileIds.isEmpty else { return }
+        Task {
+            do {
+                try await client.setRemoteBlur18(fileIds: fileIds, valor: valor)
+                await MainActor.run {
+                    let idSet = Set(fileIds)
+                    for i in remoteGalleryItems.indices where idSet.contains(remoteGalleryItems[i].fileId ?? -1) {
+                        remoteGalleryItems[i].isBlurry18 = valor
+                    }
+                    remapearModelosRemotos()
+                    showToast(valor ? "Marcado +18 en el servidor (\(fileIds.count))" : "Quitado de +18 (\(fileIds.count))")
+                }
+            } catch {
+                await MainActor.run { self.showToast(error.localizedDescription) }
+            }
+        }
+    }
+
     func moveRemoteToTrash(fileIds: [Int]) {
         guard let client = remoteClient, !fileIds.isEmpty else { return }
         Task {
@@ -1373,7 +1459,7 @@ final class CatalogStore: ObservableObject {
                 await MainActor.run {
                     let idSet = Set(fileIds)
                     self.remoteGalleryItems.removeAll { $0.fileId.map { idSet.contains($0) } ?? false }
-                    self.remoteGalleryModels = self.remoteGalleryItems.map(Self.galleryItem(fromRemote:))
+                    self.remoteGalleryModels = self.remoteGalleryItems.map { Self.galleryItem(fromRemote: $0, blurActive: blur18Activo) }
                     self.showToast("Enviado(s) \(fileIds.count) archivo(s) a papelera remota")
                 }
             } catch {
@@ -1460,7 +1546,7 @@ final class CatalogStore: ObservableObject {
         return image
     }
 
-    nonisolated static func galleryItem(fromRemote item: RemoteGalleryItem) -> GalleryItem {
+    nonisolated static func galleryItem(fromRemote item: RemoteGalleryItem, blurActive: Bool = false) -> GalleryItem {
         let aspect: CGFloat = {
             if let w = item.width, let h = item.height, w > 0, h > 0 {
                 return CGFloat(h) / CGFloat(w)
@@ -1472,8 +1558,14 @@ final class CatalogStore: ObservableObject {
             aspect: aspect,
             isVideo: item.isVideo,
             durationLabel: item.isVideo ? item.duration.map(ViewerGeometry.formatTime) : nil,
-            isFavorite: item.favorite
+            isFavorite: item.favorite,
+            isBlurry18: item.isBlurry18 && blurActive
         )
+    }
+
+    private func remapearModelosRemotos() {
+        guard !remoteGalleryItems.isEmpty else { return }
+        remoteGalleryModels = remoteGalleryItems.map { Self.galleryItem(fromRemote: $0, blurActive: blur18Activo) }
     }
 
     nonisolated static func viewerDetail(fromRemote item: RemoteGalleryItem) -> ViewerItemDetail {
@@ -1496,7 +1588,8 @@ final class CatalogStore: ObservableObject {
             durationSeconds: item.duration,
             aspect: aspect,
             favorite: item.favorite,
-            tematica: item.tematica
+            tematica: item.tematica,
+            isBlurry18: item.isBlurry18
         )
     }
 }
