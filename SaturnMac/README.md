@@ -32,8 +32,8 @@ Hito M0 usa **un único paquete SPM** en la raíz para que la aceptación sea `s
 | `SaturnDesign` | 5 temas claro/oscuro, tokens WCAG AA (§5; M0) |
 | `SaturnStorage` | `CatalogDB` GRDB + DDL §4 exacto + FTS5 + deshacer (M1) |
 | `SaturnMedia` | Escáner, FSEvents, caché de miniaturas ImageIO (M2) |
-| `SaturnAI` / `SaturnRemote` | Coordinador CoreML/Vision (M6), cliente LAN/Tailscale a la RTX 5070 Ti (M7) |
-| `SaturnApp` | Ejecutable macOS: shell, galería NSCollectionView (M3+), visor/vídeo (M4)… |
+| `SaturnRemote` | Cliente HTTP/HTTPS nativo compatible con `saturn_server.py` (LAN/Tailscale, PIN, caché de miniaturas y perfiles) |
+| `SaturnApp` | Ejecutable macOS: shell, galería NSCollectionView (Solo local / Local + Servidor / Solo servidor) y Ajustes |
 
 El `.xcodeproj`/workspace se genera en M8 (empaquetado `.app`/`.dmg`). Los tests viven en
 `Sources/SaturnTestRunner/`: suites por módulo (HardwareProfile, ThemeContrast, CRUD/queries/

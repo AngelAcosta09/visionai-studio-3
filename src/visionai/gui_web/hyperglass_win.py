@@ -77,6 +77,7 @@ class HyperGlassController:
         self._oscuro = True
         self._hwnd = 0
         self._borderless = False
+        self._mantener_borderless = False
         self._look = (52.0, 50.0, 67.0, 62.0)
 
     @property
@@ -330,6 +331,44 @@ class HyperGlassController:
                 "barra_cristal": self._borderless,
             }
 
+    def activar_barra_integrada(self, win) -> bool:
+        """Extiende el área cliente hasta y = 0 (WM_NCCALCSIZE = 0) para TODOS los temas,
+        eliminando la barra nativa plana que corta el fondo del tema mientras conserva
+        esquinas redondeadas de Win11, sombra DWM y Snap nativo."""
+        if sys.platform != "win32":
+            return False
+        rm = _rust_mod()
+        bl_fn = getattr(rm, "hyperglass_set_borderless", None) if rm is not None else None
+        if bl_fn is None:
+            return False
+        bv, hwnd = self._obtener_form_y_hwnd(win)
+        if not hwnd or bv is None:
+            return False
+
+        def _aplicar():
+            try:
+                return bool(bl_fn(hwnd, True))
+            except Exception as exc:
+                _log.debug("activar_barra_integrada falló: %s", exc)
+                return False
+
+        ok = False
+        try:
+            if getattr(bv, "InvokeRequired", False):
+                from System import Func, Object  # type: ignore[import-not-found]
+                ok = bool(bv.Invoke(Func[Object](_aplicar)))
+            else:
+                ok = _aplicar()
+        except Exception as exc:
+            _log.debug("activar_barra_integrada Invoke falló: %s", exc)
+            ok = False
+
+        if ok:
+            with self._lock:
+                self._borderless = True
+                self._mantener_borderless = True
+        return ok
+
     def desactivar(self, win, fallback_hex: str = "#1A1626") -> dict:
         bv, hwnd = self._obtener_form_y_hwnd(win)
         rm = _rust_mod()
@@ -343,15 +382,19 @@ class HyperGlassController:
                     pass
             if target_hwnd:
                 self._aplicar_dwm(target_hwnd, False, self._oscuro, "off")
+            quitar_bl = self._borderless and not self._mantener_borderless
             if bv is not None:
                 self._configurar_webview_transparencia(
-                    bv, False, fallback_hex, hwnd=target_hwnd, borderless_fn=bl_fn if self._borderless else None
+                    bv, False, fallback_hex, hwnd=target_hwnd, borderless_fn=bl_fn if quitar_bl else None
                 )
             self._activo = False
             self._motor = "off"
             self._hwnd = 0
-            self._borderless = False
-        return {"ok": True, "activo": False, "motor": "off", "estado": "off", "modo_captura": "off", "barra_cristal": False}
+            self._borderless = self._mantener_borderless
+        return {
+            "ok": True, "activo": False, "motor": "off", "estado": "off",
+            "modo_captura": "off", "barra_cristal": self._borderless,
+        }
 
     def set_lens(
         self,

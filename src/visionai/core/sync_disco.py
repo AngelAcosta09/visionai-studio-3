@@ -262,9 +262,10 @@ def sincronizar_disco(
         desaparecidos_ids.append(fid)
 
     # 4) Insertar nuevos en lotes (leyendo dimensiones EXIF rápidas en paralelo)
+    total_tarea = len(montadas) + len(nuevos_rutas)  # E06: total de la tarea desde el escaneo
     if nuevos_rutas and not (cancelar and cancelar()):
-        if reportar:
-            reportar(len(montadas), len(montadas) + len(nuevos_rutas),
+        if reportar and total_tarea > 0:
+            reportar(len(montadas), total_tarea,
                      f"Registrando {len(nuevos_rutas)} archivo(s) nuevo(s)…")
         workers = max(4, min(10, (os.cpu_count() or 8) // 2))
 
@@ -295,6 +296,9 @@ def sincronizar_disco(
                         )
                         if cur.rowcount:
                             stats["agregados"] += 1
+                # E06: cada lote avanza la barra sobre el total de la tarea (antes se congelaba).
+                if reportar and total_tarea > 0:
+                    reportar(len(montadas) + i0 + len(trozo), total_tarea, "Registrando nuevos…")
         else:
             with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="sync-meta") as pool:
                 for i0 in range(0, len(nuevos_rutas), _LOTE_INSERT):
@@ -312,6 +316,9 @@ def sincronizar_disco(
                             )
                             if cur.rowcount:
                                 stats["agregados"] += 1
+                    # E06: cada lote avanza la barra sobre el total de la tarea.
+                    if reportar and total_tarea > 0:
+                        reportar(len(montadas) + i0 + len(lote), total_tarea, "Registrando nuevos…")
 
     # 5) Actualizar modificados
     if modificados and not stats["cancelado"]:
@@ -329,8 +336,9 @@ def sincronizar_disco(
         _limpiar_filas_desaparecidas(cat, desaparecidos_ids)
         stats["eliminados"] = len(desaparecidos_ids)
 
-    if reportar and not stats["cancelado"]:
-        reportar(1, 1,
+    if reportar and not stats["cancelado"] and total_tarea > 0:
+        # E06: el cierre va sobre el total real de la tarea (antes reportar(1, 1) saltaba a 100 %).
+        reportar(total_tarea, total_tarea,
                  f"Sincronización completa: +{stats['agregados']} nuevos · "
                  f"-{stats['eliminados']} eliminados · {stats['actualizados']} modificados")
     stats["duracion_s"] = round(time.monotonic() - t0, 3)

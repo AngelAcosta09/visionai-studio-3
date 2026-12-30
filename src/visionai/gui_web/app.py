@@ -46,6 +46,105 @@ def _hex_a_colorref(hex_rgb: str) -> int:
     return (b << 16) | (g << 8) | r
 
 
+def _limites_escritorio_virtual() -> tuple[int, int, int, int]:
+    """Devuelve `(vx, vy, vw, vh)` del escritorio virtual (multi-monitor)."""
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            u32 = ctypes.windll.user32
+            vx = int(u32.GetSystemMetrics(76))  # SM_XVIRTUALSCREEN
+            vy = int(u32.GetSystemMetrics(77))  # SM_YVIRTUALSCREEN
+            vw = int(u32.GetSystemMetrics(78))  # SM_CXVIRTUALSCREEN
+            vh = int(u32.GetSystemMetrics(79))  # SM_CYVIRTUALSCREEN
+            if vw >= 800 and vh >= 600:
+                return vx, vy, vw, vh
+        except Exception:
+            pass
+    return 0, 0, 1920, 1080
+
+
+def _leer_geometria_ventana(api: Api) -> tuple[int, int, int | None, int | None, bool]:
+    """Restaura `(width, height, x, y, maximized)` desde `gui_settings.json`,
+    acotado a los límites del escritorio virtual actual para nunca abrir fuera de pantalla."""
+    vx, vy, vw, vh = _limites_escritorio_virtual()
+    def_w, def_h = 1360, 860
+    try:
+        data = api._leer_ajustes()
+    except Exception:
+        return def_w, def_h, None, None, False
+    try:
+        w = int(data.get("win_w") or def_w)
+        h = int(data.get("win_h") or def_h)
+    except (TypeError, ValueError):
+        w, h = def_w, def_h
+    w = max(1100, min(w, max(1100, vw)))
+    h = max(700, min(h, max(700, vh)))
+    x: int | None = None
+    y: int | None = None
+    raw_x, raw_y = data.get("win_x"), data.get("win_y")
+    if raw_x is not None and raw_y is not None:
+        try:
+            cx, cy = int(raw_x), int(raw_y)
+            # Comprobar que al menos una zona útil de la ventana es visible en el escritorio actual
+            if cx >= (vx - 60) and cy >= (vy - 10) and (cx + 220) <= (vx + vw) and (cy + 140) <= (vy + vh):
+                x, y = cx, cy
+        except (TypeError, ValueError):
+            x, y = None, None
+    maximizada = bool(data.get("win_max", False))
+    return w, h, x, y, maximizada
+
+
+def _capturar_geometria_ventana(api: Api, win) -> dict | None:
+    """Lee el tamaño, posición normal y estado maximizado actual de la ventana."""
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class _WINDOWPLACEMENT(ctypes.Structure):
+                _fields_ = [
+                    ("length", wintypes.UINT),
+                    ("flags", wintypes.UINT),
+                    ("showCmd", wintypes.UINT),
+                    ("ptMinPosition", wintypes.POINT),
+                    ("ptMaxPosition", wintypes.POINT),
+                    ("rcNormalPosition", wintypes.RECT),
+                ]
+
+            hwnd = api._hwnd() if hasattr(api, "_hwnd") else None
+            if hwnd:
+                wp = _WINDOWPLACEMENT()
+                wp.length = ctypes.sizeof(_WINDOWPLACEMENT)
+                if ctypes.windll.user32.GetWindowPlacement(int(hwnd), ctypes.byref(wp)):
+                    rc = wp.rcNormalPosition
+                    w = int(rc.right - rc.left)
+                    h = int(rc.bottom - rc.top)
+                    if w >= 600 and h >= 400:
+                        return {
+                            "win_w": w,
+                            "win_h": h,
+                            "win_x": int(rc.left),
+                            "win_y": int(rc.top),
+                            "win_max": bool(wp.showCmd == 3),  # SW_SHOWMAXIMIZED
+                        }
+        except Exception:
+            pass
+    try:
+        w = int(getattr(win, "width", 0) or 0)
+        h = int(getattr(win, "height", 0) or 0)
+        x = getattr(win, "x", None)
+        y = getattr(win, "y", None)
+        if w >= 600 and h >= 400:
+            out = {"win_w": w, "win_h": h, "win_max": False}
+            if x is not None and y is not None:
+                out["win_x"] = int(x)
+                out["win_y"] = int(y)
+            return out
+    except Exception:
+        pass
+    return None
+
+
 def _color_fondo_inicial(api: Api) -> str:
     try:
         aj = api._ajustes_web()
@@ -163,12 +262,15 @@ def main(argv: list[str] | None = None) -> int:
         qs = urllib.parse.urlencode({"connect": str(args.connect).strip()})
         url_inicial = f"{url_inicial}?{qs}"
 
+    win_w, win_h, win_x, win_y, win_max = _leer_geometria_ventana(api)
     win = webview.create_window(
         "Saturn",
         url_inicial,
         js_api=_JsApiBridge(api),
-        width=1360,
-        height=860,
+        width=win_w,
+        height=win_h,
+        x=win_x,
+        y=win_y,
         min_size=(1100, 700),
         background_color=bg_inicial,
         text_select=True,
@@ -179,11 +281,24 @@ def main(argv: list[str] | None = None) -> int:
     )
     api._window = win
     _revelada = threading.Event()
+    _geom_guardada = threading.Event()
+
+    def _guardar_geometria():
+        if _geom_guardada.is_set():
+            return
+        geom = _capturar_geometria_ventana(api, win)
+        if geom:
+            _geom_guardada.set()
+            try:
+                api._escribir_ajustes(**geom)
+            except Exception:
+                pass
 
     def _preparar_chrome_ventana():
         try:
             if ICONO_ICO.is_file():
                 api.aplicar_icono(str(ICONO_ICO))
+            api._barra_integrada = bool(api._hg.activar_barra_integrada(win))
             if tema_inicial != "hyperglass":
                 api.pintar_titulo(_hex_a_colorref(bg_inicial), modo_inicial != "claro")
         except Exception:
@@ -195,6 +310,8 @@ def main(argv: list[str] | None = None) -> int:
         _revelada.set()
         try:
             win.show()
+            if win_max and hasattr(win, "maximize"):
+                win.maximize()
         except Exception:
             pass
         if tema_inicial == "hyperglass":
@@ -210,6 +327,7 @@ def main(argv: list[str] | None = None) -> int:
         threading.Timer(2.2, _revelar_ventana).start()
 
     def _al_cerrar():
+        _guardar_geometria()
         try:
             api.cerrar()
         except Exception:
@@ -218,6 +336,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         eventos = getattr(win, "events", None)
         if eventos is not None:
+            if hasattr(eventos, "closing"):
+                eventos.closing += _guardar_geometria
             eventos.closed += _al_cerrar
             if hasattr(eventos, "shown"):
                 eventos.shown += _al_mostrar
@@ -261,6 +381,7 @@ def main(argv: list[str] | None = None) -> int:
             api.duplicados,
             api.carpetas_vinculadas,
             api.gestor_raices,
+            lambda: api.gestor_listar("", "nombre", False, "todos", ""),
             lambda: api.galeria_indice_tematicas({}),
             api.caches_tamano,
             api.hardware_info,

@@ -168,31 +168,36 @@
 
   function _pintaMosaicoCarpeta(c) {
     const ms = c.muestras || [];
+    const chip18 = (S.blur18Activo && c.blur18)
+      ? `<span class="chip-18" aria-label="Carpeta marcada +18">18+</span>`
+      : "";
     if (!ms.length) {
-      return `<div class="folder-mosaic m0"><span class="ph-na">${ic("folder")}</span></div>`;
+      return `<div class="folder-mosaic m0"><span class="ph-na">${ic("folder")}</span>${chip18}</div>`;
     }
     const cls = ms.length === 1 ? "folder-mosaic m1"
       : (ms.length === 2 ? "folder-mosaic m2"
         : (ms.length === 3 ? "folder-mosaic m3" : "folder-mosaic m4"));
-    const imgs = ms.slice(0, 4).map(m =>
-      `<span class="fm-mos-cell"><img src="${esc(m.thumb_url)}" alt="" loading="lazy" decoding="async" onerror="this.style.display='none'">` +
-      (m.video ? `<span class="fm-mos-vid">${ic("play")}</span>` : "") +
-      `</span>`
-    ).join("");
-    return `<div class="${cls}">${imgs}</div>`;
+    const imgs = ms.slice(0, 4).map(m => {
+      const bCell = (S.blur18Activo && (c.blur18 || m.blur18)) ? " blur18" : "";
+      return `<span class="fm-mos-cell${bCell}"><img src="${esc(m.thumb_url)}" alt="" loading="lazy" decoding="async" onerror="this.style.display='none'">` +
+        (m.video ? `<span class="fm-mos-vid">${ic("play")}</span>` : "") +
+        `</span>`;
+    }).join("");
+    return `<div class="${cls}">${imgs}${chip18}</div>`;
   }
 
   function _pintaTarjetaCarpetaRust(c, idx) {
     const fm = _fmState();
     const sel = fm.selDirs.has(c.ruta);
     const msC = (fm.modoSel || fm.selDirs.size > 0) ? " modo-sel" : "";
+    const blurC = (S.blur18Activo && c.blur18) ? " blur18" : "";
     const det = [
       c.fotos ? `${num(c.fotos)} foto${c.fotos === 1 ? "" : "s"}` : "",
       c.videos ? `${num(c.videos)} vídeo${c.videos === 1 ? "" : "s"}` : "",
       c.bytes ? bytes(c.bytes) : "",
     ].filter(Boolean).join(" · ");
     return (
-      `<div class="folder-card glass${sel ? " sel" : ""}${msC}" data-accion="fm-carp-clic" data-ruta="${esc(c.ruta)}" data-didx="${idx}" role="button" tabindex="0" title="Abrir carpeta ${esc(c.ruta)} · Ctrl+arrastra sobre otra carpeta para mover · arrastra para seleccionar · Shift+clic para rango">` +
+      `<div class="folder-card glass${sel ? " sel" : ""}${msC}${blurC}" data-accion="fm-carp-clic" data-ruta="${esc(c.ruta)}" data-didx="${idx}" role="button" tabindex="0" title="Abrir carpeta ${esc(c.ruta)} · Ctrl+arrastra sobre otra carpeta para mover · arrastra para seleccionar · Shift+clic para rango">` +
       `<span class="cbx" data-accion="fm-dir-sel-toggle" data-ruta="${esc(c.ruta)}" data-didx="${idx}" title="Seleccionar carpeta">${ic("check")}</span>` +
       _pintaMosaicoCarpeta(c) +
       `<div class="folder-card-info">` +
@@ -201,6 +206,7 @@
       `<span class="folder-path mono" title="${esc(c.ruta)}">${esc(c.ruta)}</span>` +
       `</div>` +
       `<div class="folder-card-acc">` +
+      `<button type="button" class="mini" data-accion="fm-blur18-esta-carp" data-ruta="${esc(c.ruta)}" data-blur="${c.blur18 ? "1" : "0"}" aria-pressed="${c.blur18 ? "true" : "false"}" title="${c.blur18 ? "Quitar blur +18 de esta carpeta" : "Aplicar blur +18 a todas las fotos y vídeos de esta carpeta"}" aria-label="${c.blur18 ? "Quitar blur +18 de" : "Aplicar blur +18 a"} ${esc(c.nombre)}">${ic("eye")}</button>` +
       `<button type="button" class="mini" data-accion="fm-persona-esta-carp" data-ruta="${esc(c.ruta)}" title="Marcar todas las fotos y vídeos de esta carpeta con una persona">${ic("people")}</button>` +
       `<button type="button" class="mini" data-accion="fm-renombrar-carp" data-ruta="${esc(c.ruta)}" data-nom="${esc(c.nombre)}" title="Cambiar el nombre de esta carpeta en disco">${ic("edit")}</button>` +
       `<button type="button" class="mini" data-accion="fm-dups-esta-carp" data-ruta="${esc(c.ruta)}" title="Buscar duplicados de esta carpeta en el resto de carpetas">${ic("copy")} Duplicados</button>` +
@@ -221,16 +227,21 @@
     const ext = String(a.ext || "").replace(/^\./, "").toUpperCase() || (a.video ? "VID" : "IMG");
     const sel = fm.sel.has(a.ruta);
     const msC = (fm.modoSel || fm.sel.size > 0) ? " modo-sel" : "";
+    const itB18 = { id: a.file_id != null ? Number(a.file_id) : 0, blur18: !!a.blur18 };
+    const b18Cls = typeof figB18Cls === "function" ? figB18Cls(itB18) : "";
+    const b18Chip = typeof figB18Chip === "function" ? figB18Chip(itB18) : "";
+    const b18Btn = (itB18.id && typeof figB18BtnMostrar === "function") ? figB18BtnMostrar(itB18) : "";
     const thumbImg = a.thumb_url
       ? `<img src="${esc(a.thumb_url)}" alt="${esc(a.nombre)}" loading="lazy" decoding="async" draggable="false" onerror="this.style.display='none'">`
       : `<span class="fm-no-thumb">${ic(a.video ? "film" : "image")}</span>`;
     const arStyle = modoCuadricula
       ? ` style="aspect-ratio:1/1"`
       : ` style="aspect-ratio:${_ratioArchivo(a).toFixed(4)}"`;
+    const idAttr = a.file_id != null ? ` data-id="${Number(a.file_id)}"` : "";
     return (
-      `<figure class="ph fm-media-item${sel ? " sel" : ""}${msC}" data-accion="fm-ver-archivo" data-ruta="${esc(a.ruta)}" data-fidx="${idx}" title="${esc(a.nombre)} · ${esc(bytes(a.tamano))} (clic para ver · arrastra para seleccionar · Ctrl+arrastra sobre una carpeta o miga para mover)">` +
+      `<figure class="ph fm-media-item${sel ? " sel" : ""}${msC}${b18Cls}"${idAttr} data-accion="fm-ver-archivo" data-ruta="${esc(a.ruta)}" data-fidx="${idx}" title="${esc(a.nombre)} · ${esc(bytes(a.tamano))} (clic para ver · arrastra para seleccionar · Ctrl+arrastra sobre una carpeta o miga para mover)">` +
       `<span class="cbx" data-accion="fm-sel-toggle" data-ruta="${esc(a.ruta)}" data-fidx="${idx}" title="Seleccionar archivo">${ic("check")}</span>` +
-      `<div class="fm-ph-box"${arStyle}>${thumbImg}` +
+      `<div class="fm-ph-box"${arStyle}>${thumbImg}${b18Chip}${b18Btn}` +
       (a.video
         ? `<span class="fm-vid-badge">${ic("play")} ${esc(ext)}</span>`
         : `<span class="fm-img-badge">${esc(ext)}</span>`) +
@@ -243,22 +254,26 @@
     );
   }
 
-  function _construirMediaHtml(files) {
-    if (!files || !files.length) return "";
-    if (S.gridPerfecto || (window.SaturnMobile && window.SaturnMobile.esMovil())) {
-      return (
-        `<div class="fm-media-grid perfecto" id="fmMediaGrid">` +
-        files.map((a, i) => _pintaTarjetaArchivoRust(a, i, true)).join("") +
-        `</div>`
-      );
-    }
-    // Modo Proporción real (Masonry multicolumna con altura equilibrada)
+  function _colsMediaCarpetas() {
     const sec = $("#v-carpetas");
     const cont = $("#fmContenido") || sec;
     const W = (cont && cont.clientWidth) ? cont.clientWidth : (typeof anchoMedible === "function" ? anchoMedible("fmMediaGrid") : 960);
     const tam = Math.max(120, Number(S.tamThumb) || 220);
     const gap = 12;
-    const nCols = Math.max(2, Math.min(10, Math.floor((W + gap) / (tam + gap))));
+    return Math.max(2, Math.min(10, Math.floor((W + gap) / (tam + gap))));
+  }
+
+  function _construirMediaHtml(files) {
+    if (!files || !files.length) return "";
+    if (S.gridPerfecto || (window.SaturnMobile && window.SaturnMobile.esMovil())) {
+      return (
+        `<div class="fm-media-grid perfecto" id="fmMediaGrid" data-fm-perfecto="1">` +
+        files.map((a, i) => _pintaTarjetaArchivoRust(a, i, true)).join("") +
+        `</div>`
+      );
+    }
+    // Modo Proporción real (Masonry multicolumna con altura equilibrada)
+    const nCols = _colsMediaCarpetas();
     const cols = Array.from({ length: nCols }, () => ({ h: 0, html: [] }));
     for (let i = 0; i < files.length; i++) {
       const a = files[i];
@@ -271,7 +286,7 @@
       cols[minIdx].html.push(_pintaTarjetaArchivoRust(a, i, false));
     }
     return (
-      `<div class="fm-media-masonry" id="fmMediaGrid">` +
+      `<div class="fm-media-masonry" id="fmMediaGrid" data-fm-perfecto="0" data-fm-cols="${nCols}">` +
       cols.map(c => `<div class="mcol">${c.html.join("")}</div>`).join("") +
       `</div>`
     );
@@ -282,6 +297,47 @@
     const wrap = $("#fmMediaWrap");
     const files = (fm.datos && fm.datos.archivos) || [];
     if (!wrap || !files.length) return;
+    const esPerf = Boolean(S.gridPerfecto || (window.SaturnMobile && window.SaturnMobile.esMovil()));
+    const grid = $("#fmMediaGrid", wrap) || wrap.querySelector("#fmMediaGrid");
+    if (grid && grid.dataset) {
+      const eraPerf = grid.dataset.fmPerfecto === "1";
+      if (esPerf && eraPerf) return; // CSS Grid auto-fill ya se adapta sin tocar el DOM
+      if (!esPerf && !eraPerf) {
+        const nCols = _colsMediaCarpetas();
+        const prevCols = Number(grid.dataset.fmCols || 0);
+        if (nCols === prevCols) return; // CSS flex .mcol ya escala las miniaturas sin parpadeo
+        // Mover los nodos <figure> existentes a las nuevas columnas sin recargar <img>
+        const porIdx = new Map();
+        grid.querySelectorAll("figure.fm-media-item[data-fidx]").forEach(f => {
+          porIdx.set(Number(f.dataset.fidx), f);
+        });
+        if (porIdx.size === files.length) {
+          const cols = Array.from({ length: nCols }, () => {
+            const d = document.createElement("div");
+            d.className = "mcol";
+            return { h: 0, el: d };
+          });
+          for (let i = 0; i < files.length; i++) {
+            const a = files[i];
+            let minIdx = 0;
+            for (let c = 1; c < nCols; c++) {
+              if (cols[c].h < cols[minIdx].h) minIdx = c;
+            }
+            const ar = _ratioArchivo(a);
+            cols[minIdx].h += (1 / ar) + 0.18;
+            const fig = porIdx.get(i);
+            if (fig) cols[minIdx].el.appendChild(fig);
+          }
+          const frag = document.createDocumentFragment();
+          for (let c = 0; c < nCols; c++) frag.appendChild(cols[c].el);
+          while (grid.firstChild) grid.removeChild(grid.firstChild);
+          grid.appendChild(frag);
+          grid.dataset.fmCols = String(nCols);
+          pintaSelFm();
+          return;
+        }
+      }
+    }
     wrap.innerHTML = _construirMediaHtml(files);
     pintaSelFm();
   }
@@ -381,7 +437,8 @@
       `</div>` +
       `<div class="row-der fm-top-acc">` +
       (!enRaiz
-        ? `<button type="button" class="btn sm" data-accion="fm-nueva-carpeta" title="Crear una carpeta nueva dentro de esta carpeta en disco">${ic("plus")} Nueva carpeta</button>` +
+        ? `<button type="button" class="btn sm" data-accion="fm-blur18-carpeta-actual" aria-pressed="${d && d.blur18 ? "true" : "false"}" title="Aplicar o quitar blur +18 en todas las fotos y vídeos de esta carpeta (Ctrl+Z para deshacer)">${ic("eye")} ${d && d.blur18 ? "Quitar blur" : "Blur +18"}</button>` +
+          `<button type="button" class="btn sm" data-accion="fm-nueva-carpeta" title="Crear una carpeta nueva dentro de esta carpeta en disco">${ic("plus")} Nueva carpeta</button>` +
           `<button type="button" class="btn sm" data-accion="fm-persona-carpeta-actual" title="Marcar todas las fotos y vídeos de esta carpeta con una persona">${ic("people")} Marcar persona</button>` +
           `<button type="button" class="btn sm" data-accion="fm-renombrar-actual" title="Cambiar el nombre de esta carpeta en disco">${ic("edit")} Renombrar</button>` +
           `<button type="button" class="btn sm" data-accion="fm-dups-carpeta" title="Panel de duplicados de esta carpeta: compararla con el resto de carpetas vinculadas">${ic("copy")} Duplicados</button>`
@@ -527,10 +584,19 @@
     bar.hidden = false;
 
     if (nDirs > 0) {
+      const dirsLista = (fm.datos && fm.datos.carpetas) || [];
+      const dirPorRuta = new Map(dirsLista.map(c => [_normRuta(c.ruta), c]));
+      let conocDirs = 0, todosBlurDirs = true;
+      for (const rSel of fm.selDirs) {
+        const cObj = dirPorRuta.get(_normRuta(rSel));
+        if (cObj) { conocDirs++; if (!cObj.blur18) todosBlurDirs = false; }
+      }
+      const quitarB18Dirs = conocDirs > 0 && todosBlurDirs;
       bar.innerHTML =
         `<span class="sb-n"><b>${num(nDirs)}</b>&nbsp;<span class="sb-t">carpeta${nDirs === 1 ? "" : "s"}</span></span>` +
         `<span class="sb-sep" aria-hidden="true"></span>` +
         `<button type="button" class="mini" data-accion="fm-sel-todo-dirs" title="Seleccionar todas las carpetas visibles">${ic("check")}<span class="sb-t">Todas</span></button>` +
+        `<button type="button" class="mini" data-accion="fm-blur18-dirs" id="btnFmSelBlurDirs" aria-pressed="${quitarB18Dirs ? "true" : "false"}" title="Aplicar o quitar blur +18 a todas las fotos y vídeos de las carpetas seleccionadas (Ctrl+Z para deshacer)">${ic("eye")}<span class="sb-t">${quitarB18Dirs ? "Quitar blur" : "Blur +18"}</span></button>` +
         `<button type="button" class="mini" data-accion="fm-persona-dirs" title="Marcar todas las fotos y vídeos de estas carpetas con una persona">${ic("people")}<span class="sb-t">Persona</span></button>` +
         (nDirs === 1
           ? `<button type="button" class="mini" data-accion="fm-renombrar-sel" title="Cambiar el nombre de esta carpeta en disco">${ic("edit")}<span class="sb-t">Renombrar</span></button>`
@@ -548,6 +614,7 @@
         `<div class="dd-menu up" id="fmSelMenu" role="menu" hidden>` +
         `<span class="dd-grp" aria-hidden="true">Organizar y rostros</span>` +
         `<button type="button" class="dd-opt" role="menuitem" data-accion="fm-solo-personas-dirs">${ic("user")} Solo estas personas…</button>` +
+        `<button type="button" class="dd-opt danger" role="menuitem" data-accion="fm-no-es-persona-dirs" title="Descarta todos los rostros detectados en los archivos de estas carpetas (Ctrl+Z para deshacer)">${ic("x")} No son personas</button>` +
         `<button type="button" class="dd-opt" role="menuitem" data-accion="fm-album-dirs">${ic("book")} Añadir a álbum</button>` +
         `</div></span>` +
         `<span class="sb-sep" aria-hidden="true"></span>` +
@@ -558,10 +625,19 @@
       return;
     }
 
+    const filesLista = (fm.datos && fm.datos.archivos) || [];
+    const filePorRuta = new Map(filesLista.map(a => [_normRuta(a.ruta), a]));
+    let conocFiles = 0, todosBlurFiles = true;
+    for (const rSel of fm.sel) {
+      const aObj = filePorRuta.get(_normRuta(rSel));
+      if (aObj) { conocFiles++; if (!aObj.blur18) todosBlurFiles = false; }
+    }
+    const quitarB18Files = conocFiles > 0 && todosBlurFiles;
     bar.innerHTML =
       `<span class="sb-n"><b>${num(nFiles)}</b>&nbsp;<span class="sb-t">seleccionado${nFiles === 1 ? "" : "s"}</span></span>` +
       `<span class="sb-sep" aria-hidden="true"></span>` +
       `<button type="button" class="mini" data-accion="fm-sel-todo" title="Seleccionar todos los archivos de esta carpeta">${ic("check")}<span class="sb-t">Todo</span></button>` +
+      `<button type="button" class="mini" data-accion="fm-blur18-files" id="btnFmSelBlurFiles" aria-pressed="${quitarB18Files ? "true" : "false"}" title="Aplicar o quitar blur +18 a los archivos seleccionados (Ctrl+Z para deshacer)">${ic("eye")}<span class="sb-t">${quitarB18Files ? "Quitar blur" : "Blur +18"}</span></button>` +
       `<button type="button" class="mini" data-accion="fm-persona-files" title="Marcar selección con una persona">${ic("people")}<span class="sb-t">Persona</span></button>` +
       `<button type="button" class="mini" data-accion="fm-mover-sel" title="Mover selección a otra carpeta en disco">${ic("arrow")}<span class="sb-t">Mover…</span></button>` +
       (puedeSacar
@@ -578,6 +654,7 @@
       `<button type="button" class="dd-opt" role="menuitem" data-accion="fm-mejorar-files">${ic("sparkles")} Mejorar IA</button>` +
       `<span class="dd-grp" aria-hidden="true">Rostros</span>` +
       `<button type="button" class="dd-opt" role="menuitem" data-accion="fm-solo-personas-files">${ic("people")} Solo estas personas…</button>` +
+      `<button type="button" class="dd-opt danger" role="menuitem" data-accion="fm-no-es-persona-files" title="Descarta todos los rostros detectados en los archivos seleccionados (Ctrl+Z para deshacer)">${ic("x")} No es una persona</button>` +
       `</div></span>` +
       `<span class="sb-sep" aria-hidden="true"></span>` +
       `<button type="button" class="mini sb-ico" data-accion="fm-sel-limpiar" title="Descartar selección">${ic("x")}</button>`;
@@ -899,6 +976,15 @@
     return false;
   }
 
+  async function _descartarNoEsPersona(rutasArchivos, rutasCarpetas) {
+    const ids = await _resolverIds(rutasArchivos, rutasCarpetas);
+    if (!ids) return false;
+    if (typeof accionNoEsPersona === "function") {
+      return accionNoEsPersona(ids, false);
+    }
+    return false;
+  }
+
   async function _anadirAAlbum(rutasArchivos, rutasCarpetas) {
     const ids = await _resolverIds(rutasArchivos, rutasCarpetas);
     if (!ids) return false;
@@ -929,6 +1015,38 @@
       return true;
     }
     return false;
+  }
+
+  async function _marcarBlur18(rutasArchivos, rutasCarpetas, valor) {
+    const r = await safe("blur18_marcar_carpetas", rutasCarpetas || [], rutasArchivos || [], !!valor);
+    if (!r || r.ok === false) return false;
+    let activadoGlobal = false;
+    if (valor && !S.blur18Activo && typeof _cambiarBlur18 === "function") {
+      await _cambiarBlur18(true);
+      activadoGlobal = true;
+    }
+    if (typeof _visorCacheLimpiar === "function") _visorCacheLimpiar();
+    if (typeof marcarOtrasVistasSucias === "function") {
+      marcarOtrasVistasSucias(["galeria", "personas", "albumes", "duplicados"]);
+    } else if (S.vistasSucias) {
+      S.vistasSucias.add("galeria");
+      S.vistasSucias.add("personas");
+      S.vistasSucias.add("albumes");
+    }
+    const nArch = Number(r.n || 0);
+    if (nArch === 0) {
+      toast("No se encontraron fotos ni vídeos en la selección.", "alert");
+      return false;
+    }
+    toast(
+      valor
+        ? `Blur +18 aplicado a ${num(nArch)} archivo(s)${activadoGlobal ? " (modo Blur activado)" : ""} · Ctrl+Z para deshacer.`
+        : `Blur quitado de ${num(nArch)} archivo(s).`,
+      "ok"
+    );
+    if (typeof refrescar === "function") refrescar().catch(() => {});
+    await fmCargar(null, true);
+    return true;
   }
 
   async function _abrirEnMejorar(rutasArchivos) {
@@ -1053,12 +1171,15 @@
         }
       }
     } else {
+      const infoOculta = !!(typeof window !== "undefined" && window.localStorage && window.localStorage.getItem("saturn_visor_info_oculto") === "1");
       visor.innerHTML =
-        `<div class="visor-panel glass">` +
+        `<div class="visor-panel glass${infoOculta ? " info-oculta" : ""}">` +
         `<div class="visor-img"><div class="visor-medio" id="visorMedio">${medioVisor}</div>` +
+        (typeof _visorZoomHtml === "function" ? _visorZoomHtml(!!it.video) : "") +
         `<button class="visor-nav icon-btn anterior" data-accion="visor-ant" aria-label="Anterior" title="Anterior (←)"${disAnt}>${ic("chevl")}</button>` +
         `<button class="visor-nav icon-btn siguiente" data-accion="visor-sig" aria-label="Siguiente" title="Siguiente (→)"${disSig}>${ic("chevr")}</button>` +
-        `<button class="visor-x icon-btn" data-accion="visor-cerrar" aria-label="Cerrar">${ic("x")}</button>` +
+        `<button class="visor-info-tgl icon-btn${infoOculta ? "" : " on"}" data-accion="visor-info-toggle" aria-label="Mostrar u ocultar panel de detalles (tecla I)" aria-pressed="${infoOculta ? "false" : "true"}" title="Mostrar u ocultar detalles (I)">${ic("info")}</button>` +
+        `<button class="visor-x icon-btn" data-accion="visor-cerrar" aria-label="Cerrar (Esc)" title="Cerrar (Esc)">${ic("x")}</button>` +
         `<span class="visor-contador"${lista.length > 1 && idx >= 0 ? "" : " hidden"}>${Math.max(idx, 0) + 1} / ${lista.length}</span>` +
         `</div>` +
         `<div class="visor-info" id="visorInfo">${infoHtml}</div></div>`;
@@ -1067,6 +1188,7 @@
       if (btnCerrar && typeof btnCerrar.focus === "function") btnCerrar.focus();
     }
 
+    if (typeof _cablearZoomVisor === "function") _cablearZoomVisor(visor, !!it.video, true);
     if (it.video && d.video_src) {
       cablegarVideo(visor, `fm:${it.ruta}`, d.video_src);
     }
@@ -1312,10 +1434,34 @@
       fmComprobarCambiosDisco({ desdeFoco: true, silencioso: true }).catch(() => {});
       return;
     }
-    const raices = await _cargarRaices(true);
+    const raices = await _cargarRaices(!!sucia || !fm.raices);
     if (!vigente()) return;
     if (!fm.ruta && raices && Array.isArray(raices.vinculadas) && raices.vinculadas.length === 1) {
       fm.ruta = raices.vinculadas[0].ruta;
+    }
+    // Si ya tenemos raíces vinculadas en memoria y aún no hay datos listados,
+    // evitar el pantallazo vacío con spinner pintando las tarjetas raíz al instante
+    // mientras `gestor_listar` trae el detalle actualizado en segundo plano.
+    if (!fm.datos && !fm.ruta && raices && Array.isArray(raices.vinculadas) && raices.vinculadas.length) {
+      fm.datos = {
+        ok: true,
+        ruta: "",
+        padre: "",
+        disco: (raices.discos && raices.discos[0]) || null,
+        discos: raices.discos || [],
+        carpetas: raices.vinculadas.map(v => ({
+          ruta: v.ruta,
+          nombre: v.nombre || v.ruta,
+          archivos: v.archivos || 0,
+          fotos: v.fotos || 0,
+          videos: v.videos || 0,
+          es_raiz: true,
+        })),
+        archivos: [],
+      };
+      _pintarVista();
+      await fmCargar(null, yaPintada, { silencioso: true });
+      return;
     }
     await fmCargar(null, yaPintada);
   }
@@ -1470,6 +1616,36 @@
         }
         return true;
       }
+      case "fm-blur18-dirs": {
+        const rutas = Array.from(fm.selDirs);
+        if (!rutas.length) return true;
+        const yaBlur = !!(btn && typeof btn.getAttribute === "function" && btn.getAttribute("aria-pressed") === "true");
+        if (await _marcarBlur18([], rutas, !yaBlur)) {
+          fm.selDirs.clear(); fm.modoSel = false; fm._modoManual = false; pintaSelFm();
+        }
+        return true;
+      }
+      case "fm-blur18-files": {
+        const rutas = Array.from(fm.sel);
+        if (!rutas.length) return true;
+        const yaBlur = !!(btn && typeof btn.getAttribute === "function" && btn.getAttribute("aria-pressed") === "true");
+        if (await _marcarBlur18(rutas, [], !yaBlur)) {
+          fm.sel.clear(); fm.modoSel = false; fm._modoManual = false; pintaSelFm();
+        }
+        return true;
+      }
+      case "fm-blur18-esta-carp": {
+        const r = btn.dataset.ruta || "";
+        const yaBlur = btn.dataset.blur === "1" || (typeof btn.getAttribute === "function" && btn.getAttribute("aria-pressed") === "true");
+        if (r) await _marcarBlur18([], [r], !yaBlur);
+        return true;
+      }
+      case "fm-blur18-carpeta-actual": {
+        if (!fm.ruta) return true;
+        const yaBlur = !!(fm.datos && fm.datos.blur18);
+        await _marcarBlur18([], [fm.ruta], !yaBlur);
+        return true;
+      }
       case "fm-persona-dirs": {
         const rutas = Array.from(fm.selDirs);
         if (rutas.length && await _marcarConPersona([], rutas)) {
@@ -1480,6 +1656,13 @@
       case "fm-solo-personas-dirs": {
         const rutas = Array.from(fm.selDirs);
         if (rutas.length && await _fijarSoloPersonas([], rutas)) {
+          fm.selDirs.clear(); fm.modoSel = false; pintaSelFm();
+        }
+        return true;
+      }
+      case "fm-no-es-persona-dirs": {
+        const rutas = Array.from(fm.selDirs);
+        if (rutas.length && await _descartarNoEsPersona([], rutas)) {
           fm.selDirs.clear(); fm.modoSel = false; pintaSelFm();
         }
         return true;
@@ -1510,6 +1693,13 @@
       case "fm-solo-personas-files": {
         const rutas = Array.from(fm.sel);
         if (rutas.length && await _fijarSoloPersonas(rutas, [])) {
+          fm.sel.clear(); fm.modoSel = false; pintaSelFm();
+        }
+        return true;
+      }
+      case "fm-no-es-persona-files": {
+        const rutas = Array.from(fm.sel);
+        if (rutas.length && await _descartarNoEsPersona(rutas, [])) {
           fm.sel.clear(); fm.modoSel = false; pintaSelFm();
         }
         return true;

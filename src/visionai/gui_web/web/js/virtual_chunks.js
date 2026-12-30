@@ -27,14 +27,30 @@
   let _roVgrid = null;
   const _vgridObservados = new WeakSet();
 
+  let _roVgridRaf = 0;
+  const _roVgridPend = new Set();
+
   function _asegurarRoVgrid() {
     if (_roVgrid || typeof ResizeObserver !== "function") return _roVgrid;
     _roVgrid = new ResizeObserver(entries => {
       for (let i = 0; i < entries.length; i++) {
         const w = entries[i].target;
         if (w && w.isConnected && w.offsetParent !== null) {
-          _reagruparUnVgrid(w);
+          _roVgridPend.add(w);
         }
+      }
+      if (!_roVgridRaf && _roVgridPend.size) {
+        const sched = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (fn => setTimeout(fn, 16));
+        _roVgridRaf = sched(() => {
+          _roVgridRaf = 0;
+          const lista = Array.from(_roVgridPend);
+          _roVgridPend.clear();
+          for (let i = 0; i < lista.length; i++) {
+            if (lista[i] && lista[i].isConnected && lista[i].offsetParent !== null) {
+              _reagruparUnVgrid(lista[i]);
+            }
+          }
+        });
       }
     });
     return _roVgrid;
@@ -221,16 +237,46 @@
     const colsViejas = Number(w.dataset.vcols || cfg.cols || 0);
     w.style.setProperty("--vgrid-cols", String(colsNuevas));
     if (colsNuevas === colsViejas) return;
+    const mid = document.getElementById("mid");
+    let anclaIdx = 0;
+    let estabaArriba = !mid || mid.scrollTop <= 20;
     const todos = [];
     const chunks = w.querySelectorAll(":scope > .vgrid-chunk[data-cid]");
+    const mr = (mid && !estabaArriba) ? mid.getBoundingClientRect() : null;
+    let anclaHallada = false;
     for (let j = 0; j < chunks.length; j++) {
-      const meta = _metaPorCid.get(chunks[j].dataset.cid);
+      const chEl = chunks[j];
+      const meta = _metaPorCid.get(chEl.dataset.cid);
+      const lenAntes = todos.length;
       if (meta && meta.items) {
+        if (mr && !anclaHallada) {
+          const r = chEl.getBoundingClientRect();
+          if (r.bottom >= mr.top) {
+            anclaHallada = true;
+            if (r.top >= mr.top) {
+              estabaArriba = true;
+            } else if (r.height > 0) {
+              const frac = Math.max(0, Math.min(1, (mr.top - r.top) / r.height));
+              anclaIdx = lenAntes + Math.floor(frac * meta.items.length);
+            }
+          }
+        }
         for (let k = 0; k < meta.items.length; k++) todos.push(meta.items[k]);
       }
     }
     if (!todos.length) return;
     _reconstruirVgridWrap(w, gid, todos, cfg.renderItem, cfg.gridClase, w.closest(".vista") || w.parentElement);
+    if (mid && !estabaArriba && anclaIdx > 0) {
+      const tamNuevo = Math.max(colsNuevas * VGRID_FILAS_POR_CHUNK, colsNuevas * 2);
+      const chIdx = Math.min(w.children.length - 1, Math.floor(anclaIdx / tamNuevo));
+      const target = w.children[chIdx];
+      if (target) {
+        const mr2 = mid.getBoundingClientRect();
+        const tr = target.getBoundingClientRect();
+        const fracC = (anclaIdx - chIdx * tamNuevo) / Math.max(1, tamNuevo);
+        mid.scrollTop = Math.max(0, mid.scrollTop + (tr.top - mr2.top) + Math.round(fracC * tr.height));
+      }
+    }
   }
 
   function anexarGridUniforme(wrapEl, gridId, items, renderItem, _chunkHint = 36, gridClase = "folder-grid", rootThumb = null) {
@@ -805,9 +851,9 @@
        allá de donde terminan las fotos) y garantiza llegada al top con subir-arriba.
      ========================================================================== */
   const _scrollGrids = new Map(); // gridId -> state
-  const MAX_CACHE_PAGINAS = 24;
-  const MAX_FETCH_CONCURRENTES = 2;
-  const LIMITE_MONTAJES_PASE = 3; // montajes fuera de pantalla por pase (los visibles nunca se aplazan)
+  const MAX_CACHE_PAGINAS = 32;
+  const MAX_FETCH_CONCURRENTES = 4;
+  const LIMITE_MONTAJES_PASE = 4; // montajes fuera de pantalla por pase (los visibles nunca se aplazan)
   let _yendoArribaHasta = 0;
   let _calibroEnPase = false;     // barrido completo de calibración: como máximo 1 por pase
   let _segundaRondaRaf = 0;
@@ -844,8 +890,7 @@
     return (it && it.video) ? (16 / 9) : (4 / 3);
   }
 
-  function _renderJustificadoHtml(items, W, targetH, renderItem, esUltimaPagina) {
-    if (!items || !items.length) return "";
+  function _calcularFilasJustificadas(items, W, targetH, esUltimaPagina) {
     const filas = [];
     let fila = [];
     let sumAr = 0;
@@ -865,8 +910,6 @@
     if (fila.length) {
       const anchoNat = sumAr * targetH + Math.max(0, fila.length - 1) * MCOL_GAP_V;
       if (!esUltimaPagina) {
-        // En páginas intermedias: si el resto es corto (< 52 % del ancho) se fusiona
-        // con la fila anterior para que el borde inferior sea 100 % plano sin huecos.
         if (anchoNat < W * 0.52 && filas.length > 0) {
           const prev = filas[filas.length - 1];
           prev.items = prev.items.concat(fila);
@@ -877,20 +920,25 @@
           filas.push({items: fila, sumAr, h, completa: true});
         }
       } else {
-        // Última fila real de la biblioteca: alineada a la izquierda con altura natural
         filas.push({items: fila, sumAr, h: Math.round(targetH), completa: false});
       }
     }
+    return filas;
+  }
+
+  function _renderJustificadoHtml(items, W, targetH, renderItem, esUltimaPagina) {
+    if (!items || !items.length) return "";
+    const filas = _calcularFilasJustificadas(items, W, targetH, esUltimaPagina);
     return filas.map(f => {
       if (f.completa) {
-        return `<div class="jrow" style="height:${f.h}px">` +
+        return `<div class="jrow" data-sum-ar="${f.sumAr.toFixed(4)}" data-n="${f.items.length}" style="height:${f.h}px">` +
           f.items.map(({it, ar}) => {
             const raw = renderItem(it);
             return raw.replace('<figure ', `<figure style="flex:${ar.toFixed(4)} 1 0%" `);
           }).join("") +
           `</div>`;
       }
-      return `<div class="jrow jrow-tail" style="height:${f.h}px">` +
+      return `<div class="jrow jrow-tail" data-sum-ar="${f.sumAr.toFixed(4)}" data-n="${f.items.length}" style="height:${f.h}px">` +
         f.items.map(({it, ar}) => {
           const wPx = Math.max(60, Math.round(ar * f.h));
           const raw = renderItem(it);
@@ -898,6 +946,130 @@
         }).join("") +
         `</div>`;
     }).join("");
+  }
+
+  /* Reconstruye las filas justificadas de una página montada MOVIENDO los nodos
+     <figure> ya existentes en el DOM: evita destruir <img>, relanzar skeletons
+     ni parpadear al redimensionar la ventana o cambiar el slider de tamaño. */
+  function _refluirPaginaReusandoDom(el, st, items, p) {
+    if (!el || !items || !items.length || typeof document === "undefined" || typeof document.createElement !== "function") {
+      el.innerHTML = _renderPaginaHtml(st, items, p);
+      return;
+    }
+    const porId = new Map();
+    const figs = el.querySelectorAll("figure.ph[data-id]");
+    for (let i = 0; i < figs.length; i++) {
+      porId.set(String(figs[i].dataset.id), figs[i]);
+    }
+    if (!porId.size) {
+      el.innerHTML = _renderPaginaHtml(st, items, p);
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    const tmp = document.createElement("div");
+    if (st.gridPerfecto) {
+      const vg = document.createElement("div");
+      vg.className = "vpage-grid";
+      vg.style.gridTemplateColumns = `repeat(${st.cols},minmax(0,1fr))`;
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        let fig = porId.get(String(it.id));
+        if (fig) {
+          fig.style.flex = "";
+          fig.style.width = "";
+          fig.style.aspectRatio = "1/1";
+        } else {
+          tmp.innerHTML = st.renderItem(it);
+          fig = tmp.firstElementChild;
+        }
+        if (fig) vg.appendChild(fig);
+      }
+      frag.appendChild(vg);
+    } else {
+      const esUltima = p >= st.numPages - 1;
+      const filas = _calcularFilasJustificadas(items, st.W, st.tamThumb, esUltima);
+      for (let fi = 0; fi < filas.length; fi++) {
+        const f = filas[fi];
+        const row = document.createElement("div");
+        row.className = f.completa ? "jrow" : "jrow jrow-tail";
+        row.dataset.sumAr = f.sumAr.toFixed(4);
+        row.dataset.n = String(f.items.length);
+        row.style.height = `${f.h}px`;
+        for (let ii = 0; ii < f.items.length; ii++) {
+          const {it, ar} = f.items[ii];
+          let fig = porId.get(String(it.id));
+          if (fig) {
+            if (f.completa) {
+              fig.style.flex = `${ar.toFixed(4)} 1 0%`;
+              fig.style.width = "";
+            } else {
+              const wPx = Math.max(60, Math.round(ar * f.h));
+              fig.style.flex = `0 0 ${wPx}px`;
+              fig.style.width = `${wPx}px`;
+            }
+          } else {
+            const raw = st.renderItem(it);
+            if (f.completa) {
+              tmp.innerHTML = raw.replace('<figure ', `<figure style="flex:${ar.toFixed(4)} 1 0%" `);
+            } else {
+              const wPx = Math.max(60, Math.round(ar * f.h));
+              tmp.innerHTML = raw.replace('<figure ', `<figure style="flex:0 0 ${wPx}px;width:${wPx}px" `);
+            }
+            fig = tmp.firstElementChild;
+          }
+          if (fig) row.appendChild(fig);
+        }
+        frag.appendChild(row);
+      }
+    }
+    while (el.firstChild) el.removeChild(el.firstChild);
+    el.appendChild(frag);
+  }
+
+  /* Ajuste instantáneo durante el arrastre del borde/esquina de la ventana:
+     en cuanto cambia el número de columnas o el ancho permite reordenar filas
+     al tamaño objetivo (st.tamThumb), refluye EN VIVO reutilizando los nodos
+     <figure> existentes (cero parpadeo) para que las miniaturas se reordenen
+     en lugar de inflarse de tamaño. Entre cortes de columna mantiene el ajuste
+     fino de relación de aspecto de las filas visibles. */
+  function _ajustarAnchoVivoScroll(raiz = document) {
+    if (!raiz || !raiz.querySelectorAll) return;
+    const grids = raiz.querySelectorAll(".vpage-list[data-vscroll]");
+    for (let g = 0; g < grids.length; g++) {
+      const gridEl = grids[g];
+      const st = _scrollGrids.get(gridEl.dataset.vscroll);
+      if (!st) continue;
+      const W = gridEl.clientWidth || 0;
+      if (!W || Math.abs(W - st.W) < 1) continue;
+      const nuevasCols = _colsScroll(W);
+      if (st.gridPerfecto) {
+        if (nuevasCols !== st.cols) _refluirScroll(gridEl);
+        continue;
+      }
+      // Si cabe una columna distinta o el ancho cambió lo bastante para reempaquetar
+      // filas manteniendo el tamaño elegido por el usuario, reordenar en vivo.
+      const umbralReflujo = Math.max(40, Math.round(st.tamThumb * 0.25));
+      if (nuevasCols !== st.cols || Math.abs(W - st.W) >= umbralReflujo) {
+        _refluirScroll(gridEl);
+        continue;
+      }
+      const montadas = st.mountedSet ? Array.from(st.mountedSet) : [];
+      const hMax = Math.max(96, Math.round(st.tamThumb * 1.18));
+      for (let m = 0; m < montadas.length; m++) {
+        const el = gridEl.children[montadas[m]];
+        if (!el) continue;
+        const jrows = el.querySelectorAll(":scope > .jrow:not(.jrow-tail)");
+        for (let r = 0; r < jrows.length; r++) {
+          const jr = jrows[r];
+          const sumAr = Number(jr.dataset.sumAr || 0);
+          const n = Number(jr.dataset.n || 0);
+          if (sumAr > 0 && n > 0) {
+            const h = Math.min(hMax, Math.max(68, Math.round((W - Math.max(0, n - 1) * MCOL_GAP_V) / sumAr)));
+            jr.style.height = `${h}px`;
+          }
+        }
+      }
+    }
   }
 
   function _renderPaginaHtml(st, items, p) {
@@ -1135,7 +1307,7 @@
     }
   }
 
-  function _pedirPagina(st, gridEl, el, p, sec) {
+  function _pedirPagina(st, gridEl, el, p, sec, prioritario = false) {
     let meta = st.pages.get(p);
     if (!meta) {
       meta = {items: null, mounted: false, lastH: 0, fetching: false, error: false, retryAt: 0};
@@ -1143,7 +1315,8 @@
     }
     if (meta.fetching || meta.items) return;
     if (meta.error && Date.now() < (meta.retryAt || 0)) return;
-    if (st.enVuelo >= MAX_FETCH_CONCURRENTES) return;
+    const limiteFetch = prioritario ? (MAX_FETCH_CONCURRENTES + 2) : MAX_FETCH_CONCURRENTES;
+    if (st.enVuelo >= limiteFetch) return;
     meta.fetching = true;
     meta.error = false;
     st.enVuelo += 1;
@@ -1210,10 +1383,10 @@
     const listas = sec.querySelectorAll(".vpage-list[data-vscroll]");
     if (!listas.length) return;
 
-    const topMontar = mr.top - 1000;
-    const botMontar = mr.bottom + 1400;
-    const topDes = mr.top - 4200;
-    const botDes = mr.bottom + 4200;
+    const topMontar = mr.top - 1400;
+    const botMontar = mr.bottom + 2000;
+    const topDes = mr.top - 4800;
+    const botDes = mr.bottom + 4800;
     const centroY = (mr.top + mr.bottom) / 2;
 
     for (let li = 0; li < listas.length; li++) {
@@ -1331,8 +1504,9 @@
           montajes++;
         } else {
           if (enPantalla && el.classList) el.classList.add("vpage-cargando");
-          if (st.enVuelo < MAX_FETCH_CONCURRENTES) {
-            _pedirPagina(st, gridEl, el, p, sec);
+          const limiteFetch = enPantalla ? (MAX_FETCH_CONCURRENTES + 2) : MAX_FETCH_CONCURRENTES;
+          if (st.enVuelo < limiteFetch) {
+            _pedirPagina(st, gridEl, el, p, sec, enPantalla);
           }
         }
       }
@@ -1426,6 +1600,8 @@
       mid.scrollTop = Math.max(0, mid.scrollTop + (tr.top - mr.top) + Math.round(fracP * tr.height));
     };
 
+    const prevGP = st.gridPerfecto;
+    const prevCols = st.cols;
     st.W = W;
     st.tamThumb = nuevoTam;
     st.cols = nuevasCols;
@@ -1454,12 +1630,23 @@
       return true;
     }
 
+    const soloAjusteGridCss = (nuevoGP && prevGP);
     for (let i = 0; i < gridEl.children.length; i++) {
       const el = gridEl.children[i];
       const p = Number(el.dataset.vpage);
       const meta = st.pages.get(p);
       if (meta && meta.mounted && meta.items) {
-        el.innerHTML = _renderPaginaHtml(st, meta.items, p);
+        if (soloAjusteGridCss) {
+          // En Cuadrícula perfecta basta actualizar grid-template-columns: CERO destrucción DOM ni parpadeo.
+          const vg = el.querySelector(":scope > .vpage-grid");
+          if (vg) {
+            if (nuevasCols !== prevCols) vg.style.gridTemplateColumns = `repeat(${nuevasCols},minmax(0,1fr))`;
+          } else {
+            _refluirPaginaReusandoDom(el, st, meta.items, p);
+          }
+        } else {
+          _refluirPaginaReusandoDom(el, st, meta.items, p);
+        }
         el.style.height = "";
         const hReal = el.offsetHeight || _estAlturaPagina(st, p);
         meta.lastH = hReal;
@@ -1608,6 +1795,7 @@
     hibernar: _hibernarScroll,
     limpiarContenedor: _limpiarScrollContenedor,
     refluir: _refluirScroll,
+    ajustarAnchoVivo: _ajustarAnchoVivoScroll,
     quitarItems: _quitarItemsScroll,
     irArriba: _irArribaScroll,
     ordenVisual: _ordenVisualScroll,

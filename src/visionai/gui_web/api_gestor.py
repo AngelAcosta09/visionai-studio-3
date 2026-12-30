@@ -205,8 +205,8 @@ class ApiGestorMixin:
                 return True, c["ruta"]
         return False, None
 
-    def _conteos_activos_por_dir(self, cat) -> tuple[set[str], dict[str, tuple[int, int, int]]]:
-        """Devuelve (dirs_activos_y_ancestros_norm, conteos_recursivos_norm -> (fotos, videos, bytes)).
+    def _conteos_activos_por_dir(self, cat) -> tuple[set[str], dict[str, tuple[int, int, int, int]]]:
+        """Devuelve (dirs_activos_y_ancestros_norm, conteos_recursivos_norm -> (fotos, videos, bytes, blur18_n)).
         Se cachea en `self._fm_dirs_cache` e invalida en `_invalidar_caches_catalogo`."""
         cached = getattr(self, "_fm_dirs_cache", None)
         if cached is not None:
@@ -217,7 +217,8 @@ class ApiGestorMixin:
             "SELECT dir_path, "
             "SUM(CASE WHEN is_video=0 THEN 1 ELSE 0 END) AS fotos, "
             "SUM(CASE WHEN is_video=1 THEN 1 ELSE 0 END) AS videos, "
-            "SUM(COALESCE(size, 0)) AS bytes "
+            "SUM(COALESCE(size, 0)) AS bytes, "
+            "SUM(CASE WHEN COALESCE(blur18, 0)!=0 THEN 1 ELSE 0 END) AS blur18_n "
             "FROM files WHERE in_trash=0 AND dir_path IS NOT NULL AND dir_path != '' "
             "GROUP BY dir_path"
         ).fetchall()
@@ -228,24 +229,70 @@ class ApiGestorMixin:
             f_n = int(r["fotos"] or 0)
             v_n = int(r["videos"] or 0)
             b_n = int(r["bytes"] or 0)
+            bl_n = int(r["blur18_n"] or 0)
             cur = Path(dp)
             while True:
                 k = _norm_ruta(str(cur))
                 activos.add(k)
                 c = conteos.get(k)
                 if c is None:
-                    conteos[k] = [f_n, v_n, b_n]
+                    conteos[k] = [f_n, v_n, b_n, bl_n]
                 else:
                     c[0] += f_n
                     c[1] += v_n
                     c[2] += b_n
+                    c[3] += bl_n
                 par = cur.parent
                 if par == cur:
                     break
                 cur = par
-        res = (activos, {k: (v[0], v[1], v[2]) for k, v in conteos.items()})
+        res = (activos, {k: (v[0], v[1], v[2], v[3]) for k, v in conteos.items()})
         self._fm_dirs_cache = res
         return res
+
+    @staticmethod
+    def _enriquecer_muestras_blur18(
+        cat,
+        muestras_por_dir: dict[str, list[dict]],
+        conteos_rec: dict[str, tuple[int, int, int, int]] | None = None,
+    ) -> dict[str, list[dict]]:
+        """Devuelve una copia ligera de `muestras_por_dir` anotando `blur18` desde SQLite
+        usando el índice único de `files(path)` (O(k), ~0,05 ms) y omitiendo carpetas sin blur."""
+        if not muestras_por_dir:
+            return {}
+        rutas_unicas: list[str] = []
+        vistos: set[str] = set()
+        for dp, lista in muestras_por_dir.items():
+            if conteos_rec is not None:
+                rec = conteos_rec.get(_norm_ruta(dp))
+                if rec is not None and len(rec) > 3 and int(rec[3]) == 0:
+                    continue
+            for m in lista:
+                rp = m.get("ruta")
+                if rp and rp not in vistos:
+                    vistos.add(rp)
+                    rutas_unicas.append(rp)
+        blur_por_norm: dict[str, bool] = {}
+        if rutas_unicas and cat is not None:
+            try:
+                for i in range(0, len(rutas_unicas), 450):
+                    lote = rutas_unicas[i:i + 450]
+                    ph = ",".join("?" * len(lote))
+                    # `+in_trash = 0` fuerza el índice único de `files(path)` en vez de escanear in_trash.
+                    for r in cat.con.execute(
+                        f"SELECT path, blur18 FROM files WHERE path IN ({ph}) AND +in_trash = 0",
+                        lote,
+                    ).fetchall():
+                        blur_por_norm[_norm_ruta(r["path"])] = bool(r["blur18"])
+            except Exception:
+                pass
+        out: dict[str, list[dict]] = {}
+        for dp, lista in muestras_por_dir.items():
+            out[dp] = [
+                {**m, "blur18": bool(blur_por_norm.get(_norm_ruta(m.get("ruta", "")), False))}
+                for m in lista
+            ]
+        return out
 
     @staticmethod
     def _like_prefijo(ruta: str) -> tuple[str, str, str]:
@@ -415,12 +462,8 @@ class ApiGestorMixin:
         )
         try:
             with self._cat() as cat:
-                r_cat = cat.con.execute(
-                    "SELECT COUNT(*) AS n, COALESCE(MAX(id), 0) AS mx, "
-                    "COALESCE(SUM(in_trash), 0) AS tr FROM files"
-                ).fetchone()
-                if r_cat is not None:
-                    h.update(f"cat={r_cat['n']}:{r_cat['mx']}:{r_cat['tr']};".encode("utf-8"))
+                dv = int(cat.con.execute("PRAGMA data_version").fetchone()[0])
+                h.update(f"dv={dv};".encode("utf-8"))
         except Exception:
             pass
 
@@ -633,12 +676,14 @@ class ApiGestorMixin:
                 filtradas.append(c)
 
             muestras = self._muestras_carpetas([c["ruta"] for c in filtradas], rfm)
-            conteos_rec_raiz: dict[str, tuple[int, int, int]] = {}
+            conteos_rec_raiz: dict[str, tuple[int, int, int, int]] = {}
             try:
                 with self._cat() as cat:
                     _, conteos_rec_raiz = self._conteos_activos_por_dir(cat)
+                    muestras = self._enriquecer_muestras_blur18(cat, muestras, conteos_rec_raiz)
             except Exception:
                 pass
+            ocultar_b18 = hasattr(self, "_blur18_ocultar_activo") and self._blur18_ocultar_activo()
             carpetas = []
             for c in filtradas:
                 try:
@@ -649,6 +694,16 @@ class ApiGestorMixin:
                 fotos_r = int(rec_r[0]) if rec_r else int(c.get("fotos") or 0)
                 videos_r = int(rec_r[1]) if rec_r else int(c.get("videos") or 0)
                 bytes_r = int(rec_r[2]) if rec_r else 0
+                tot_r = fotos_r + videos_r
+                blur_r = int(rec_r[3]) if (rec_r and len(rec_r) > 3) else 0
+                if ocultar_b18 and tot_r > 0 and blur_r >= tot_r:
+                    continue
+                ms_r = muestras.get(c["ruta"], [])
+                if ocultar_b18:
+                    ms_r = [m for m in ms_r if not m.get("blur18")]
+                    tot_vis = max(0, tot_r - blur_r)
+                else:
+                    tot_vis = tot_r
                 carpetas.append({
                     "nombre": c["nombre"],
                     "ruta": c["ruta"],
@@ -656,11 +711,13 @@ class ApiGestorMixin:
                     "es_raiz_vinculada": True,
                     "fotos": fotos_r,
                     "videos": videos_r,
-                    "total": fotos_r + videos_r,
+                    "total": tot_vis,
                     "bytes": bytes_r,
+                    "blur18": bool(tot_r > 0 and blur_r >= tot_r),
+                    "blur18_n": blur_r,
                     "mtime": mt,
                     "disco": c.get("disco"),
-                    "muestras": muestras.get(c["ruta"], []),
+                    "muestras": ms_r,
                 })
             if orden == "fecha":
                 carpetas.sort(key=lambda x: x["mtime"], reverse=desc)
@@ -754,7 +811,7 @@ class ApiGestorMixin:
             with self._cat() as cat:
                 dirs_activos_norm, conteos_rec = self._conteos_activos_por_dir(cat)
                 rows = cat.con.execute(
-                    "SELECT id, path, is_video, width, height, duration, favorite, in_trash "
+                    "SELECT id, path, is_video, width, height, duration, favorite, blur18, in_trash "
                     "FROM files WHERE in_trash IN (0, 1) AND dir_path IN (?, ?, ?, ?)",
                     (d_norm, d_norm_sin, d_clean, d_sin),
                 ).fetchall()
@@ -766,6 +823,8 @@ class ApiGestorMixin:
                     por_ruta_cat[nk] = {
                         "id": int(r["id"]),
                         "favorito": bool(r["favorite"]),
+                        # B01: coherencia con _item() — la marca «+18» viaja también aquí.
+                        "blur18": bool(r["blur18"]),
                         "ancho": r["width"],
                         "alto": r["height"],
                         "duracion": r["duration"],
@@ -807,7 +866,14 @@ class ApiGestorMixin:
         thumbs_base = self.thumbs_base()
         fmthumb_base = self._fmthumb_base()
         muestras_por_dir = self._muestras_carpetas([d[1] for d in filtrados_dirs], rfm)
+        if muestras_por_dir:
+            try:
+                with self._cat() as cat:
+                    muestras_por_dir = self._enriquecer_muestras_blur18(cat, muestras_por_dir, conteos_rec)
+            except Exception:
+                pass
 
+        ocultar_b18 = hasattr(self, "_blur18_ocultar_activo") and self._blur18_ocultar_activo()
         carpetas = []
         for d in filtrados_dirs:
             dn = _norm_ruta(d[1])
@@ -815,8 +881,18 @@ class ApiGestorMixin:
             fotos_d = rec[0] if rec else int(d[2])
             videos_d = rec[1] if rec else int(d[3])
             bytes_d = rec[2] if (rec and rec[2] > 0) else int(d[4])
+            tot_d = fotos_d + videos_d
+            blur_d = int(rec[3]) if (rec and len(rec) > 3) else 0
+            if ocultar_b18 and tot_d > 0 and blur_d >= tot_d:
+                continue
             if sin_filtro_disco and rec is not None and (int(d[2]) + int(d[3])) > (rec[0] + rec[1]):
                 desincronizado = True
+            ms_d = muestras_por_dir.get(d[1], [])
+            if ocultar_b18:
+                ms_d = [m for m in ms_d if not m.get("blur18")]
+                tot_vis_d = max(0, tot_d - blur_d)
+            else:
+                tot_vis_d = tot_d
             carpetas.append({
                 "nombre": d[0],
                 "ruta": d[1],
@@ -824,10 +900,12 @@ class ApiGestorMixin:
                 "es_raiz_vinculada": False,
                 "fotos": fotos_d,
                 "videos": videos_d,
-                "total": fotos_d + videos_d,
+                "total": tot_vis_d,
                 "bytes": bytes_d,
+                "blur18": bool(tot_d > 0 and blur_d >= tot_d),
+                "blur18_n": blur_d,
                 "mtime": float(d[5]),
-                "muestras": muestras_por_dir.get(d[1], []),
+                "muestras": ms_d,
             })
         if orden == "tamano":
             carpetas.sort(key=lambda x: (x["total"], x["bytes"]), reverse=desc)
@@ -847,12 +925,14 @@ class ApiGestorMixin:
             if nk in en_papelera_norm:
                 continue
             archivos_norm.add(nk)
+            cat_info = por_ruta_cat.get(nk)
+            if ocultar_b18 and cat_info and cat_info["blur18"]:
+                continue
             if es_vid:
                 n_videos += 1
             else:
                 n_fotos += 1
             total_bytes += tam
-            cat_info = por_ruta_cat.get(nk)
             fid = cat_info["id"] if cat_info else None
             if sin_filtro_disco and fid is None:
                 desincronizado = True
@@ -872,6 +952,7 @@ class ApiGestorMixin:
                 "ext": ext,
                 "file_id": fid,
                 "favorito": cat_info["favorito"] if cat_info else False,
+                "blur18": cat_info["blur18"] if cat_info else False,
                 "ancho": cat_info["ancho"] if cat_info else None,
                 "alto": cat_info["alto"] if cat_info else None,
                 "duracion": cat_info["duracion"] if cat_info else None,
@@ -915,6 +996,8 @@ class ApiGestorMixin:
         rec_fotos = max(n_fotos + sum(int(c["fotos"]) for c in carpetas), rec_self[0] if rec_self else 0)
         rec_videos = max(n_videos + sum(int(c["videos"]) for c in carpetas), rec_self[1] if rec_self else 0)
         rec_bytes = max(total_bytes + sum(int(c["bytes"]) for c in carpetas), rec_self[2] if rec_self else 0)
+        rec_total = rec_fotos + rec_videos
+        rec_blur = int(rec_self[3]) if (rec_self and len(rec_self) > 3) else 0
         return {
             "ok": True,
             "modo": "carpeta",
@@ -924,6 +1007,8 @@ class ApiGestorMixin:
             "padre": padre_v,
             "raiz_vinculada": raiz_v,
             "disco": self._info_disco(ruta_s),
+            "blur18": bool(rec_total > 0 and rec_blur >= rec_total),
+            "blur18_n": rec_blur,
             "migas": migas,
             "carpetas": carpetas,
             "archivos": archivos,

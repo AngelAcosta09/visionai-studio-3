@@ -500,45 +500,179 @@ test('Mejorar IA · al salir de pickMode se retira .mej-pick-banner del DOM cach
   assert.equal(btnModoSel.getAttribute('aria-pressed'), 'false');
 });
 
-test('Fotos largas · figFoto marca data-larga y el visor activa modo lectura/scroll automáticamente', () => {
+test('Visor · siempre encaja foto completa sin botón pantalla completa y ofrece lupa + zoom rueda/pinch', () => {
   const h = crearDomMini();
   const htmlLarga = h.run('figFoto({id: 1, nombre: "tira.jpg", ancho: 500, alto: 12000, video: false})');
   const htmlNormal = h.run('figFoto({id: 2, nombre: "normal.jpg", ancho: 1200, alto: 800, video: false})');
   assert.match(htmlLarga, /data-larga="1"/, 'foto muy larga se marca para encuadre superior');
   assert.doesNotMatch(htmlNormal, /data-larga="1"/, 'foto normal no lleva data-larga');
 
-  const props = {};
+  const webDir = join(__dirname, '../src/visionai/gui_web/web');
+  const visorSrc = readFileSync(join(webDir, 'js', 'visor.js'), 'utf8');
+  const cssSrc = readFileSync(join(webDir, 'app.css'), 'utf8');
+  const htmlSrc = readFileSync(join(webDir, 'index.html'), 'utf8');
+
+  assert.ok(!visorSrc.includes('visor-fit-btn'), 'se retiró el botón de pantalla completa/ajuste del visor');
+  assert.ok(visorSrc.includes('id="visorZoomCtl"') && visorSrc.includes('visor-zoom-in') && visorSrc.includes('visor-zoom-out'), 'visor incluye controles de lupa');
+  assert.ok(htmlSrc.includes('id="i-zoom-in"') && htmlSrc.includes('id="i-zoom-out"'), 'index.html define iconos de lupa +/-');
+  assert.ok(cssSrc.includes('.visor-zoom-ctl'), 'app.css estila la cápsula de lupa');
+
   const medio = h.mkEl('DIV');
-  medio.scrollTop = 90;
   const wrap = h.mkEl('DIV');
-  wrap.style = { setProperty(k, v) { props[k] = v; }, removeProperty(k) { delete props[k]; } };
+  wrap.style = { transform: '', removeProperty() {} };
   const img = h.mkEl('IMG');
-  const fitBtn = h.mkEl('BUTTON');
-  wrap.querySelector = sel => sel === 'img.visor-pic' ? img : null;
-  medio.querySelector = sel => sel === '.visor-pic-wrap' ? wrap : null;
+  const stage = h.mkEl('DIV');
+  stage.dataset = {};
+  stage.querySelector = sel => ({ '.visor-pic-wrap': wrap }[sel] || null);
+  const ctl = h.mkEl('DIV');
+  const pct = h.mkEl('BUTTON');
+  const btnOut = h.mkEl('BUTTON');
+  const btnIn = h.mkEl('BUTTON');
   const visor = h.mkEl('DIV');
-  visor.querySelector = sel => ({ '#visorMedio': medio, '.visor-fit-btn': fitBtn, 'img.visor-pic': img }[sel] || null);
+  visor.querySelector = sel => ({
+    '#visorMedio': medio,
+    '.visor-img': stage,
+    '.visor-pic-wrap': wrap,
+    '#visorZoomCtl': ctl,
+    '#visorZoomPct': pct,
+    '[data-accion="visor-zoom-out"]': btnOut,
+    '[data-accion="visor-zoom-in"]': btnIn,
+    'img.visor-pic': img,
+  }[sel] || null);
+  medio.querySelector = sel => (sel === '.visor-pic-wrap' ? wrap : null);
   h.sections.set('#visor', visor);
 
   h.context._visor = visor;
-  h.run('S.visorAjuste = "auto"; S.visorDatos = { item: { id: 1, ancho: 500, alto: 12000, video: false } };');
+  h.run('S.visorDatos = { item: { id: 1, ancho: 500, alto: 12000, video: false } };');
   h.run('_aplicarAjusteVisor(_visor, S.visorDatos.item, true);');
-  assert.equal(medio.classList.contains('modo-scroll'), true, 'activa scroll vertical automático en foto larga');
-  assert.equal(wrap.classList.contains('modo-scroll'), true);
-  assert.equal(medio.scrollTop, 0, 'al abrir reinicia scroll arriba');
-  assert.equal(props['--visor-read-w'], '580px', 'fija ancho legible mínimo');
-  assert.equal(fitBtn.classList.contains('on'), true);
+  assert.equal(medio.classList.contains('modo-scroll'), false, 'la foto abre completa encajada en el visor');
+  assert.equal(pct.textContent, '100%');
+  assert.equal(btnOut.disabled, true, 'a 100% el botón de alejar está deshabilitado');
 
-  // Alternar manualmente a «pantalla» y volver a «ancho»
-  h.run('alternarAjusteVisor();');
-  assert.equal(medio.classList.contains('modo-scroll'), false, 'permite ver la foto larga encajada en pantalla');
-  assert.equal(fitBtn.classList.contains('on'), false);
+  h.run('visorZoomPaso(1.5);');
+  assert.equal(pct.textContent, '150%');
+  assert.match(wrap.style.transform, /scale\(1\.5/);
+  assert.equal(btnOut.disabled, false);
 
-  // Foto normal en modo auto no activa scroll
-  h.run('S.visorAjuste = "auto"; S.visorDatos = { item: { id: 2, ancho: 1200, alto: 800, video: false } };');
-  h.run('_aplicarAjusteVisor(_visor, S.visorDatos.item, true);');
-  assert.equal(medio.classList.contains('modo-scroll'), false, 'foto normal abre ajustada a pantalla');
+  h.run('visorZoomReset();');
+  assert.equal(pct.textContent, '100%');
+  assert.equal(wrap.style.transform, '');
 });
+
+test('Pulido visual · num() agrupa 4 dígitos y pintaGrupoDup usa encabezado compacto y dup-wide', () => {
+  const h = crearDomMini();
+  assert.equal(h.run('num(5562)'), '5.562', '4 dígitos llevan separador de miles como 5 dígitos');
+  assert.equal(h.run('num(2671)'), '2.671');
+  assert.equal(h.run('num(12811)'), '12.811');
+
+  const mkM = id => ({ file_id: id, nombre: `f${id}.jpg`, ancho: 800, alto: 600, tamano: 1000, mejor: id === 1 });
+  h.context._g2 = { grupo: 1, tipo: 'exacto', miembros: [mkM(1), mkM(2)] };
+  h.context._g4 = { grupo: 2, tipo: 'similar', miembros: [mkM(1), mkM(2), mkM(3), mkM(4)] };
+  const html2 = h.run('pintaGrupoDup(_g2)');
+  const html4 = h.run('pintaGrupoDup(_g4)');
+  assert.match(html2, /class="dup-head"/, 'la cabecera agrupa insignia y botón de acción');
+  assert.doesNotMatch(html2, /dup-wide/, 'grupos de 2 copias ocupan tarjeta compacta');
+  assert.match(html4, /dup-wide/, 'grupos de 4+ copias se expanden al ancho completo');
+});
+
+test('Visor rediseñado · inspector colapsable en escritorio y acciones rápidas integradas', async () => {
+  const h = crearDomMini();
+  const panel = h.mkEl('DIV');
+  panel.className = 'visor-panel glass';
+  const tgl = h.mkEl('BUTTON');
+  tgl.className = 'visor-info-tgl icon-btn on';
+  panel.querySelector = sel => (sel === '.visor-info-tgl' ? tgl : null);
+  h.sections.set('#visor .visor-panel', panel);
+
+  await h.run('manejarAccion({ dataset: { accion: "visor-info-toggle" } })');
+  assert.equal(panel.classList.contains('info-oculta'), true, 'colapsa el panel de detalles en escritorio');
+  assert.equal(tgl.classList.contains('on'), false);
+  assert.equal(tgl.getAttribute('aria-pressed'), 'false');
+
+  await h.run('manejarAccion({ dataset: { accion: "visor-info-toggle" } })');
+  assert.equal(panel.classList.contains('info-oculta'), false, 'vuelve a desplegar el panel de detalles');
+  assert.equal(tgl.classList.contains('on'), true);
+
+  const webDir = join(__dirname, '../src/visionai/gui_web/web');
+  const visorSrc = readFileSync(join(webDir, 'js', 'visor.js'), 'utf8');
+  const cssSrc = readFileSync(join(webDir, 'app.css'), 'utf8');
+  assert.ok(visorSrc.includes('visor-quick-row'), 'visor incluye barra compacta de acciones rápidas');
+  assert.ok(visorSrc.includes('visor-card'), 'secciones del inspector agrupadas en tarjetas');
+  assert.ok(cssSrc.includes('.visor-panel.info-oculta'), 'CSS soporta colapso de inspector');
+});
+
+test('Miniaturas al redimensionar · ajuste en vivo de .jrow sin destruir DOM y contratos de reuso', () => {
+  const webDir = join(__dirname, '../src/visionai/gui_web/web');
+  const vjs = readFileSync(join(webDir, 'js', 'virtual_chunks.js'), 'utf8');
+  const fmJs = readFileSync(join(webDir, 'js', 'gestor_archivos.js'), 'utf8');
+  const cssSrc = readFileSync(join(webDir, 'app.css'), 'utf8');
+
+  assert.ok(vjs.includes('function _refluirPaginaReusandoDom'), 'virtual_chunks reutiliza <figure> al refluir');
+  assert.ok(vjs.includes('function _ajustarAnchoVivoScroll'), 'virtual_chunks ajusta alturas de fila en vivo');
+  assert.ok(vjs.includes('ajustarAnchoVivo: _ajustarAnchoVivoScroll'), 'VisionAIScroll expone ajustarAnchoVivo');
+  assert.ok(fmJs.includes('data-fm-cols='), 'Carpetas evita reconstruir innerHTML si no cambian columnas');
+  assert.ok(cssSrc.includes('body.resizing'), 'CSS desactiva transiciones durante redimensión activa');
+
+  // Prueba unitaria de ajustarAnchoVivo: con cambio pequeño (< umbral de columna)
+  // ajusta la altura proporcionalmente sin inflar miniaturas; con cambio grande
+  // (cambio de columnas 1000 -> 1250) refluye y reordena las miniaturas al instante.
+  let midEl = { clientWidth: 1000, scrollTop: 0, getBoundingClientRect: () => ({ top: 0, bottom: 800, height: 800 }) };
+  const jrow = { dataset: { sumAr: '4.0000', n: '3' }, style: { height: '245px' } };
+  const vpage0 = {
+    dataset: { vpage: '0', mounted: '1' },
+    style: {},
+    innerHTML: '',
+    offsetHeight: 245,
+    querySelectorAll: sel => (sel.includes('.jrow') ? [jrow] : []),
+    getBoundingClientRect: () => ({ top: 0, bottom: 300, height: 300 }),
+  };
+  const gridEl = {
+    dataset: { vscroll: 'g-live' },
+    clientWidth: 1020,
+    children: [vpage0],
+    closest: () => null,
+  };
+  const ctx = createContext({
+    document: { getElementById: id => (id === 'mid' ? midEl : null), querySelectorAll: () => [] },
+    window: {},
+    S: { tamThumb: 220, gridPerfecto: false, thumbsBase: 'http://127.0.0.1:9/t/' },
+    console,
+    setTimeout: () => 1, clearTimeout() {},
+  });
+  ctx.window = ctx;
+  runInContext(vjs, ctx);
+  ctx.VisionAIScroll.crearHtml({
+    gridId: 'g-live',
+    total: 1,
+    itemsIniciales: [{ id: 1, ancho: 800, alto: 600 }],
+    W: 1000,
+    renderItem: () => '<figure class="ph" data-id="1"></figure>',
+    fetchPage: async () => [],
+  });
+  // Cambio fino dentro del mismo nº de columnas (1000 -> 1020 px): ajuste suave acotado
+  const sec = { querySelectorAll: sel => (sel.includes('data-vscroll') ? [gridEl] : []) };
+  ctx._sec = sec;
+  runInContext('VisionAIScroll.ajustarAnchoVivo(_sec);', ctx);
+  assert.equal(jrow.style.height, '250px', 'ajuste fino de fila dentro del mismo nº de columnas');
+
+  // Cambio que cruza umbral de columnas (1000 -> 1250 px): reordena en vivo en vez de inflar
+  gridEl.clientWidth = 1250;
+  runInContext('VisionAIScroll.ajustarAnchoVivo(_sec);', ctx);
+  assert.ok(vpage0.innerHTML.includes('data-id="1"'), 'reordena el grid en vivo al cruzar umbral de columnas');
+});
+
+test('Chrome integrado + foco inicial limpio + márgenes compactos', () => {
+  const webDir = join(__dirname, '../src/visionai/gui_web/web');
+  const htmlSrc = readFileSync(join(webDir, 'index.html'), 'utf8');
+  const cssSrc = readFileSync(join(webDir, 'app.css'), 'utf8');
+  const appSrc = readFileSync(join(webDir, 'app.js'), 'utf8');
+
+  assert.ok(cssSrc.includes('body:not(.kb-nav) .btn-collapse:focus-visible{outline:none}'), 'evita anillo inicial inadvertido en el botón lateral');
+  assert.ok(appSrc.includes('function _soltarFocoInicialInadvertido'), 'revelarApp limpia foco accidental');
+  assert.ok(htmlSrc.indexOf('<div class="app">') < htmlSrc.indexOf('<div class="tbar" id="tbar">'), 'tbar vive dentro de .app para heredar el fondo del tema');
+  assert.ok(cssSrc.includes('--pad-app:10px'), 'márgenes exteriores reducidos para aprovechar mejor el espacio');
+});
+
 
 
 

@@ -74,7 +74,8 @@ CREATE TABLE IF NOT EXISTS files (
     is_video INTEGER NOT NULL DEFAULT 0,
     in_trash INTEGER NOT NULL DEFAULT 0,
     trash_at REAL,
-    favorite INTEGER NOT NULL DEFAULT 0
+    favorite INTEGER NOT NULL DEFAULT 0,
+    blur18 INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS persons (
     id INTEGER PRIMARY KEY,
@@ -201,10 +202,10 @@ class Catalog:
             # NORMAL es el pragma recomendado con WAL: commits rápidos sin
             # riesgo real (la durabilidad ante caída del SO la da el WAL).
             self.con.execute("PRAGMA synchronous = NORMAL")
-            # Fase 1: 32 MB de caché de páginas, temporales en RAM y lectura mmap.
-            self.con.execute("PRAGMA cache_size = -32000")
+            # Caché de páginas de 64 MB, temporales en RAM y lectura mmap de 256 MB.
+            self.con.execute("PRAGMA cache_size = -65536")
             self.con.execute("PRAGMA temp_store = MEMORY")
-            self.con.execute("PRAGMA mmap_size = 134217728")
+            self.con.execute("PRAGMA mmap_size = 268435456")
         except sqlite3.DatabaseError:
             pass  # p. ej. fichero en red sin soporte WAL: seguimos en modo actual
         # Evitar re-ejecutar executescript(_SCHEMA) + _migrar() en cada apertura
@@ -257,6 +258,10 @@ class Catalog:
             self.con.commit()
         if "dir_path" not in cols:
             self.con.execute("ALTER TABLE files ADD COLUMN dir_path TEXT")
+            self.con.commit()
+        if "blur18" not in cols:
+            # B01: marca manual «+18» (blur de presentación; nunca toca el archivo en disco).
+            self.con.execute("ALTER TABLE files ADD COLUMN blur18 INTEGER NOT NULL DEFAULT 0")
             self.con.commit()
         cols_fl = {r[1] for r in self.con.execute("PRAGMA table_info(face_links)")}
         if "time_ms" not in cols_fl:
@@ -488,6 +493,29 @@ class Catalog:
                 lote = ids[i:i + 500]
                 ph = ",".join("?" * len(lote))
                 self.con.execute(f"UPDATE files SET favorite = ? WHERE id IN ({ph})", [val, *lote])
+            self.con.commit()
+        except BaseException:
+            self.con.rollback()
+            raise
+        return len(ids)
+
+    def set_blur18(self, file_ids, activo: bool) -> int:
+        """Marca/desmarca la marca «+18» en lote (B01), una sola transacción.
+
+        Solo presentación: el archivo en disco y sus originales nunca se tocan.
+        Devuelve cuántos ids se tocaron (los inexistentes no fallan: el UPDATE
+        simplemente no los afecta).
+        """
+        ids = [int(i) for i in (file_ids or [])]
+        if not ids:
+            return 0
+        val = int(bool(activo))
+        self.con.execute("BEGIN IMMEDIATE")
+        try:
+            for i in range(0, len(ids), 500):
+                lote = ids[i:i + 500]
+                ph = ",".join("?" * len(lote))
+                self.con.execute(f"UPDATE files SET blur18 = ? WHERE id IN ({ph})", [val, *lote])
             self.con.commit()
         except BaseException:
             self.con.rollback()

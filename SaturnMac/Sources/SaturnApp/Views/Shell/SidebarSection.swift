@@ -50,9 +50,7 @@ enum SidebarSection: String, CaseIterable, Identifiable, Hashable {
     /// posteriores). Galería es la única sección activa en M3.
     var placeholderHint: String? {
         switch self {
-        case .gallery: return nil
-        case .settings:
-            return "Los controles de apariencia ya viven en la barra superior; este panel llega con su hito."
+        case .gallery, .settings: return nil
         default:
             return "Esta sección llega en un hito posterior (§7)."
         }

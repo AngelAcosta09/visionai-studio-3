@@ -28,7 +28,7 @@ body[data-th=vaporwave]{
   --sh-card:0 0 0 rgba(0,0,0,0);
   --sh-acc:0 0 18px rgba(255,113,206,.45);
   --cap-hov:rgba(255,113,206,.14);
-  --gut-scroll:12px; /* sombra dura de 3px + halos de hover: sin más alcance */
+  --gut-scroll:8px; /* sombra dura de 3px + halos de hover: sin más alcance */
 }
 body[data-th=vaporwave]{font-family:'JetBrains Mono',ui-monospace,'Cascadia Mono','Courier New',monospace}
 body[data-th=vaporwave] .logo,body[data-th=vaporwave] .greet h1,body[data-th=vaporwave] .sec-head h2,body[data-th=vaporwave] .card h3{font-family:'Space Grotesk','Segoe UI',system-ui,sans-serif}
@@ -53,7 +53,7 @@ body[data-th=vaporwave] .orb::after{border-color:rgba(1,205,254,.85)}
 body[data-th=vaporwave] .tbar .orb-sm{background:radial-gradient(circle at 32% 28%, #FFFFFF 0%, #ff71ce 42%, #01cdfe 100%)}
 body[data-th=vaporwave] .ph{border-radius:4px;border:1px solid rgba(1,205,254,.22);box-shadow:none}
 body[data-th=vaporwave] .ph:hover{box-shadow:0 0 18px rgba(255,113,206,.45)}
-body[data-th=vaporwave] .ph img{filter:saturate(1.25) contrast(1.06)}
+body[data-th=vaporwave] .ph:not(.blur18) img,body[data-th=vaporwave] .ph.blur18.revelado img{filter:saturate(1.25) contrast(1.06)}
 body[data-th=vaporwave] .dup img{border-radius:4px}
 body[data-th=vaporwave] .dialog{clip-path:polygon(0 0,100% 0,100% calc(100% - 2rem),calc(100% - 2rem) 100%,0 100%)}
 body[data-th=vaporwave] .app::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(1,205,254,.12) 0 1px,transparent 1px 4px),repeating-linear-gradient(90deg,rgba(255,113,206,.12) 0 1px,transparent 1px 40px)}
@@ -126,7 +126,7 @@ body[data-th=neu]{
   --sh-acc:4px 4px 10px #b8bcc2,-4px -4px 10px #ffffff;
   --cap-hov:rgba(184,188,194,.28);
   /* doble luz neu: 8px de offset + 16px de blur = 24px de alcance en toda dirección */
-  --pad-app:26px; --gut-scroll:24px;
+  --pad-app:12px; --gut-scroll:12px;
 }
 body[data-th=neu] .app{background:#e0e5ec}
 body[data-th=neu] .app::before{display:none}
@@ -180,7 +180,7 @@ body[data-th=neu]:not(.light){
   --sh-card:8px 8px 16px #15171B,-8px -8px 16px #424957;
   --sh-acc:4px 4px 10px #15171B,-4px -4px 10px #424957;
   --cap-hov:rgba(21,23,27,.60);
-  --pad-app:26px; --gut-scroll:24px;
+  --pad-app:12px; --gut-scroll:12px;
 }
 body[data-th=neu]:not(.light) .app{background:#26292F}
 body[data-th=neu]:not(.light) .glass{background:#26292F;box-shadow:8px 8px 16px #15171B,-8px -8px 16px #424957}
@@ -240,7 +240,7 @@ body[data-th=hneu]{
   --cap-hov:rgba(255,80,80,.08);
   /* doble luz hneu: 10px + 22px = 32px de alcance; 26px cubre el cuerpo de la
      sombra (la cola final del blur es casi transparente) */
-  --pad-app:26px; --gut-scroll:26px;
+  --pad-app:12px; --gut-scroll:12px;
 }
 body[data-th=hneu]{font-family:'JetBrains Mono',ui-monospace,'Cascadia Mono','Courier New',monospace}
 body[data-th=hneu] .logo,body[data-th=hneu] .greet h1,body[data-th=hneu] .sec-head h2{font-family:'Pirata One','UnifrakturMaguntia',Georgia,serif;font-weight:400}
@@ -251,7 +251,7 @@ body[data-th=hneu] .logo{font-size:22px;letter-spacing:.04em}
 body[data-th=hneu] .card h3{text-transform:uppercase;letter-spacing:.16em;font-size:10px}
 body[data-th=hneu] .glass{background:#1A0000;border:none;backdrop-filter:none;-webkit-backdrop-filter:none;border-radius:16px;box-shadow:10px 10px 22px #050000,-10px -10px 22px #3A0808;transition:box-shadow .2s ease-out,transform .2s ease-out}
 body[data-th=hneu] .win{border:none;border-radius:20px}
-body[data-th=hneu] .tbar{border-bottom:none;box-shadow:0 6px 14px -6px #000}
+body[data-th=hneu] .tbar{border-bottom:none;box-shadow:none;background:transparent}
 body[data-th=hneu] .search{background:#1A0000;border:none;border-radius:999px;box-shadow:inset 5px 5px 11px #050000,inset -5px -5px 11px #3A0808}
 body[data-th=hneu] .search:focus-within{box-shadow:inset 5px 5px 11px #050000,inset -5px -5px 11px #3A0808,0 0 0 2px #FF5050}
 body[data-th=hneu] .act{background:#1A0000;border:none;border-radius:16px;box-shadow:10px 10px 22px #050000,-10px -10px 22px #3A0808}
@@ -275,7 +275,7 @@ body[data-th=hneu] .bar i{background:linear-gradient(90deg,#800000,#C0392B);box-
 body[data-th=hneu] .badge{background:#FF5050;color:#1A0000;border-radius:999px;box-shadow:2px 2px 5px #080000,-2px -2px 5px #2A0404;font-weight:700}
 body[data-th=hneu] .ph{border-radius:12px;box-shadow:7px 7px 16px #050000,-7px -7px 16px #340707;border:none}
 body[data-th=hneu] .ph:hover{box-shadow:6px 6px 16px #080000,-6px -6px 16px #2E0505,0 0 16px rgba(255,80,80,.12);transform:scale(1.02)}
-body[data-th=hneu] .ph img{filter:saturate(.72) contrast(1.12) brightness(.88)}
+body[data-th=hneu] .ph:not(.blur18) img,body[data-th=hneu] .ph.blur18.revelado img{filter:saturate(.72) contrast(1.12) brightness(.88)}
 body[data-th=hneu] .dup img{border-radius:12px;box-shadow:none}
 body[data-th=hneu] .dialog{background:#1C0202;border:none;border-radius:20px;box-shadow:14px 14px 30px #060000,-14px -14px 30px #2A0404}
 body[data-th=hneu] #toast{background:#1C0202;border:none;border-radius:16px;box-shadow:10px 10px 22px #060000,-10px -10px 22px #2A0404}
@@ -311,11 +311,11 @@ body[data-th=hneu].light{
   --sh-card:10px 10px 22px #C4B8AC,-10px -10px 22px #F5EFE7;
   --sh-acc:5px 5px 12px #C4B8AC,-5px -5px 12px #F5EFE7;
   --cap-hov:rgba(163,18,32,.08);
-  --pad-app:26px; --gut-scroll:26px;
+  --pad-app:12px; --gut-scroll:12px;
 }
 body[data-th=hneu].light .greet h1{color:#2E1414;text-shadow:0 0 8px rgba(163,18,32,.18)}
 body[data-th=hneu].light .glass{background:#E4DCD2;box-shadow:10px 10px 22px #C4B8AC,-10px -10px 22px #F5EFE7}
-body[data-th=hneu].light .tbar{box-shadow:0 6px 14px -6px rgba(94,74,64,.4)}
+body[data-th=hneu].light .tbar{box-shadow:none;background:transparent}
 body[data-th=hneu].light .search{background:#E4DCD2;box-shadow:inset 5px 5px 11px #BFB2A4,inset -5px -5px 11px #F7F2EA}
 body[data-th=hneu].light .search:focus-within{box-shadow:inset 5px 5px 11px #BFB2A4,inset -5px -5px 11px #F7F2EA,0 0 0 2px #A31220}
 body[data-th=hneu].light .act{background:#E4DCD2;box-shadow:10px 10px 22px #C4B8AC,-10px -10px 22px #F5EFE7}
@@ -341,7 +341,7 @@ body[data-th=hneu].light .bar i{background:linear-gradient(90deg,#7A0C18,#A31220
 body[data-th=hneu].light .badge{background:#A31220;color:#F7F1E8;box-shadow:2px 2px 5px #B4A798,-2px -2px 5px #F5EFE7}
 body[data-th=hneu].light .ph{box-shadow:7px 7px 16px #C4B8AC,-7px -7px 16px #F5EFE7}
 body[data-th=hneu].light .ph:hover{box-shadow:6px 6px 16px #B4A798,-6px -6px 16px #F7F2EA}
-body[data-th=hneu].light .ph img{filter:saturate(.6) contrast(1.12) brightness(.95) sepia(.18)}
+body[data-th=hneu].light .ph:not(.blur18) img,body[data-th=hneu].light .ph.blur18.revelado img{filter:saturate(.6) contrast(1.12) brightness(.95) sepia(.18)}
 body[data-th=hneu].light .dialog{background:#EAE3DA;box-shadow:14px 14px 30px #B4A798,-14px -14px 30px #F7F2EA}
 body[data-th=hneu].light #toast{background:#EAE3DA;box-shadow:10px 10px 22px #B4A798,-10px -10px 22px #F7F2EA}
 body[data-th=hneu].light .scrim{background:rgba(50,38,34,.56)} /* F41: scrim exterior coherente */
@@ -414,7 +414,7 @@ body[data-th=hyperglass] {
   --sh-acc: 0 2px 10px rgba(0, 0, 0, 0.32);
   --cap-hov: rgba(255, 255, 255, 0.08);
   --pad-app: 0px;
-  --gut-scroll: 18px;
+  --gut-scroll: 10px;
 }
 
 /* Hoja continua de cristal + fondo estático de estudio (sin animación drift) */
@@ -1030,6 +1030,35 @@ body[data-th=hyperglass].hg-live .stat.glass {
   background: rgba(255, 255, 255, 0.055);
   border-color: rgba(255, 255, 255, 0.11);
 }
+/* Informe sobre HyperGlass: velo ahumado más denso para que listas y barras
+   de categorías con texto pequeño sean siempre nítidas sobre fondos brillantes. */
+body[data-th=hyperglass] #v-informe .panel.glass,
+body[data-th=hyperglass] #v-informe .kpi-card {
+  background: rgba(12, 14, 24, 0.62);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+body[data-th=hyperglass] #v-informe .tag-row .nm {
+  color: var(--tx);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+body[data-th=hyperglass] #v-informe .tag-row .ct {
+  color: var(--tx);
+  opacity: 0.88;
+}
+body[data-th=hyperglass] #v-informe .tag-row .bar {
+  background: rgba(255, 255, 255, 0.16);
+}
+body[data-th=hyperglass].light #v-informe .panel.glass,
+body[data-th=hyperglass].light #v-informe .kpi-card {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: rgba(0, 0, 0, 0.10);
+}
+body[data-th=hyperglass].light #v-informe .tag-row .nm {
+  text-shadow: none;
+}
+body[data-th=hyperglass].light #v-informe .tag-row .bar {
+  background: rgba(0, 0, 0, 0.12);
+}
 body[data-th=hyperglass].hg-live .dialog,
 body[data-th=hyperglass].hg-live .dd-menu,
 body[data-th=hyperglass].hg-live .visor-panel.glass,
@@ -1088,10 +1117,12 @@ body[data-th=hyperglass].light.hg-live.hg-gpu-lens nav a.on {
 
 /* Barra de título integrada en cristal GPU (WM_NCCALCSIZE = 0):
    el cristal real `rf-glass` llega sin cortes hasta y = 0, igual que en rustyfiles */
-body[data-th=hyperglass].chrome-nativo.hg-live.hg-chrome-glass .tbar {
+body[data-th=hyperglass].chrome-nativo.hg-live.hg-chrome-glass .tbar,
+body[data-th=hyperglass].chrome-integrado.hg-live .tbar {
   display: flex;
-  height: 34px;
-  padding-left: 14px;
+  height: 32px;
+  margin: 0;
+  padding-left: 12px;
   background: var(--hg-live-win, rgba(32, 32, 32, 0.18));
   border-bottom: 1px solid var(--bd-soft);
   backdrop-filter: none;
@@ -1099,23 +1130,28 @@ body[data-th=hyperglass].chrome-nativo.hg-live.hg-chrome-glass .tbar {
   user-select: none;
   -webkit-user-select: none;
 }
-body[data-th=hyperglass].light.chrome-nativo.hg-live.hg-chrome-glass .tbar {
+body[data-th=hyperglass].light.chrome-nativo.hg-live.hg-chrome-glass .tbar,
+body[data-th=hyperglass].light.chrome-integrado.hg-live .tbar {
   background: var(--hg-live-win, rgba(243, 243, 243, 0.20));
 }
-body[data-th=hyperglass].hg-live.hg-chrome-glass .tbar .kbd {
+body[data-th=hyperglass].hg-live.hg-chrome-glass .tbar .kbd,
+body.chrome-integrado .tbar .kbd {
   display: none;
 }
-body[data-th=hyperglass].hg-live.hg-chrome-glass .tbar .cap {
-  height: 34px;
-  width: 44px;
+body[data-th=hyperglass].hg-live.hg-chrome-glass .tbar .cap,
+body[data-th=hyperglass].chrome-integrado.hg-live .tbar .cap {
+  height: 32px;
+  width: 42px;
   color: var(--tx);
 }
-body[data-th=hyperglass].hg-live.hg-chrome-glass .tbar .ttl {
+body[data-th=hyperglass].hg-live.hg-chrome-glass .tbar .ttl,
+body[data-th=hyperglass].chrome-integrado.hg-live .tbar .ttl {
   font-size: 12px;
   font-weight: 500;
   color: var(--tx);
 }
-body[data-th=hyperglass].hg-live.hg-chrome-glass:not(.light) .tbar .ttl {
+body[data-th=hyperglass].hg-live.hg-chrome-glass:not(.light) .tbar .ttl,
+body[data-th=hyperglass].chrome-integrado.hg-live:not(.light) .tbar .ttl {
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
 }
 .hg-borde {
@@ -1125,7 +1161,8 @@ body[data-th=hyperglass].hg-live.hg-chrome-glass:not(.light) .tbar .ttl {
   touch-action: none;
   user-select: none;
 }
-body[data-th=hyperglass].hg-live.hg-chrome-glass .hg-borde {
+body[data-th=hyperglass].hg-live.hg-chrome-glass .hg-borde,
+body.chrome-integrado .hg-borde {
   display: block;
 }
 
@@ -1231,4 +1268,19 @@ body[data-th=hneu].light .tema-sticky .mini { background: #E4DCD2; border: none;
    superficie: el fondo glass-soft ya no contrasta con la barra del tema. */
 body[data-th=neu] .tema-sticky .cnt-pill,
 body[data-th=hneu] .tema-sticky .cnt-pill { background: transparent; }
+
+/* Chip activo de modo «Ocultar +18»: destaca sobre todos los temas sin perder contraste */
+body[data-th] .chip.b18-ocultar,
+body[data-th].light .chip.b18-ocultar,
+body[data-th]:not(.light) .chip.b18-ocultar {
+  background: color-mix(in srgb, var(--danger) 18%, var(--glass-soft));
+  border: 1px solid color-mix(in srgb, var(--danger) 58%, transparent);
+  color: var(--danger);
+  font-weight: 650;
+}
+body[data-th] .chip.b18-ocultar .ic,
+body[data-th].light .chip.b18-ocultar .ic,
+body[data-th]:not(.light) .chip.b18-ocultar .ic {
+  color: currentColor;
+}
 

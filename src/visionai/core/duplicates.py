@@ -120,7 +120,7 @@ def exact_groups(cat, rows, *, workers=None, cancelar=None, reportar=None):
     def stage(buckets, name, label):
         candidates = [f for bucket in buckets for f in bucket]
         todo = [f for f in candidates if getattr(f, name) is None]
-        if reportar:
+        if reportar and todo:  # E04: sin trabajo que medir no se emite (nada de 0/0 → 4 % falso)
             reportar(0, len(todo), label)
         from ..engines import rust_bridge
         if rust_bridge.rust_disponible() and fp.digest is fp._DIGEST_NATIVO and len(todo) >= 8:
@@ -233,8 +233,8 @@ def catalog_groups_typed(cat, rows, *, workers=None, cancelar=None, reportar=Non
     trabajo = [p for p in rutas if str(p) not in reps or reps[str(p)] == str(p)
                or p.suffix.lower() != Path(reps[str(p)]).suffix.lower()]
     stats.update(exact_groups=len(exact), visual_files=sum(str(p) not in cache for p in trabajo))
-    if reportar:
-        reportar(0, stats["visual_files"], "Calculando huellas visuales…")
+    if reportar and trabajo:  # E04: total jamás 0 con trabajo pendiente (y sin eventos vacíos)
+        reportar(0, max(stats["visual_files"], 1), "Calculando huellas visuales…")
     hashes = dedup.calcular_hashes(
         trabajo, workers=stats["workers"], cache=cache, cancelar=cancelar, compactos=True,
         on_progress=(lambda n, total: reportar(n, total, "Calculando huellas visuales…"))
@@ -253,7 +253,7 @@ def catalog_groups_typed(cat, rows, *, workers=None, cancelar=None, reportar=Non
                 hashes[str(f.path)] = None
     _save(cat, files)
 
-    if reportar:
+    if reportar and trabajo:  # E04: sin representantes que comparar no se emite (nada de 0/0)
         reportar(0, len(trabajo), "Comparando similares…")
 
     # Comparación visual solo entre representantes (para no duplicar los exactos)
@@ -451,8 +451,10 @@ def folder_vs_others_groups(cat, origin_rows, other_rows, *, workers=None, cance
         if reportar:
             reportar(0, len(orig_files), "Calculando huellas visuales de la carpeta origen…")
         orig_hashes = dedup.calcular_hashes(
-            [f.path for f in orig_files], workers=w, cache=orig_cache, cancelar=cancelar, compactos=True
-        )
+            [f.path for f in orig_files], workers=w, cache=orig_cache, cancelar=cancelar, compactos=True,
+            # E03: reportar el cálculo de huellas (antes corría en silencio dentro de la fase).
+            on_progress=(lambda n, t: reportar(n, t, "Calculando huellas visuales de la carpeta origen…"))
+            if reportar else None)
         # Guardar huellas visuales nuevas de origen en SQLite
         for f in orig_files:
             h = orig_hashes.get(str(f.path))
@@ -477,7 +479,10 @@ def folder_vs_others_groups(cat, origin_rows, other_rows, *, workers=None, cance
         if len(other_list) <= 500:
             faltan_other = [Path(r["path"]) for r in other_list if int(r["id"]) not in other_visual]
             if faltan_other:
-                oh = dedup.calcular_hashes(faltan_other, workers=w, cancelar=cancelar, compactos=True)
+                oh = dedup.calcular_hashes(
+                    faltan_other, workers=w, cancelar=cancelar, compactos=True,
+                    on_progress=(lambda n, t: reportar(n, t, "Calculando huellas de otras carpetas…"))
+                    if reportar else None)
                 path_to_id = {str(Path(r["path"])): int(r["id"]) for r in other_list}
                 for p_str, hv in oh.items():
                     if hv and len(hv) == 8 and p_str in path_to_id:

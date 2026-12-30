@@ -1,14 +1,8 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
-// Saturn para macOS — paquete base del Hito M0 (blueprint §7).
-//
-// Nota de estructura (§3): el blueprint describe un workspace Xcode con
-// `Packages/SaturnKit` + target ejecutable. Aquí todo vive en UN único paquete SPM
-// para que la aceptación de cada hito sea un solo comando.
-// Aceptación: `swift build && swift run SaturnTestRunner` (sin XCTest; ver SaturnTestRunner abajo).
-// Los nombres de módulos son idénticos a §3 (SaturnCore, SaturnDesign, SaturnStorage, …);
-// el proyecto Xcode se genera/adjunta en M8 (empaquetado). Motivo documentado en README.md.
+// Saturn para macOS — paquete SPM unificado (macOS 14+, Swift 6).
+// Aceptación: `swift build && swift run SaturnTestRunner` (runner nativo sin XCTest).
 
 let package = Package(
     name: "SaturnMac",
@@ -17,28 +11,19 @@ let package = Package(
     ],
     products: [
         .executable(name: "SaturnApp", targets: ["SaturnApp"]),
-        // Runner nativo de aceptación (§7) — sustituye a `swift test` (ver nota en targets).
+        // Runner nativo de aceptación (§7) — sustituye a `swift test`.
         .executable(name: "SaturnTestRunner", targets: ["SaturnTestRunner"]),
     ],
     dependencies: [
         // Única dependencia externa permitida (§3): GRDB para SQLite/FTS5.
-        // Se declara desde M0 pero se enlaza a partir de M1 (SaturnStorage).
         .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.12.1"),
     ],
     targets: [
-        // Modelos Sendable, enums, HardwareProfile, Settings (§3)
+        // Modelos Sendable, enums, HardwareProfile, GallerySourceMode y geometría pura (§3)
         .target(name: "SaturnCore"),
-        // 5 Temas (claro/oscuro), tokens WCAG AA, modificadores SwiftUI/AppKit (§3)
+        // 5 Temas (claro/oscuro), tokens WCAG AA (§3)
         .target(name: "SaturnDesign"),
-        // Ejecutable macOS: @main App + menú nativo (§3, SaturnApp/)
-        .executableTarget(
-            name: "SaturnApp",
-            dependencies: ["SaturnCore", "SaturnDesign"]
-        ),
         // Hito M1 (§7): catálogo SQLite compatible 1:1 con Windows (GRDB + DDL §4).
-        // La dependencia de GRDB usa `.product(name:package:)` explícita: el SPM del
-        // CLT (Swift 6.3.2) no resuelve dependencias por string entre paquetes
-        // ("GRDB" → error 'product not found'), bug reproducido con paquete mínimo.
         .target(
             name: "SaturnStorage",
             dependencies: [
@@ -55,9 +40,23 @@ let package = Package(
                 .product(name: "GRDB", package: "grdb.swift"),
             ]
         ),
-        // Aceptación de hitos (§7) SIN XCTest: las CLT del Mac (sin Xcode) no
-        // incluyen XCTest ni Swift Testing ('no such module', verificado 28-dic-2026).
-        // Mismas suites y mismos gates; descubrimiento explícito en Sources/SaturnTestRunner.
+        // Cliente HTTP/HTTPS nativo compatible con `saturn_server.py` (LAN / Tailscale).
+        .target(
+            name: "SaturnRemote",
+            dependencies: ["SaturnCore"]
+        ),
+        // Ejecutable macOS: shell nativo, galería local/remota/combinada y ajustes de servidor.
+        .executableTarget(
+            name: "SaturnApp",
+            dependencies: [
+                "SaturnCore",
+                "SaturnDesign",
+                "SaturnStorage",
+                "SaturnMedia",
+                "SaturnRemote",
+            ]
+        ),
+        // Aceptación de hitos (§7) SIN XCTest (compatible con CLT sin Xcode).
         // Uso: swift build && swift run SaturnTestRunner [filtro]
         .executableTarget(
             name: "SaturnTestRunner",
@@ -65,7 +64,8 @@ let package = Package(
                 "SaturnCore",
                 "SaturnDesign",
                 "SaturnStorage",
-                "SaturnMedia", // Hito M2 (§7): suite de aceptación del módulo de medios.
+                "SaturnMedia",
+                "SaturnRemote",
                 .product(name: "GRDB", package: "grdb.swift"),
             ]
         ),

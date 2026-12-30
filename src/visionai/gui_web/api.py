@@ -224,7 +224,8 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
         self._deshacer_lock = threading.Lock()
         self._papelera_lock = threading.Lock()
         self._papelera_bg_lock = threading.Lock()
-        self._papelera_bg_estado: dict = {"activa": False, "ultimo_resultado": None}
+        self._papelera_bg_estado: dict = {"activa": False, "ultimo_resultado": None,
+                                          "hecho": 0, "total": 0, "mensaje": ""}
         # Caché de transcodificación (Fase 11): HEVC/otros → H.264/AAC bajo
         # demanda con el ffmpeg ya instalado; los originales no se tocan.
         # Directorio plano compartido entre catálogos: la identidad de cada
@@ -380,11 +381,23 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
         return v
 
     def _leer_ajustes(self) -> dict:
+        ruta = self._ruta_ajustes()
         try:
-            data = json.loads(self._ruta_ajustes().read_text(encoding="utf-8"))
-            return data if isinstance(data, dict) else {}
+            st = ruta.stat()
+            clave = (str(ruta), st.st_mtime_ns, st.st_size)
+        except OSError:
+            self._ajustes_cache = None
+            return {}
+        cache = getattr(self, "_ajustes_cache", None)
+        if cache is not None and cache[0] == clave:
+            return dict(cache[1])
+        try:
+            data = json.loads(ruta.read_text(encoding="utf-8"))
+            res = data if isinstance(data, dict) else {}
         except (OSError, ValueError):
             return {}
+        self._ajustes_cache = (clave, res)
+        return dict(res)
 
     def _escribir_ajustes(self, **campos) -> None:
         data = self._leer_ajustes()
@@ -392,15 +405,27 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
         self.salida.mkdir(parents=True, exist_ok=True)
         self._ruta_ajustes().write_text(json.dumps(data, ensure_ascii=False, indent=2),
                                         encoding="utf-8")
+        self._ajustes_cache = None
+
+    def _blur18_ocultar_activo(self) -> bool:
+        """True si el usuario activó el modo «Ocultar +18» (dejar de mostrar archivos marcados)."""
+        return bool(self._leer_ajustes().get("blur18_ocultar", False))
 
     def _ajustes_web(self) -> dict:
         data = self._leer_ajustes()
+        ocultar = bool(data.get("blur18_ocultar", False))
+        activo = bool(data.get("blur18_activo", False)) or ocultar
+        modo_b18 = "ocultar" if ocultar else ("blur" if activo else "apagado")
         return {
             "tema": resolver_tema_id(data.get("tema")),
             "modo": "claro" if data.get("modo") == "claro" else "oscuro",
             "ultima_carpeta": data.get("ultima_carpeta"),
             "etiquetas": data.get("etiquetas") or "",
             "tam_thumb": self._tam_thumb(data.get("tam_thumb")),
+            # B01: interruptor global del blur «+18»; DESACTIVADO si la clave falta.
+            "blur18_activo": activo,
+            "blur18_ocultar": ocultar,
+            "blur18_modo": modo_b18,
         }
 
     def temas_lista(self) -> dict:
@@ -424,17 +449,40 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
         except OSError as exc:
             return {"ok": False, "mensaje": str(exc)}
 
-    def guardar_ajustes(self, tema, modo, tam=None) -> dict:
+    def guardar_ajustes(self, tema, modo, tam=None, blur18=None, blur18_ocultar=None) -> dict:
         por_id, _ = mapa_temas()
         clave_raw = str(tema or "").strip()
         clave = clave_raw if clave_raw in por_id else (clave_raw.lower() if clave_raw.lower() in por_id else "aurora")
         nombre = por_id.get(clave, "Aurora")
         m = "claro" if str(modo) == "claro" else "oscuro"
+        prev_ocultar = self._blur18_ocultar_activo()
         campos = {"tema": nombre, "modo": m}
         if tam is not None:  # _escribir_ajustes mergea: tema/modo no se pisan
             campos["tam_thumb"] = self._tam_thumb(tam)
+        if blur18_ocultar is not None:
+            oc = bool(blur18_ocultar)
+            campos["blur18_ocultar"] = oc
+            if oc:
+                campos["blur18_activo"] = True
+            elif blur18 is not None:
+                campos["blur18_activo"] = bool(blur18)
+        elif blur18 is not None:  # B01: solo se escribe si la UI manda el valor (persistente)
+            b18 = bool(blur18)
+            campos["blur18_activo"] = b18
+            if not b18:
+                campos["blur18_ocultar"] = False
         self._escribir_ajustes(**campos)
-        return {"ok": True, "tema": clave, "modo": m}
+        if self._blur18_ocultar_activo() != prev_ocultar and hasattr(self, "_invalidar_caches_catalogo"):
+            self._invalidar_caches_catalogo(limpiar_dups=False)
+        aj = self._ajustes_web()
+        return {
+            "ok": True,
+            "tema": clave,
+            "modo": m,
+            "blur18_activo": aj["blur18_activo"],
+            "blur18_ocultar": aj["blur18_ocultar"],
+            "blur18_modo": aj["blur18_modo"],
+        }
 
     def usar_catalogo(self, ruta, crear: bool = False) -> dict:
         """Cambia el catálogo SQLite activo tras validar la ruta y abrir el candidato (D-1).
@@ -523,9 +571,9 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
         return self.usar_catalogo(ruta, crear=True)
 
     def _cat_firma_rapida(self, cat: Catalog) -> tuple:
-        """Firma O(1) (~0,03 ms) coherente entre escrituras locales y conexiones externas."""
+        """Firma O(1) (~0,03 ms) coherente entre escrituras locales, externas y filtro Ocultar +18."""
         dv = int(cat.con.execute("PRAGMA data_version").fetchone()[0])
-        return (str(self.ruta_catalogo), dv, self._gen_cat)
+        return (str(self.ruta_catalogo), dv, self._gen_cat, self._blur18_ocultar_activo())
 
     # --- estado ----------------------------------------------------------------
     def estado(self) -> dict:
@@ -546,29 +594,42 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
                     bytes_estado = c_dict["bytes_estado"]
                 else:
                     q = cat.con.execute
+                    ocultar_b18 = self._blur18_ocultar_activo()
+                    vis_cond = "in_trash=0 AND COALESCE(blur18, 0)=0" if ocultar_b18 else "in_trash=0"
                     # Una sola pasada sobre `files` en vez de 4 COUNT(*) + 1 SUM(size) separados.
                     rf = q(
                         "SELECT "
-                        "COALESCE(SUM(CASE WHEN in_trash=0 AND is_video=0 THEN 1 ELSE 0 END), 0) AS fotos, "
-                        "COALESCE(SUM(CASE WHEN in_trash=0 AND is_video=1 THEN 1 ELSE 0 END), 0) AS videos, "
+                        f"COALESCE(SUM(CASE WHEN {vis_cond} AND is_video=0 THEN 1 ELSE 0 END), 0) AS fotos, "
+                        f"COALESCE(SUM(CASE WHEN {vis_cond} AND is_video=1 THEN 1 ELSE 0 END), 0) AS videos, "
                         "COALESCE(SUM(CASE WHEN in_trash=1 THEN 1 ELSE 0 END), 0) AS papelera, "
-                        "COALESCE(SUM(CASE WHEN in_trash=0 AND favorite=1 THEN 1 ELSE 0 END), 0) AS favoritos, "
-                        "SUM(CASE WHEN in_trash=0 THEN size END) AS bytes_sum, "
-                        "COALESCE(SUM(CASE WHEN in_trash=0 AND size IS NULL THEN 1 ELSE 0 END), 0) AS sin_size "
+                        f"COALESCE(SUM(CASE WHEN {vis_cond} AND favorite=1 THEN 1 ELSE 0 END), 0) AS favoritos, "
+                        "COALESCE(SUM(CASE WHEN in_trash=0 AND COALESCE(blur18, 0)!=0 THEN 1 ELSE 0 END), 0) AS blur18_marcados, "
+                        f"SUM(CASE WHEN {vis_cond} THEN size END) AS bytes_sum, "
+                        f"COALESCE(SUM(CASE WHEN {vis_cond} AND size IS NULL THEN 1 ELSE 0 END), 0) AS sin_size "
                         "FROM files"
                     ).fetchone()
+                    if ocultar_b18:
+                        n_personas = int(q(
+                            "SELECT COUNT(*) n FROM persons p "
+                            "WHERE EXISTS("
+                            "SELECT 1 FROM face_links fl JOIN files f ON f.id=fl.file_id "
+                            "WHERE fl.person_id=p.id AND fl.state!='rejected' AND f.in_trash=0 AND COALESCE(f.blur18, 0)=0)"
+                        ).fetchone()["n"])
+                    else:
+                        n_personas = int(q(
+                            "SELECT COUNT(*) n FROM persons p "
+                            "WHERE p.name IS NOT NULL OR EXISTS("
+                            "SELECT 1 FROM face_links fl WHERE fl.person_id=p.id AND fl.state!='rejected')"
+                        ).fetchone()["n"])
                     counts = {
                         "fotos": int(rf["fotos"]),
                         "videos": int(rf["videos"]),
                         "papelera": int(rf["papelera"]),
                         "favoritos": int(rf["favoritos"]),
+                        "blur18_marcados": int(rf["blur18_marcados"]),
                         "albumes": int(q("SELECT COUNT(*) n FROM albums").fetchone()["n"]),
                         "etiquetas": int(q("SELECT COUNT(*) n FROM tags").fetchone()["n"]),
-                        "personas": int(q(
-                            "SELECT COUNT(*) n FROM persons p "
-                            "WHERE p.name IS NOT NULL OR EXISTS("
-                            "SELECT 1 FROM face_links fl WHERE fl.person_id=p.id AND fl.state!='rejected')"
-                        ).fetchone()["n"]),
+                        "personas": n_personas,
                     }
                     datos.update(counts)
                     if rf["bytes_sum"] is not None and int(rf["sin_size"]) == 0:
@@ -603,6 +664,7 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
         # Chrome nativo de Windows: oculta la barra HTML duplicada y desactiva
         # bordes manuales para conservar Snap Layouts y comportamiento nativo.
         datos["chrome_nativo"] = (sys.platform == "win32")
+        datos["barra_integrada"] = bool(getattr(self, "_barra_integrada", False))
         datos["hyperglass_nativo"] = _hyperglass_disponible()
         # Hardware SOLO si ya se consultó antes (evita importar torch ~2-4 s en boot)
         datos["hardware"] = self._hw_cache if self._hw_cache else None
@@ -1052,10 +1114,24 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
                             cancelado = True
                             break
                         pref = f"[{idx}/{n_rutas}] {carp.name or str(carp)} · " if n_rutas > 1 else ""
+
                         def prog(hecho, total, _pref=pref):
-                            reportar(hecho, total, f"{_pref}{hecho} de {total} archivos")
+                            # E09: el evento de archivo ya viaja por `on_avance` (EscalaProgreso);
+                            # re-emitirlo aquí zigzaguearía la barra. Solo conserva su contrato:
+                            # 2 argumentos + bool de cancelación.
                             return not cancelar()
-                        man = pipe.run(carp, on_progress=prog, export=exportar,
+
+                        def avance(h, t, m=None, _pref=pref, _i=idx):
+                            # E09 ‰ globales: cada carpeta ocupa su rebanada [(i-1)/N, i/N) —
+                            # la barra ya no reinicia al pasar de [1/2] a [2/2].
+                            if n_rutas > 1 and t and t > 0:
+                                reportar(int((_i - 1) * 1000 / n_rutas + h * 1000.0 / (n_rutas * t)),
+                                         1000, f"{_pref}{m or ''}")
+                            elif t and t > 0:
+                                reportar(h, t, m or "")
+                            return True
+
+                        man = pipe.run(carp, on_progress=prog, on_avance=avance, export=exportar,
                                        output_dir=str(outdir) if exportar else None,
                                        manifest_path=str(manifiesto),
                                        workers=workers, cancelar=cancelar)
@@ -1117,8 +1193,14 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
                         acum["cancelado"] = True
                         break
                     pref = f"[{idx}/{n_rutas}] {carp.name or str(carp)} · " if n_rutas > 1 else ""
-                    def rep_carp(hecho, total, msg, _pref=pref):
-                        reportar(hecho, total, f"{_pref}{msg}" if _pref else msg)
+                    def rep_carp(hecho, total, msg, _pref=pref, _i=idx):
+                        # E09: cada carpeta ocupa su rebanada [(i-1)/N, i/N) en ‰ globales —
+                        # la barra ya no reinicia al pasar de [1/2] a [2/2].
+                        if n_rutas > 1 and total and total > 0:
+                            reportar(int((_i - 1) * 1000 / n_rutas + hecho * 1000.0 / (n_rutas * total)),
+                                     1000, f"{_pref}{msg}")
+                        else:
+                            reportar(hecho, total, f"{_pref}{msg}" if _pref else msg)
                     stats = registrar_carpeta(cat, carp, reportar=rep_carp, cancelar=cancelar)
                     acum["total"] += int(stats.get("total") or 0)
                     acum["registrados"] += int(stats.get("registrados") or 0)
@@ -1426,6 +1508,9 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
     def _construir_filtros_listar(self, f: dict, *, cat=None) -> tuple[list[str], list]:
         where: list = ["f.in_trash = ?"]
         args: list = [1 if f.get("papelera") else 0]
+        if not f.get("papelera") and not f.get("incluir_blur18"):
+            if f.get("ocultar_blur18") or self._blur18_ocultar_activo():
+                where.append("COALESCE(f.blur18, 0) = 0")
         q = str(f.get("q") or "").strip()
         if q:
             like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
@@ -1671,44 +1756,48 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
                         ids_ordenados = cached[1]
                         self._tematica_orden_cache = (cache_key, ids_ordenados, fast_key)
                     else:
-                        # Solo id y temática efectiva para construir el orden (evita traer f.* de toda la biblioteca).
-                        # Si hay búsqueda `q`, la temática que coincide exactamente (o parcialmente) con `q`
-                        # va PRIMERO; luego las temáticas personalizadas (`custom_tematicas`) y el resto.
+                        # Solo id y temática efectiva siguiendo el índice `mtime DESC, id DESC`
+                        # (sin temp B-Tree ni LEFT JOIN custom_tematicas por cada fila de 100k+).
+                        # Luego ordenamos en Python las ~20-100 claves únicas de temática.
                         q_busq = str(f.get("q") or "").strip().lower()
-                        extra_ord_args: list = []
-                        if q_busq:
-                            q_like = "%" + q_busq.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-                            orden_tema = (
-                                f"CASE WHEN ({_TEMATICA_EXPR}) IS NULL OR TRIM({_TEMATICA_EXPR})='' THEN 4 "
-                                f"WHEN LOWER(TRIM({_TEMATICA_EXPR})) = ? THEN 0 "
-                                f"WHEN LOWER(TRIM({_TEMATICA_EXPR})) LIKE ? ESCAPE '\\' THEN 1 "
-                                f"WHEN ct.id IS NOT NULL THEN 2 ELSE 3 END ASC, "
-                                f"({_TEMATICA_EXPR}) COLLATE NOCASE ASC, f.mtime DESC, f.id DESC"
-                            )
-                            extra_ord_args = [q_busq, q_like]
-                        else:
-                            orden_tema = (
-                                f"CASE WHEN ({_TEMATICA_EXPR}) IS NULL OR TRIM({_TEMATICA_EXPR})='' THEN 2 "
-                                f"WHEN ct.id IS NOT NULL THEN 0 ELSE 1 END ASC, "
-                                f"({_TEMATICA_EXPR}) COLLATE NOCASE ASC, f.mtime DESC, f.id DESC"
-                            )
+                        try:
+                            custom_set = {
+                                str(r["name"] or "").strip().lower()
+                                for r in cat.con.execute("SELECT name FROM custom_tematicas").fetchall()
+                                if r["name"]
+                            }
+                        except sqlite3.Error:
+                            custom_set = set()
                         sql_ids = (
                             f"SELECT f.id, {_TEMATICA_EXPR} AS tematica "
                             f"FROM files f "
                             f"LEFT JOIN analyses a ON a.file_id=f.id "
                             f"LEFT JOIN file_tematica_override o ON o.file_id=f.id "
-                            f"LEFT JOIN custom_tematicas ct ON LOWER(ct.name)=LOWER(TRIM({_TEMATICA_EXPR})) "
-                            f"WHERE {' AND '.join(where)} ORDER BY {orden_tema}"
+                            f"WHERE {' AND '.join(where)} ORDER BY f.mtime DESC, f.id DESC"
                         )
-                        rows_light = cat.con.execute(sql_ids, [*args, *extra_ord_args]).fetchall()
+                        rows_light = cat.con.execute(sql_ids, args).fetchall()
                         grupos: dict[str, list[int]] = {}
-                        orden_claves: list[str] = []
                         for r in rows_light:
                             clave = (r["tematica"] or "").strip()
-                            if clave not in grupos:
-                                grupos[clave] = []
-                                orden_claves.append(clave)
-                            grupos[clave].append(int(r["id"]))
+                            g = grupos.get(clave)
+                            if g is None:
+                                grupos[clave] = [int(r["id"])]
+                            else:
+                                g.append(int(r["id"]))
+
+                        def _prio_tema(cl: str) -> tuple[int, str]:
+                            cl_low = cl.lower()
+                            if not cl:
+                                return (4 if q_busq else 2, "")
+                            if q_busq:
+                                if cl_low == q_busq:
+                                    return (0, cl_low)
+                                if q_busq in cl_low:
+                                    return (1, cl_low)
+                                return (2 if cl_low in custom_set else 3, cl_low)
+                            return (0 if cl_low in custom_set else 1, cl_low)
+
+                        orden_claves = sorted(grupos.keys(), key=_prio_tema)
                         # Solo ordenar por similitud O(N^2) en grupos pequeños/medianos (<= 400)
                         # y acotar la carga total de embeddings (<= 6.000) para no colgar
                         # bibliotecas de 100k+ archivos donde un tema puede tener 20.000+ fotos.
@@ -1876,6 +1965,8 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
             "mtime": r["mtime"], "trash_at": r["trash_at"], "added_at": r["added_at"],
             "peso": int(r["size"]) if ("size" in claves and r["size"] is not None) else 0,
             "video": bool(r["is_video"]), "favorito": bool(r["favorite"]),
+            # B01: marca «+18» por archivo (solo presentación). Defensivo con fixtures viejos.
+            "blur18": bool(r["blur18"]) if "blur18" in claves else False,
             "ancho": r["width"], "alto": r["height"],
             "categoria": cat_ef,
             "tematica": cat_ef,
@@ -1943,10 +2034,11 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
                 "(SELECT COUNT(*) FROM tags) n_tg, "
                 "(SELECT COUNT(*) FROM persons) n_pe"
             ).fetchone()
+            ocultar_b18 = self._blur18_ocultar_activo()
             clave = (
                 int(st["n_f"]), int(st["n_tr"]), int(st["mx_f"]),
                 int(st["n_an"]), int(st["n_ov"]), float(st["mx_ov"]),
-                int(st["n_tg"]), int(st["n_pe"]),
+                int(st["n_tg"]), int(st["n_pe"]), ocultar_b18,
             )
             if cache is not None and cache[0] == clave:
                 self._facetas_cache = (clave, cache[1], firma)
@@ -1956,7 +2048,7 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
             # escanear 120k+ filas de `files` con doble LEFT JOIN en cada refresco.
             conteos: dict[str, int] = {}
             # Camino rápido solo-índice (idx_analyses_category): resta únicamente
-            # papelera y overrides en vez de hacer doble JOIN sobre toda la tabla files.
+            # papelera, overrides y (si está activo) archivos ocultos +18.
             for r in cat.con.execute(
                 "SELECT a.category AS c, COUNT(*) n FROM analyses a "
                 "WHERE a.category IS NOT NULL AND a.category != '' "
@@ -1965,20 +2057,22 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
                 c_txt = (r["c"] or "").strip()
                 if c_txt:
                     conteos[c_txt] = conteos.get(c_txt, 0) + int(r["n"])
-            if int(st["n_tr"]) > 0:
+            if int(st["n_tr"]) > 0 or ocultar_b18:
+                cond_excl = "f.in_trash=1 OR COALESCE(f.blur18, 0)!=0" if ocultar_b18 else "f.in_trash=1"
                 for r in cat.con.execute(
                     "SELECT a.category AS c, COUNT(*) n FROM files f "
                     "JOIN analyses a ON a.file_id=f.id "
-                    "WHERE f.in_trash=1 AND a.category IS NOT NULL AND a.category != '' "
+                    f"WHERE ({cond_excl}) AND a.category IS NOT NULL AND a.category != '' "
                     "GROUP BY a.category"
                 ):
                     c_txt = (r["c"] or "").strip()
                     if c_txt:
                         conteos[c_txt] = max(0, conteos.get(c_txt, 0) - int(r["n"]))
             if int(st["n_ov"]) > 0:
+                vis_f = "f.in_trash=0 AND COALESCE(f.blur18, 0)=0" if ocultar_b18 else "f.in_trash=0"
                 for r in cat.con.execute(
                     "SELECT a.category AS c, COUNT(*) n FROM file_tematica_override o "
-                    "JOIN files f ON f.id=o.file_id AND f.in_trash=0 "
+                    f"JOIN files f ON f.id=o.file_id AND {vis_f} "
                     "JOIN analyses a ON a.file_id=o.file_id "
                     "WHERE a.category IS NOT NULL AND a.category != '' "
                     "GROUP BY a.category"
@@ -1988,7 +2082,7 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
                         conteos[c_txt] = max(0, conteos.get(c_txt, 0) - int(r["n"]))
                 for r in cat.con.execute(
                     "SELECT o.tematica AS c, COUNT(*) n FROM file_tematica_override o "
-                    "JOIN files f ON f.id=o.file_id AND f.in_trash=0 "
+                    f"JOIN files f ON f.id=o.file_id AND {vis_f} "
                     "WHERE o.tematica IS NOT NULL AND TRIM(o.tematica) != '' "
                     "GROUP BY o.tematica"
                 ):
@@ -1998,24 +2092,39 @@ class Api(ApiMediaMixin, ApiOrganizacionMixin, ApiPersonasMixin, ApiDuplicadosMi
             top_cats = sorted(((c, n) for c, n in conteos.items() if n > 0), key=lambda kv: (-kv[1], kv[0].casefold()))[:12]
             out["categorias"] = [{"nombre": c, "n": n} for c, n in top_cats]
             if int(st["n_tg"]) > 0:
+                vis_f_tg = "f.in_trash=0 AND COALESCE(f.blur18, 0)=0" if ocultar_b18 else "f.in_trash=0"
                 for r in cat.con.execute(
                         "SELECT t.id, t.name, t.kind, COUNT(f.id) n FROM tags t "
                         "LEFT JOIN file_tags ft ON ft.tag_id=t.id "
-                        "LEFT JOIN files f ON f.id=ft.file_id AND f.in_trash=0 "
+                        f"LEFT JOIN files f ON f.id=ft.file_id AND {vis_f_tg} "
                         "GROUP BY t.id ORDER BY n DESC, t.name COLLATE NOCASE LIMIT 12"):
                     out["etiquetas"].append({"id": int(r["id"]), "nombre": r["name"],
                                              "tipo": r["kind"], "n": int(r["n"])})
-            # Solo top 12 personas (evita serializar ~1 MB con miles de personas al arrancar)
+            # Solo top 12 personas (evita serializar ~1 MB con miles de personas al arrancar).
+            # Si no hay nada en papelera ni ocultos +18, omitir el JOIN con `files` (4,8× más rápido).
             if int(st["n_pe"]) > 0:
-                for r in cat.con.execute(
-                    "SELECT p.id, p.name, COUNT(DISTINCT fl.file_id) AS n "
-                    "FROM persons p "
-                    "JOIN face_links fl ON fl.person_id=p.id AND fl.state != 'rejected' "
-                    "JOIN files f ON f.id=fl.file_id AND f.in_trash=0 "
-                    "GROUP BY p.id "
-                    "ORDER BY (p.name IS NULL) ASC, n DESC, p.id ASC "
-                    "LIMIT 12"
-                ):
+                if int(st["n_tr"]) == 0 and not ocultar_b18:
+                    sql_pers_fac = (
+                        "SELECT fl.person_id AS id, p.name, COUNT(DISTINCT fl.file_id) AS n "
+                        "FROM face_links fl "
+                        "JOIN persons p ON p.id=fl.person_id "
+                        "WHERE fl.person_id IS NOT NULL AND fl.state != 'rejected' "
+                        "GROUP BY fl.person_id "
+                        "ORDER BY (p.name IS NULL) ASC, n DESC, fl.person_id ASC "
+                        "LIMIT 12"
+                    )
+                else:
+                    vis_f_p = "f.in_trash=0 AND COALESCE(f.blur18, 0)=0" if ocultar_b18 else "f.in_trash=0"
+                    sql_pers_fac = (
+                        "SELECT p.id, p.name, COUNT(DISTINCT fl.file_id) AS n "
+                        "FROM persons p "
+                        "JOIN face_links fl ON fl.person_id=p.id AND fl.state != 'rejected' "
+                        f"JOIN files f ON f.id=fl.file_id AND {vis_f_p} "
+                        "GROUP BY p.id "
+                        "ORDER BY (p.name IS NULL) ASC, n DESC, p.id ASC "
+                        "LIMIT 12"
+                    )
+                for r in cat.con.execute(sql_pers_fac):
                     pid_i = int(r["id"])
                     out["personas"].append({
                         "id": pid_i,

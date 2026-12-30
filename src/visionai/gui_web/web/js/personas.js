@@ -36,19 +36,23 @@ function _resaltarTarjetaPersona(card) {
 function _tarjetaPersonaHtml(p) {
   const sel = S.persSel.has(p.id) ? " sel" : "";
   const ms = (S.pers.modoSel || S.persSel.size > 0) ? " modo-sel" : "";
+  // La foto de portada de Personas siempre se muestra nítida; el chip 18+ indica
+  // si sus fotos/vídeos tienen el modo blur activo.
+  const tieneBlur = !!(S.blur18Activo && p.blur18);
   const conteoTxt = _conteoPersonaTxt(p);
   const imgAttrs = typeof attrsThumbFace === "function"
     ? attrsThumbFace(p.portada_id, p.portada_bbox)
     : attrsThumb(p.portada_id);
+  const chip18 = tieneBlur ? `<span class="chip-18" aria-label="Blur +18 activo en sus archivos">18+</span>` : "";
   return `<div class="card-t glass pers-card${sel}${ms}" data-accion="persona-fotos" data-id="${p.id}" data-n="${esc(p.nombre)}" role="button" tabindex="0" title="Abrir archivos de ${esc(p.nombre)}">` +
-    `<div class="cover"><span class="cbx" data-accion="pers-sel" data-id="${p.id}" title="Seleccionar persona">${ic("check")}</span>${p.portada_id ? `<img ${imgAttrs} alt="">` : `<span class="ph-na">${ic("user")}</span>`}</div>` +
+    `<div class="cover"><span class="cbx" data-accion="pers-sel" data-id="${p.id}" title="Seleccionar persona">${ic("check")}</span>${p.portada_id ? `<img ${imgAttrs} alt="">` : `<span class="ph-na">${ic("user")}</span>`}${chip18}</div>` +
     `<div class="card-t-info"><b>${esc(p.nombre)}</b><span>${conteoTxt}</span></div>` +
     `<div class="card-t-acc">` +
     /* F22: mini-acciones con borde marcado (css) + aria-label propio: son
        icono-solo y el title no anuncia en NVDA ni existe en táctil. */
-    `<button class="mini" data-accion="persona-fusionar" data-id="${p.id}" data-n="${esc(p.nombre)}" title="Fusionar con otra persona (despliega buscador de personas)" aria-label="Fusionar a ${esc(p.nombre)} con otra persona">${ic("people")}</button>` +
+    `<button class="mini" data-accion="persona-fusionar" data-id="${p.id}" data-n="${esc(p.nombre)}" title="Fusionar con otra persona" aria-label="Fusionar a ${esc(p.nombre)} con otra persona">${ic("people")}</button>` +
     `<button class="mini" data-accion="persona-renombrar" data-id="${p.id}" data-n="${esc(p.nombre)}" title="Renombrar a esta persona" aria-label="Renombrar a ${esc(p.nombre)}">${ic("edit")}</button>` +
-    `<button class="mini danger" data-accion="persona-borrar" data-id="${p.id}" data-n="${esc(p.nombre)}" title="Eliminar a esta persona (sus fotos no se tocan)" aria-label="Eliminar a ${esc(p.nombre)}">${ic("trash")}</button>` +
+    `<button class="mini danger" data-accion="pers-abierta-no-persona" data-id="${p.id}" data-n="${esc(p.nombre)}" title="No es una persona (descarta sus rostros para que no vuelva a aparecer · Ctrl+Z)" aria-label="Marcar a ${esc(p.nombre)} como no es una persona">${ic("x")}</button>` +
     `</div></div>`;
 }
 
@@ -152,8 +156,16 @@ async function actualizarTarjetasPersonasEnSitio(idsEliminar = [], idsActualizar
       const sp = card.querySelector(".card-t-info span");
       if (sp) sp.textContent = _conteoPersonaTxt(p);
       card.querySelectorAll("[data-n]").forEach(el => { el.dataset.n = p.nombre; });
+      const tieneBlur = !!(S.blur18Activo && p.blur18);
+      if (card.classList) card.classList.remove("blur18");
       const cov = card.querySelector(".cover");
       if (cov) {
+        const chipAct = cov.querySelector(".chip-18");
+        if (tieneBlur && !chipAct) {
+          cov.insertAdjacentHTML("beforeend", `<span class="chip-18" aria-label="Blur +18 activo en sus archivos">18+</span>`);
+        } else if (!tieneBlur && chipAct) {
+          chipAct.remove();
+        }
         const imgAct = cov.querySelector("img");
         const naAct = cov.querySelector(".ph-na");
         if (p.portada_id) {
@@ -274,17 +286,27 @@ async function renderPersonas(vigente = () => S.vista === "personas") {
             ? sentinelHtml("persona", "pers-mas", S.pers.total - S.pers.items.length, "archivos")
             : "")
         ));
+    const pCacheAb = Array.isArray(S.pers.listaCache)
+      ? S.pers.listaCache.find(x => Number(x.id) === Number(pAb.id))
+      : null;
+    const todosBlurPers = S.pers.items.length > 0
+      ? (pCacheAb ? !!pCacheAb.blur18 : S.pers.items.every(it => !!it.blur18))
+      : !!(pCacheAb && pCacheAb.blur18);
     contAb.innerHTML =
       `<div class="greet carp-head"><div class="gtext">` +
       `<div class="carp-crumb"><button class="mini" data-accion="pers-volver">${ic("chevl")} Todas las personas</button>` +
       `<span class="cnt-pill">${num(S.pers.total)} foto${S.pers.total === 1 ? "" : "s"} / vídeo${S.pers.total === 1 ? "" : "s"}</span></div>` +
       `<h1>${esc(pAb.nombre)}</h1>` +
-      `<p>Fotos y vídeos donde aparece esta persona, sin salir de la pestaña Personas.</p></div>` +
+      `<p>Selecciona fotos para cambiarlas a otra persona, quitarlas de «${esc(pAb.nombre)}» o descartarlas como «no es persona».</p></div>` +
       `<div class="row-der">` +
       `<button class="btn sm" data-accion="persona-renombrar" data-id="${pAb.id}" data-n="${esc(pAb.nombre)}">${ic("edit")} Renombrar</button>` +
       `<button class="btn sm" data-accion="persona-fusionar" data-id="${pAb.id}" data-n="${esc(pAb.nombre)}">${ic("people")} Fusionar</button>` +
-      `<button class="btn sm danger" data-accion="pers-abierta-no-persona" data-id="${pAb.id}" data-n="${esc(pAb.nombre)}" title="Marcar todos sus rostros como «no es persona» (no volverá a aparecer al reagrupar) y eliminarla">${ic("x")} No es persona</button>` +
-      `<button class="btn sm danger" data-accion="persona-borrar" data-id="${pAb.id}" data-n="${esc(pAb.nombre)}" title="Quitar la identidad dejando sus rostros sin asignar">${ic("trash")} Eliminar</button>` +
+      `<button class="btn sm" data-accion="pers-abierta-blur18" data-id="${pAb.id}" data-n="${esc(pAb.nombre)}" aria-pressed="${todosBlurPers ? "true" : "false"}" title="Aplicar o quitar blur +18 en todas las fotos y vídeos de esta persona (Ctrl+Z para deshacer)">${ic("eye")} ${todosBlurPers ? "Quitar blur" : "Blur +18"}</button>` +
+      `<button class="btn sm danger" data-accion="pers-abierta-no-persona" data-id="${pAb.id}" data-n="${esc(pAb.nombre)}" title="Descarta todos sus rostros como falsos positivos para que no vuelva a aparecer (Ctrl+Z para deshacer)">${ic("x")} No es persona</button>` +
+      `<span class="dd"><button class="btn sm dd-btn" data-accion="dd-orden" aria-haspopup="menu" aria-expanded="false" title="Más acciones sobre esta persona" aria-label="Más acciones sobre ${esc(pAb.nombre)}">${ic("chev")}</button>` +
+      `<div class="dd-menu" role="menu" hidden>` +
+      `<button class="dd-opt danger" role="menuitem" data-accion="persona-borrar" data-id="${pAb.id}" data-n="${esc(pAb.nombre)}" title="Borra el nombre/grupo dejando los rostros sin asignar para volver a agruparlos (sus fotos nunca se borran)">${ic("trash")} Desagrupar (dejar sin nombre)</button>` +
+      `</div></span>` +
       `</div></div>` +
       `<div class="filtros">` +
       `<button class="chip ${pf.favorito ? "on" : ""}" data-accion="pers-fil-fav">${ic("heart")} Favoritas</button>` +
@@ -306,6 +328,20 @@ async function renderPersonas(vigente = () => S.vista === "personas") {
       window.VisionAIScroll.actualizar(contAb, true);
     }
     observarThumbs(contAb);
+    return;
+  }
+
+  // Si el índice de Personas ya está montado y no está marcado sucio, reutilizarlo
+  // sin re-serializar ni re-pintar miles de tarjetas al cambiar de pestaña.
+  const contIndPrev = $("#persIndiceVista");
+  const contAbPrev = $("#persAbiertaVista");
+  const suciaPers = !!(S.vistasSucias && S.vistasSucias.has("personas"));
+  if (!suciaPers && contIndPrev && contIndPrev.children && contIndPrev.children.length > 0
+      && Array.isArray(S.pers.listaCache) && S.pers.listaCache.length > 0) {
+    if (contAbPrev) contAbPrev.hidden = true;
+    contIndPrev.hidden = false;
+    pintaSelPers();
+    if (window.VisionAIVirtual) window.VisionAIVirtual.actualizarVista(contIndPrev, true);
     return;
   }
 

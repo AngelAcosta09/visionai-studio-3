@@ -33,7 +33,14 @@ namespace VisionAILauncher
             Application.SetCompatibleTextRenderingDefault(false);
 
             string baseDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
-            string pythonw = Path.Combine(baseDir, ".venv", "Scripts", "pythonw.exe");
+            // Saturn.exe = copia del pythonw.exe base dentro de .venv\Scripts (la crea
+            // setup_env.ps1). Al ejecutarse con ese nombre de imagen, el Administrador
+            // de tareas muestra «Saturn» en lugar de «pythonw». El pyvenv.cfg del venv
+            // (en la carpeta padre) mantiene el prefijo y site-packages correctos.
+            string pythonwSaturn = Path.Combine(baseDir, ".venv", "Scripts", "Saturn.exe");
+            string pythonw = File.Exists(pythonwSaturn)
+                ? pythonwSaturn
+                : Path.Combine(baseDir, ".venv", "Scripts", "pythonw.exe");
             string launcherPy = Path.Combine(baseDir, "launcher.pyw");
             string setupPs1 = Path.Combine(baseDir, "installer", "setup_env.ps1");
 

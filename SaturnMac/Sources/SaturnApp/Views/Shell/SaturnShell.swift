@@ -1,37 +1,29 @@
 import AppKit
 import SwiftUI
+import SaturnCore
 import SaturnDesign
+import SaturnRemote
 
-// Hito M3 (§7): shell nativo de macOS. Sidebar colapsable con las 9 secciones oficiales,
-// barra superior con búsqueda (Cmd+K), selector de tema/modo, botón deshacer (Cmd+Z) e
-// historial de navegación por botones y botones laterales del ratón.
-//
-// Botones laterales del ratón: `otherMouseDown` llega como NSEvent con buttonNumber 3 =
-// Atrás y 4 = Adelante (mapeo verificado contra tao #1434, probado en macOS 27 arm64, y la
-// referencia de Apple en game-porting-toolkit). Nota: algunos drivers (p. ej. Logi Options+)
-// envían estos botones como gestos de swipe en vez de eventos; la aceptación final se hace
-// con ratón físico.
+// Shell nativo de macOS: sidebar colapsable con las 9 secciones oficiales, barra superior
+// con búsqueda (Cmd+K), indicador/menú de conexión con servidor Saturn, selector de origen
+// (Solo local / Local + Servidor / Solo servidor), apariencia, deshacer (Cmd+Z) e historial
+// con botones laterales del ratón.
 
-/// Puente de color compartido por todas las vistas del Shell de este módulo (era privado
-/// en la demo M0).
+/// Puente de color compartido por todas las vistas del Shell de este módulo.
 extension RGB {
     var color: Color { Color(red: r, green: g, blue: b) }
 }
 
 struct SaturnShell: View {
-    /// Hook de deshacer (§7): el cableado real llega con la integración del catálogo;
-    /// mientras tanto se queda en nil y el botón aparece deshabilitado.
     var onUndo: (() -> Void)? = nil
 
+    @StateObject private var appState = SaturnAppState()
     @State private var kind: ThemeKind = SaturnTheme.defaultSelection.kind
     @State private var mode: AppearanceMode = SaturnTheme.defaultSelection.mode
-    /// Historial de navegación (Atrás/Adelante + botones laterales del ratón).
     @State private var history: [SidebarSection] = [.gallery]
     @State private var historyIndex = 0
-    @State private var searchText = ""
     @FocusState private var searchFocused: Bool
 
-    // Estado por vista de la galería (barra de tamaño independiente, §7 M3).
     @State private var galleryMode: GalleryGridMode = .masonry
     @State private var galleryTileWidth: CGFloat = GalleryTilePreset.m.targetWidth
     @State private var selection: [String] = []
@@ -56,14 +48,24 @@ struct SaturnShell: View {
                     .background(themedBackground(p, hyperGlassVeil: 0.6))
             }
         }
-        // Monitor de tamaño cero siempre montado: los botones laterales del ratón
-        // navegan el historial sea cual sea la vista o el tema activos.
         .background {
             MouseNavigationMonitor(onSideButton: handleSideButton)
                 .frame(width: 0, height: 0)
         }
-        // Los 5 temas tienen su propio claro/oscuro independiente del sistema (§5).
         .preferredColorScheme(mode == .dark ? .dark : .light)
+        .sheet(isPresented: $appState.showConnectSheet) {
+            RemoteConnectSheet(palette: p, appState: appState)
+        }
+        .overlay {
+            if appState.activeViewerItemID != nil {
+                MediaViewerOverlay(palette: p, appState: appState)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.16), value: appState.activeViewerItemID != nil)
+        .task {
+            await appState.bootstrap()
+        }
     }
 
     // MARK: - Sidebar
@@ -77,22 +79,26 @@ struct SaturnShell: View {
         .listStyle(.sidebar)
     }
 
-    /// Selección que alimenta al historial: elegir sección trunca el forward y empuja.
+    private func navigate(to section: SidebarSection) {
+        guard section != currentSection else { return }
+        if historyIndex < history.count - 1 {
+            history.removeSubrange((historyIndex + 1)...)
+        }
+        history.append(section)
+        historyIndex = history.count - 1
+    }
+
     private var sectionSelection: Binding<SidebarSection?> {
         Binding(
             get: { currentSection },
             set: { newValue in
-                guard let newValue, newValue != currentSection else { return }
-                if historyIndex < history.count - 1 {
-                    history.removeSubrange((historyIndex + 1)...)
-                }
-                history.append(newValue)
-                historyIndex = history.count - 1
+                guard let newValue else { return }
+                navigate(to: newValue)
             }
         )
     }
 
-    // MARK: - Barra superior (§7 M3: búsqueda, apariencia, deshacer)
+    // MARK: - Barra superior
 
     private func topBar(_ p: ThemePalette) -> some View {
         ZStack {
@@ -104,6 +110,8 @@ struct SaturnShell: View {
                 searchField(p)
 
                 Spacer(minLength: 12)
+
+                serverStatusControl(p)
 
                 Button(action: { onUndo?() }) {
                     Image(systemName: "arrow.uturn.backward")
@@ -120,6 +128,73 @@ struct SaturnShell: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
         }
+    }
+
+    private func serverStatusControl(_ p: ThemePalette) -> some View {
+        Menu {
+            if let srv = appState.connectedServer {
+                Text("Conectado a \(srv.serverName)")
+                Text(srv.baseURL)
+                Divider()
+            }
+            Section("Origen de galería") {
+                ForEach(GallerySourceMode.allCases) { option in
+                    Button {
+                        Task { await appState.setSourceMode(option) }
+                    } label: {
+                        if appState.sourceMode == option {
+                            Label(option.displayName, systemImage: "checkmark")
+                        } else {
+                            Label(option.displayName, systemImage: option.systemImage)
+                        }
+                    }
+                }
+            }
+            Divider()
+            Button {
+                appState.showConnectSheet = true
+            } label: {
+                Label(
+                    appState.connectedServer == nil ? "Conectar a otro Saturn…" : "Cambiar servidor Saturn…",
+                    systemImage: "link"
+                )
+            }
+            Button {
+                navigate(to: .settings)
+            } label: {
+                Label("Ajustes de servidor…", systemImage: "gearshape")
+            }
+            if appState.connectedServer != nil {
+                Button(role: .destructive) {
+                    Task { await appState.disconnectServer() }
+                } label: {
+                    Label("Desconectar", systemImage: "wifi.slash")
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(appState.connectedServer != nil ? Color.green : p.mu.color.opacity(0.6))
+                    .frame(width: 7, height: 7)
+                Text(serverPillTitle)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(p.tx.color)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(Capsule().fill(p.mu.color.opacity(0.15)))
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("Estado de conexión con otro servidor Saturn y modo de galería")
+    }
+
+    private var serverPillTitle: String {
+        if let srv = appState.connectedServer {
+            return "\(srv.serverName) · \(appState.sourceMode.shortLabel)"
+        }
+        return "Local · Conectar"
     }
 
     private func navButton(
@@ -145,10 +220,25 @@ struct SaturnShell: View {
             .foregroundStyle(p.mu.color)
             .keyboardShortcut("k", modifiers: .command)
 
-            TextField("Buscar en Saturn", text: $searchText)
+            TextField("Buscar en Saturn", text: $appState.searchText)
                 .textFieldStyle(.plain)
                 .font(.system(size: 12))
                 .focused($searchFocused)
+                .onChange(of: appState.searchText) { _, _ in
+                    appState.scheduleSearchRefresh()
+                }
+
+            if !appState.searchText.isEmpty {
+                Button {
+                    appState.searchText = ""
+                    Task { await appState.refreshGallery() }
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(p.mu.color)
+                }
+                .buttonStyle(.plain)
+            }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
@@ -183,14 +273,25 @@ struct SaturnShell: View {
         switch currentSection {
         case .gallery:
             GalleryScreen(
-                palette: p, mode: $galleryMode, tileWidth: $galleryTileWidth, selection: $selection)
+                palette: p,
+                appState: appState,
+                mode: $galleryMode,
+                tileWidth: $galleryTileWidth,
+                selection: $selection,
+                onOpenSettings: { navigate(to: .settings) }
+            )
+        case .settings:
+            SettingsScreen(
+                palette: p,
+                appState: appState,
+                themeKind: $kind,
+                appearanceMode: $mode
+            )
         default:
             SectionPlaceholder(section: currentSection, palette: p)
         }
     }
 
-    /// Fondo del área de contenido y de la barra superior: color sólido del tema salvo en
-    /// HyperGlass (§5), donde el desenfoque NSVisualEffectView asoma a través del velo.
     @ViewBuilder
     private func themedBackground(_ p: ThemePalette, hyperGlassVeil: Double) -> some View {
         if kind == .hyperGlass {
@@ -203,7 +304,6 @@ struct SaturnShell: View {
         }
     }
 
-    /// Botones laterales del ratón: 3 = Atrás, 4 = Adelante (verificado, ver cabecera).
     private func handleSideButton(_ buttonNumber: Int) {
         switch buttonNumber {
         case 3 where canGoBack: historyIndex -= 1
@@ -213,7 +313,6 @@ struct SaturnShell: View {
     }
 }
 
-/// Placeholder para secciones que aún no tienen vista propia (§7 las asigna a hitos posteriores).
 private struct SectionPlaceholder: View {
     let section: SidebarSection
     let palette: ThemePalette
@@ -238,11 +337,8 @@ private struct SectionPlaceholder: View {
     }
 }
 
-// MARK: - Soporte HyperGlass y ratón (§7 M3)
+// MARK: - Soporte HyperGlass y ratón
 
-/// Glass para el tema HyperGlass (§5/§7). La ventana sigue opaca en este hito; cuando sea
-/// translúcida (pase visual de rendimiento, M8) el desenfoque mostrará el escritorio detrás.
-/// Mientras tanto degrada con elegancia: vibrancy sutil del material bajo el velo del tema.
 struct HyperGlassBackground: NSViewRepresentable {
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
@@ -261,9 +357,6 @@ struct HyperGlassBackground: NSViewRepresentable {
     }
 }
 
-/// Monitor de tamaño cero siempre montado en el shell (vía `.background`): captura los
-/// botones laterales del ratón aunque el foco esté en otra vista. Los monitores locales de
-/// NSEvent corren en el main thread, así que mutan el historial @State directamente.
 struct MouseNavigationMonitor: NSViewRepresentable {
     var onSideButton: ((Int) -> Void)?
 
@@ -295,11 +388,10 @@ struct MouseNavigationMonitor: NSViewRepresentable {
         func start() {
             guard monitor == nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .otherMouseDown) { [weak self] event in
-                // 3 = Atrás, 4 = Adelante (mapeo verificado; ver cabecera del fichero).
                 guard let handler = self?.handler else { return event }
                 guard event.buttonNumber == 3 || event.buttonNumber == 4 else { return event }
                 handler(event.buttonNumber)
-                return nil // se traga: el botón ya quedó consumido por la navegación.
+                return nil
             }
         }
 

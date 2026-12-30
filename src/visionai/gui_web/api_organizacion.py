@@ -206,6 +206,74 @@ class ApiOrganizacionMixin:
                 )
         return {"ok": True, "n": n}
 
+    def blur18_marcar(self, ids, valor) -> dict:
+        """B01: marca/quita el blur «+18» en lote. Solo presentación (CSS); los originales
+        y las miniaturas en caché nunca se tocan. Deshacible con Ctrl+Z."""
+        lista = list(dict.fromkeys(int(i) for i in (ids or [])))
+        nuevo = bool(valor)
+        with self._cat() as cat:
+            cambios = []
+            for i in range(0, len(lista), 900):
+                lote = lista[i:i + 900]
+                ph = ",".join("?" * len(lote))
+                for r in cat.con.execute(
+                    f"SELECT id, blur18 FROM files WHERE id IN ({ph})", lote
+                ).fetchall():
+                    prev = bool(r["blur18"])
+                    if prev != nuevo:
+                        cambios.append({"file_id": int(r["id"]), "prev": prev})
+            n = cat.set_blur18(lista, nuevo)
+            if cambios:
+                cat.record_correction(
+                    "blur18_batch",
+                    payload={"cambios": cambios, "valor": nuevo},
+                )
+        self._invalidar_caches_catalogo(limpiar_dups=False)
+        return {"ok": True, "n": n, "valor": nuevo}
+
+    def blur18_marcar_personas(self, person_ids, valor) -> dict:
+        """B01: marca o quita el blur «+18» en todos los archivos activos asociados
+        a una o varias personas. Un solo registro «Deshacer» (Ctrl+Z) lo revierte."""
+        pids = sorted({int(p) for p in (person_ids or []) if p is not None})
+        nuevo = bool(valor)
+        if not pids:
+            return {"ok": True, "n": 0, "valor": nuevo, "personas": 0}
+        file_ids: list[int] = []
+        vistos: set[int] = set()
+        with self._cat() as cat:
+            for i in range(0, len(pids), 900):
+                lote = pids[i:i + 900]
+                ph = ",".join("?" * len(lote))
+                for r in cat.con.execute(
+                    f"SELECT DISTINCT fl.file_id "
+                    f"FROM face_links fl "
+                    f"JOIN files f ON f.id = fl.file_id "
+                    f"WHERE fl.person_id IN ({ph}) AND fl.state != 'rejected' AND f.in_trash = 0",
+                    lote,
+                ).fetchall():
+                    fid = int(r["file_id"])
+                    if fid not in vistos:
+                        vistos.add(fid)
+                        file_ids.append(fid)
+        res = self.blur18_marcar(file_ids, nuevo)
+        res["personas"] = len(pids)
+        return res
+
+    def blur18_marcar_carpetas(self, rutas_carpetas=None, rutas_archivos=None, valor=True) -> dict:
+        """B01: marca o quita el blur «+18» en todos los archivos activos (recursivamente)
+        de una o varias carpetas vinculadas y/o archivos sueltos. Deshacible con Ctrl+Z."""
+        nuevo = bool(valor)
+        carps = [str(r) for r in (rutas_carpetas or []) if r]
+        archs = [str(r) for r in (rutas_archivos or []) if r]
+        if not carps and not archs:
+            return {"ok": True, "n": 0, "valor": nuevo, "carpetas": 0, "archivos": 0}
+        res_ids = self.gestor_resolver_ids(archs, carps)
+        ids = (res_ids.get("ids") or []) if isinstance(res_ids, dict) else []
+        res = self.blur18_marcar(ids, nuevo)
+        res["carpetas"] = len(carps)
+        res["archivos"] = len(archs)
+        return res
+
     def papelera(self, ids) -> dict:
         lista = list(dict.fromkeys(int(i) for i in (ids or [])))
         with self._cat() as cat:
@@ -365,7 +433,7 @@ class ApiOrganizacionMixin:
             if ids is None:
                 ids = [int(r["id"]) for r in cat.list_trash()]
             total = len(ids)
-            if reportar:
+            if reportar and total > 0:  # E07: papelera vacía no debe emitir 0/0 («4 %» falso)
                 reportar(0, total, f"Verificando y borrando {total} archivo(s) del disco…")
             # Prefetch de metadatos en lotes (evita N consultas SELECT individuales)
             filas_map: dict[int, sqlite3.Row] = {}
@@ -514,7 +582,7 @@ class ApiOrganizacionMixin:
 
         if borrados:
             self._invalidar_caches_catalogo()
-        if reportar:
+        if reportar and ids:  # E07: sin ids no hay evento que emitir (nada de 0/0)
             reportar(len(borrados), len(ids), "Vaciado finalizado")
         if fallidos or pendientes_catalogo:
             n_mod = sum(1 for x in fallidos if x["motivo"] in ("archivo_modificado", "archivo_reemplazado", "identidad_desconocida"))
@@ -611,18 +679,33 @@ class ApiOrganizacionMixin:
             self._papelera_bg_lock = bg_lock
         bg_estado = getattr(self, "_papelera_bg_estado", None)
         if bg_estado is None:
-            bg_estado = {"activa": False, "ultimo_resultado": None}
+            # E08: el estado incluye el avance en vivo para que la UI lo sondee con
+            # papelera_estado_vaciado() y avise al terminar (o si falla).
+            bg_estado = {"activa": False, "ultimo_resultado": None,
+                         "hecho": 0, "total": 0, "mensaje": ""}
             self._papelera_bg_estado = bg_estado
         with bg_lock:
             if bg_estado["activa"]:
                 return {"ok": False, "mensaje": "Ya se está vaciando la papelera."}
             bg_estado["activa"] = True
             bg_estado["ultimo_resultado"] = None
+            bg_estado["hecho"], bg_estado["total"], bg_estado["mensaje"] = 0, 0, ""
+
+        def _report_bg(h, t, m=""):
+            with bg_lock:
+                try:
+                    bg_estado["hecho"] = int(h)
+                    bg_estado["total"] = max(int(t or 0), 0)
+                except (TypeError, ValueError):
+                    pass
+                if m:
+                    bg_estado["mensaje"] = str(m)
 
         def _bg():
             res_bg = None
             try:
-                res_bg = self._borrar_lote_papelera(ids=ids_norm, firma=firma)
+                res_bg = self._borrar_lote_papelera(ids=ids_norm, firma=firma,
+                                                    reportar=_report_bg, cancelar=None)
             except Exception as exc:
                 res_bg = {"ok": False, "borrados": [], "fallidos": [], "pendientes_catalogo": [],
                           "mensaje": f"Error al vaciar papelera: {exc}"}
@@ -661,7 +744,7 @@ class ApiOrganizacionMixin:
                 kind = corr["kind"]
                 if kind not in (
                     "face_assign", "face_reject", "tag_batch", "person_merge",
-                    "tematica_override", "trash_batch", "favorite_batch",
+                    "tematica_override", "trash_batch", "favorite_batch", "blur18_batch",
                 ):
                     cat.con.rollback()
                     return {"ok": False, "mensaje": f"Corrección no reconocida ({kind})."}
@@ -741,6 +824,13 @@ class ApiOrganizacionMixin:
                             (1 if c.get("prev") else 0, int(c["file_id"])),
                         )
                     msg = "Cambio de favoritos deshecho."
+                elif kind == "blur18_batch":
+                    for c in cambios:
+                        cat.con.execute(
+                            "UPDATE files SET blur18=? WHERE id=?",
+                            (1 if c.get("prev") else 0, int(c["file_id"])),
+                        )
+                    msg = "Cambio de marca +18 deshecho."
                 else:
                     origenes = payload.get("origenes")
                     if not origenes:
@@ -833,16 +923,25 @@ class ApiOrganizacionMixin:
 
     # --- álbumes (ALB) -------------------------------------------------------------------
     def albums_lista(self) -> list:
+        ocultar_b18 = hasattr(self, "_blur18_ocultar_activo") and self._blur18_ocultar_activo()
+        vis_f = "f.in_trash=0 AND COALESCE(f.blur18, 0)=0" if ocultar_b18 else "f.in_trash=0"
+        vis_f2 = "f2.in_trash=0 AND COALESCE(f2.blur18, 0)=0" if ocultar_b18 else "f2.in_trash=0"
         with self._cat() as cat:
             filas = cat.con.execute(
-                "SELECT a.id, a.name, a.cover_file_id, COUNT(DISTINCT f.id) n, "
+                "SELECT a.id, a.name, a.cover_file_id, "
+                "CASE WHEN fc.id IS NOT NULL AND fc.in_trash=0 AND (NOT ? OR COALESCE(fc.blur18, 0)=0) THEN a.cover_file_id END AS cover_ok, "
+                "COUNT(DISTINCT f.id) n, "
                 "(SELECT af2.file_id FROM album_files af2 JOIN files f2 ON f2.id=af2.file_id "
-                " WHERE af2.album_id=a.id AND f2.in_trash=0 ORDER BY af2.file_id LIMIT 1) AS primera "
-                "FROM albums a LEFT JOIN album_files af ON af.album_id=a.id "
-                "LEFT JOIN files f ON f.id=af.file_id AND f.in_trash=0 "
-                "GROUP BY a.id ORDER BY a.name COLLATE NOCASE").fetchall()
+                f" WHERE af2.album_id=a.id AND {vis_f2} ORDER BY af2.file_id LIMIT 1) AS primera "
+                "FROM albums a "
+                "LEFT JOIN files fc ON fc.id=a.cover_file_id "
+                "LEFT JOIN album_files af ON af.album_id=a.id "
+                f"LEFT JOIN files f ON f.id=af.file_id AND {vis_f} "
+                "GROUP BY a.id ORDER BY a.name COLLATE NOCASE",
+                (1 if ocultar_b18 else 0,),
+            ).fetchall()
         return [{"id": int(r["id"]), "nombre": r["name"], "n": int(r["n"]),
-                 "portada_id": r["cover_file_id"] or r["primera"]} for r in filas]
+                 "portada_id": r["cover_ok"] or r["primera"]} for r in filas]
 
     def album_crear(self, nombre) -> dict:
         nombre = str(nombre or "").strip()
@@ -918,10 +1017,11 @@ class ApiOrganizacionMixin:
             alb = cat.con.execute("SELECT id, name FROM albums WHERE id=?", (aid,)).fetchone()
             if alb is None:
                 return {"ok": False, "mensaje": "Ese álbum ya no existe."}
+            b18_cond = " AND COALESCE(f.blur18, 0) = 0" if self._blur18_ocultar_activo() else ""
             filas = cat.con.execute(
                 "SELECT f.id, f.path, f.is_video, f.width, f.height, f.duration, f.size "
                 "FROM album_files af JOIN files f ON f.id=af.file_id "
-                "WHERE af.album_id=? AND f.in_trash=0 ORDER BY f.mtime DESC, f.id DESC",
+                f"WHERE af.album_id=? AND f.in_trash=0{b18_cond} ORDER BY f.mtime DESC, f.id DESC",
                 (aid,),
             ).fetchall()
         archivos = [{

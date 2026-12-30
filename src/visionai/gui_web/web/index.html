@@ -21,10 +21,10 @@
 <link rel="icon" type="image/png" href="assets/visionai.png">
 <link rel="apple-touch-icon" href="assets/visionai.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="app.css?v=20261227c">
-<link rel="stylesheet" href="css/themes.css?v=20261227c">
-<link rel="stylesheet" href="css/mobile.css?v=20261227c">
-<link rel="stylesheet" href="css/apariencia.css?v=20261227c">
+<link rel="stylesheet" href="app.css?v=20261229h">
+<link rel="stylesheet" href="css/themes.css?v=20261229h">
+<link rel="stylesheet" href="css/mobile.css?v=20261229a">
+<link rel="stylesheet" href="css/apariencia.css?v=20261229a">
 </head>
 <body data-th="aurora" class="arrancando">
 <script>
@@ -37,6 +37,7 @@
     if (th === "glass") th = "hyperglass";
     var md = window.localStorage && localStorage.getItem("visionai_modo");
     var cn = window.localStorage && localStorage.getItem("visionai_chrome_nativo");
+    var bi = window.localStorage && localStorage.getItem("visionai_barra_integrada");
     var col = window.localStorage && localStorage.getItem("visionai_nav_colapsada");
     var rcol = window.localStorage && localStorage.getItem("visionai_right_colapsada");
     if (th) b.dataset.th = th;
@@ -44,6 +45,7 @@
     if (cn === "1" || (cn === null && navigator.platform && navigator.platform.indexOf("Win") === 0)) {
       b.classList.add("chrome-nativo");
     }
+    if (bi === "1") b.classList.add("chrome-integrado");
     if (col !== "0") b.classList.add("nav-colapsada");
     if (rcol !== "0") b.classList.add("right-colapsada");
     if (window.innerWidth && window.innerWidth <= 768) b.classList.add("modo-movil");
@@ -106,32 +108,30 @@
     <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5.5M11.5 6l-6 6 6 6"/></symbol>
     <symbol id="i-salir" viewBox="0 0 24 24"><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2z"/><path d="M12 16.5V4.5M8.5 8 12 4.5 15.5 8"/></symbol>
     <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 9.5h.01M9.5 9.5h.01M13 9.5h.01M16.5 9.5h.01M6 13h.01M9.5 13h.01M13 13h.01M16.5 13h.01M7.5 16h9"/></symbol>
+    <symbol id="i-zoom-in" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21M10.5 7.5v6M7.5 10.5h6"/></symbol>
+    <symbol id="i-zoom-out" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21M7.5 10.5h6"/></symbol>
   </defs>
 </svg>
 
-<!-- ============ BARRA DE TÍTULO INTEGRADA (mockup 5) ============
-     La ventana es frameless: esta barra es el chrome. `.tbar-drag` es la
-     ÚNICA región arrastrable (pywebview: .pywebview-drag-region); los botones
-     de ventana y el acceso rápido de búsqueda quedan FUERA de ella (no-drag
-     real: nunca arrastran la ventana y siempre son clicables). Doble clic en
-     la región maximiza/restaura. -->
-<div class="tbar" id="tbar">
-  <div class="tbar-drag pywebview-drag-region" id="tbarDrag" title="Arrastra para mover la ventana · doble clic para maximizar">
-    <span class="orb-sm" aria-hidden="true"></span>
-    <span class="ttl">Saturn</span>
-    <span class="kbd" data-accion="focar-buscar" title="Buscar (Ctrl+K)">Ctrl K&ensp;Buscar</span>
-    <!-- F28: los atajos dejaron de vivir solo en comentarios del código —
-         acceso discreto al diálogo «?» (también se abre con la tecla ?). -->
-    <span class="kbd" data-accion="atajos" role="button" tabindex="0" title="Atajos de teclado (pulsa ?)">?&ensp;Atajos</span>
-  </div>
-  <span class="caps">
-    <button class="cap" data-accion="win-min" aria-label="Minimizar" title="Minimizar"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8"/></svg></button>
-    <button class="cap" data-accion="win-max" aria-label="Maximizar o restaurar" title="Maximizar / restaurar"><svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="0.8"/></svg></button>
-    <button class="cap close" data-accion="win-cerrar" aria-label="Cerrar" title="Cerrar"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="m2.5 2.5 7 7M9.5 2.5l-7 7"/></svg></button>
-  </span>
-</div>
-
 <div class="app">
+  <!-- ============ BARRA DE TÍTULO INTEGRADA DENTRO DE .app ============
+       Al vivir dentro de .app, el fondo del tema (malla Aurora, rejilla
+       Vaporwave, grano Horror Neo, cristal GPU HyperGlass) fluye continuo
+       hasta y = 0 sin ningún corte plano superior. -->
+  <div class="tbar" id="tbar">
+    <div class="tbar-drag pywebview-drag-region" id="tbarDrag" title="Arrastra para mover la ventana · doble clic para maximizar">
+      <span class="orb-sm" aria-hidden="true"></span>
+      <span class="ttl">Saturn</span>
+      <span class="kbd" data-accion="focar-buscar" title="Buscar (Ctrl+K)">Ctrl K&ensp;Buscar</span>
+      <span class="kbd" data-accion="atajos" role="button" tabindex="0" title="Atajos de teclado (pulsa ?)">?&ensp;Atajos</span>
+    </div>
+    <span class="caps">
+      <button class="cap" data-accion="win-min" aria-label="Minimizar" title="Minimizar"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8"/></svg></button>
+      <button class="cap" data-accion="win-max" aria-label="Maximizar o restaurar" title="Maximizar / restaurar"><svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="0.8"/></svg></button>
+      <button class="cap close" data-accion="win-cerrar" aria-label="Cerrar" title="Cerrar"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="m2.5 2.5 7 7M9.5 2.5l-7 7"/></svg></button>
+    </span>
+  </div>
+
   <!-- ============ BARRA LATERAL ============ -->
   <aside class="col-side glass">
     <div class="side-head">
@@ -244,16 +244,19 @@
       <span class="sb-sep" aria-hidden="true"></span>
       <button class="mini" data-accion="sel-todo" aria-label="Seleccionar todo" title="Seleccionar todo"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg><span class="sb-t">Seleccionar todo</span></button>
       <button class="mini" data-accion="fav" aria-label="Marcar la selección como favorita" title="Marcar como favorita"><svg class="ic" aria-hidden="true"><use href="#i-heart"/></svg><span class="sb-t">Favorito</span></button>
+      <button class="mini" data-accion="blur18-sel" id="btnSelBlur18" aria-pressed="false" aria-label="Marcar o desmarcar la selección con blur +18 (difuminado de presentación)" title="Difuminar la selección (+18). Marca manual de presentación: no toca los archivos. Reversible con Ctrl+Z."><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg><span class="sb-t" id="selBlurTxt">Blur +18</span></button>
       <button class="mini danger" data-accion="papelera" aria-label="Mover la selección a la papelera, recuperable durante 30 días" title="Mover a la papelera"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg><span class="sb-t">Papelera</span></button>
       <span class="dd">
-        <button class="mini" data-accion="sel-menu-persona" id="btnSelMenuPersona" aria-haspopup="menu" aria-expanded="false" aria-controls="selMenuPersona" aria-label="Persona: rostros de la selección" title="Persona: asignar, rechazar o fijar las personas de la selección"><svg class="ic" aria-hidden="true"><use href="#i-people"/></svg><span class="sb-t">Persona</span><svg class="ic sb-chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
+        <button class="mini" data-accion="sel-menu-persona" id="btnSelMenuPersona" aria-haspopup="menu" aria-expanded="false" aria-controls="selMenuPersona" aria-label="Persona: rostros de la selección" title="Persona: asignar, cambiar, quitar o descartar rostros"><svg class="ic" aria-hidden="true"><use href="#i-people"/></svg><span class="sb-t">Persona</span><svg class="ic sb-chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
         <div class="dd-menu up" id="selMenuPersona" role="menu" aria-label="Persona" hidden>
-          <span class="dd-grp" aria-hidden="true">Rostros</span>
-          <button class="dd-opt" role="menuitem" data-accion="pers-foto-reasignar" id="btnSelCambiarPersona" aria-label="Cambiar estas fotos a otra persona" title="Mover los archivos seleccionados a otra persona (se puede deshacer con Ctrl+Z)" hidden><svg class="ic" aria-hidden="true"><use href="#i-people"/></svg> Cambiar a otra persona…</button>
-          <button class="dd-opt danger" role="menuitem" data-accion="pers-foto-rechazar" id="btnSelNoPertenece" aria-label="Indicar que no pertenece a esta persona" title="Quitar de esta persona (se puede deshacer con Ctrl+Z)" hidden><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg> <span id="selNoPertTxt">Quitar de esta persona</span></button>
-          <button class="dd-opt" role="menuitem" data-accion="cara-fijar-personas" aria-label="Indicar exactamente qué persona o personas aparecen en la selección y quitar las demás"><svg class="ic" aria-hidden="true"><use href="#i-people"/></svg> Solo estas personas…</button>
-          <button class="dd-opt" role="menuitem" data-accion="cara-asignar" aria-label="Asignar los rostros de la selección a una persona"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg> Asignar a persona</button>
-          <button class="dd-opt" role="menuitem" data-accion="cara-rechazar" aria-label="Marcar los rostros de la selección como que no pertenecen a una persona"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg> «No pertenece»</button>
+          <span class="dd-grp" aria-hidden="true">Asignar</span>
+          <button class="dd-opt" role="menuitem" data-accion="pers-foto-reasignar" id="btnSelCambiarPersona" aria-label="Cambiar estos archivos a otra persona" title="Mueve estos archivos de la persona actual a otra persona (Ctrl+Z para deshacer)" hidden><svg class="ic" aria-hidden="true"><use href="#i-people"/></svg> Cambiar a otra persona…</button>
+          <button class="dd-opt" role="menuitem" data-accion="cara-asignar" id="btnSelAsignarPersona" aria-label="Asignar o añadir una persona a la selección" title="Añade una persona a los archivos seleccionados sin quitar a las demás"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg> <span id="selAsigPersTxt">Asignar a persona…</span></button>
+          <button class="dd-opt" role="menuitem" data-accion="cara-fijar-personas" aria-label="Indicar exactamente qué persona o personas aparecen en la selección y quitar las demás" title="Deja únicamente la persona o grupo que elijas y quita cualquier otra"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg> Solo estas personas…</button>
+          <span class="dd-grp" aria-hidden="true">Quitar / descartar</span>
+          <button class="dd-opt danger" role="menuitem" data-accion="pers-foto-rechazar" id="btnSelNoPertenece" aria-label="Quitar los archivos seleccionados de esta persona" title="Quita estos archivos solo de esta persona sin afectar a otras que aparezcan en la foto (Ctrl+Z para deshacer)" hidden><svg class="ic" aria-hidden="true"><use href="#i-minus"/></svg> <span id="selNoPertTxt">Quitar de esta persona</span></button>
+          <button class="dd-opt danger" role="menuitem" data-accion="cara-rechazar" id="btnSelCaraRechazar" aria-label="Quitar la selección de una persona concreta" title="Elige de qué persona quitar estos archivos (Ctrl+Z para deshacer)"><svg class="ic" aria-hidden="true"><use href="#i-minus"/></svg> Quitar de una persona…</button>
+          <button class="dd-opt danger" role="menuitem" data-accion="cara-no-es-persona" id="btnSelNoEsPersona" aria-label="Marcar la selección como «no es una persona» y descartar todos los rostros detectados" title="Descarta todos los rostros detectados en estos archivos para que no vuelvan a agruparse (Ctrl+Z para deshacer)"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg> No es una persona</button>
         </div>
       </span>
       <!-- (Los botones sueltos «Cambiar persona»/«No pertenece» se retiran:
@@ -291,11 +294,15 @@
 
     <!-- barra de selección de personas (pestaña Personas, dic 2026) -->
     <div class="selbar glass" id="selbarPers" hidden>
-      <span class="sb-n" id="selNPers">0</span>
-      <button class="mini" data-accion="pers-fusionar-lote" title="Fusionar la(s) persona(s) seleccionada(s) con otra persona del catálogo"><svg class="ic"><use href="#i-people"/></svg> Fusionar con…</button>
-      <button class="mini danger" data-accion="pers-rechazar-lote" title="Marcar sus rostros como «no son personas»"><svg class="ic"><use href="#i-x"/></svg> No son personas</button>
-      <button class="mini" data-accion="deshacer" title="Deshacer la última corrección (Ctrl+Z)"><svg class="ic"><use href="#i-undo"/></svg></button>
-      <button class="mini" data-accion="pers-sel-limpiar" title="Descartar selección"><svg class="ic"><use href="#i-x"/></svg></button>
+      <span class="sb-n"><b id="selNPers">0</b>&nbsp;<span id="selPalPers">personas</span></span>
+      <span class="sb-sep" aria-hidden="true"></span>
+      <button class="mini" data-accion="pers-sel-todo" aria-label="Seleccionar todas las personas visibles" title="Seleccionar todas las personas visibles"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg><span class="sb-t">Todas</span></button>
+      <button class="mini" data-accion="pers-blur18-lote" id="btnSelPersBlur18" aria-pressed="false" aria-label="Aplicar o quitar blur +18 a las personas seleccionadas" title="Aplicar o quitar blur +18 a todas las fotos y vídeos de las personas seleccionadas (Ctrl+Z para deshacer)"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg><span class="sb-t" id="selPersBlurTxt">Blur +18</span></button>
+      <button class="mini" data-accion="pers-fusionar-lote" id="btnSelPersFusionar" aria-label="Fusionar las personas seleccionadas" title="Unir las personas seleccionadas en una sola identidad (Ctrl+Z para deshacer)"><svg class="ic" aria-hidden="true"><use href="#i-people"/></svg><span class="sb-t" id="selPersFusTxt">Fusionar con…</span></button>
+      <button class="mini danger" data-accion="pers-rechazar-lote" aria-label="Marcar las personas seleccionadas como «no son personas»" title="Descartar todos sus rostros como falsos positivos y quitarlas de la lista (Ctrl+Z para deshacer)"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg><span class="sb-t">No son personas</span></button>
+      <span class="sb-sep" aria-hidden="true"></span>
+      <button class="mini sb-ico" data-accion="deshacer" aria-label="Deshacer la última corrección (Ctrl+Z)" title="Deshacer la última corrección (Ctrl+Z)"><svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg></button>
+      <button class="mini sb-ico" data-accion="pers-sel-limpiar" aria-label="Cerrar y descartar la selección de personas" title="Descartar selección"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
 
     <!-- barra de selección flotante de Carpetas en Rust (mismo patrón que el resto de la app) -->
@@ -352,18 +359,18 @@
 <div id="toast" role="status"></div>
 <!-- Reproductor HLS local (vendor/hls.min.js, 403 KB): se carga bajo demanda
      en visor.js solo cuando un vídeo requiere HLS para acelerar el arranque. -->
-<script src="js/themes.js?v=20261227c"></script>
-<script src="js/virtual_chunks.js?v=20261228c"></script>
-<script src="js/remote_bridge.js?v=20261227c"></script>
-<script src="app.js?v=20261228b"></script>
-<script src="js/vistas_secundarias.js?v=20261227c"></script>
-<script src="js/visor.js?v=20261227c"></script>
-<script src="js/gestor_archivos.js?v=20261227c"></script>
-<script src="js/personas.js?v=20261227c"></script>
-<script src="js/mejorar.js?v=20261227c"></script>
-<script src="js/ajustes.js?v=20261227c"></script>
-<script src="js/mobile.js?v=20261227c"></script>
-<script src="js/agent_bridge.js?v=20261227c"></script>
+<script src="js/themes.js?v=20261229a"></script>
+<script src="js/virtual_chunks.js?v=20261229h"></script>
+<script src="js/remote_bridge.js?v=20261229a"></script>
+<script src="app.js?v=20261229h"></script>
+<script src="js/vistas_secundarias.js?v=20261229a"></script>
+<script src="js/visor.js?v=20261229h"></script>
+<script src="js/gestor_archivos.js?v=20261229h"></script>
+<script src="js/personas.js?v=20261229d"></script>
+<script src="js/mejorar.js?v=20261229a"></script>
+<script src="js/ajustes.js?v=20261229f"></script>
+<script src="js/mobile.js?v=20261229f"></script>
+<script src="js/agent_bridge.js?v=20261229a"></script>
 <script>
 if (typeof window !== "undefined" && !window.pywebview && "serviceWorker" in navigator
     && (window.location.protocol === "http:" || window.location.protocol === "https:")) {
