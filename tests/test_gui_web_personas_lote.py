@@ -152,3 +152,31 @@ def test_rechazar_lote_valida_entradas(tmp_path):
     assert not api.personas_rechazar([])['ok']
     assert not api.personas_rechazar(['x'])['ok']
     api.cerrar()
+
+
+def test_caras_no_son_personas_descarta_todos_y_deshace(tmp_path):
+    db, ids = _biblioteca(tmp_path)
+    with Catalog(db) as cat:
+        f1 = cat.con.execute("SELECT id FROM files ORDER BY id LIMIT 1").fetchone()["id"]
+        # Añadimos también un rostro sin asignar (`person_id=NULL, state='auto'`) en f1
+        l_libre = cat.add_face_link(f1, (5, 5, 25, 25), person_id=None, state='auto')
+    api = Api(catalogo=db, salida=tmp_path / 'salida')
+    try:
+        r = api.caras_no_son_personas([f1])
+        assert r['ok'] is True
+        assert r['cambios'] >= 2  # asignado + sin asignar
+
+        rows = _links(db)
+        assert rows[l_libre]['person_id'] is None and rows[l_libre]['state'] == 'rejected'
+        for lid, st in rows.items():
+            with Catalog(db) as cat:
+                fid = cat.con.execute("SELECT file_id FROM face_links WHERE id=?", (lid,)).fetchone()["file_id"]
+            if fid == f1:
+                assert st['person_id'] is None and st['state'] == 'rejected'
+
+        # Un solo Ctrl+Z restaura todos los rostros de f1 (incluidos los que eran sin asignar)
+        assert api.deshacer()['ok'] is True
+        rows_post = _links(db)
+        assert rows_post[l_libre]['person_id'] is None and rows_post[l_libre]['state'] == 'auto'
+    finally:
+        api.cerrar()

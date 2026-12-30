@@ -217,6 +217,43 @@ function Run-SetupSteps {
         }
     }
 
+    # Nombre de proceso «Saturn» en el Administrador de tareas: copia del pythonw.exe
+    # base dentro de .venv\Scripts como Saturn.exe. Al vivir en Scripts, CPython lee el
+    # pyvenv.cfg de la carpeta padre (.venv) y conserva prefijo/site-packages del venv.
+    # El lanzador Saturn.exe (VisionAILauncher.cs) prefiere este ejecutable.
+    try {
+        $cfg = Join-Path $venvDir "pyvenv.cfg"
+        if (Test-Path $cfg) {
+            $homeLine = Select-String -Path $cfg -Pattern '^home\s*=\s*(.+)$' | Select-Object -First 1
+            if ($homeLine) {
+                $baseW = Join-Path $homeLine.Matches[0].Groups[1].Value.Trim() "pythonw.exe"
+                if (Test-Path $baseW) {
+                    $saturnExe = Join-Path $venvDir "Scripts\Saturn.exe"
+                    Copy-Item -Path $baseW -Destination $saturnExe -Force
+                    Write-SetupLog "Creado .venv\Scripts\Saturn.exe desde $baseW"
+                    # Recursos de versión: el Administrador de tareas muestra el
+                    # FileDescription («Python» en pythonw.exe), NO el nombre de archivo.
+                    # Sin este paso el proceso seguiría apareciendo como «Python».
+                    $rcedit = Join-Path $AppDir "installer\tools\rcedit-x64.exe"
+                    if (-not (Test-Path $rcedit)) {
+                        $cmdRc = Get-Command rcedit.exe -ErrorAction SilentlyContinue
+                        if ($cmdRc) { $rcedit = $cmdRc.Source }
+                    }
+                    if (Test-Path $rcedit) {
+                        $ico = Join-Path $AppDir "src\visionai\gui_web\web\assets\visionai.ico"
+                        & $rcedit $saturnExe --set-version-string FileDescription "Saturn" --set-version-string ProductName "Saturn" --set-version-string OriginalFilename "Saturn.exe" --set-file-version 3.1.0.0 --set-product-version 3.1.0.0 --set-icon $ico 2>$null
+                        if ($LASTEXITCODE -eq 0) { Write-SetupLog "Recursos de versión de Saturn.exe aplicados" }
+                        else { Write-SetupLog "Aviso: rcedit no pudo aplicar los recursos; el proceso se verá como «Python»." }
+                    } else {
+                        Write-SetupLog "Aviso: falta installer\tools\rcedit-x64.exe; el proceso se verá como «Python» en el Administrador de tareas."
+                    }
+                }
+            }
+        }
+    } catch {
+        Write-SetupLog "Aviso: no se pudo crear .venv\Scripts\Saturn.exe: $($_.Exception.Message)"
+    }
+
     # Instalar PyTorch fijado a la serie probada (alineado con requirements.txt en CUDA y CPU)
     $TorchVer = "2.11.0"
     $TorchVisionVer = "0.26.0"

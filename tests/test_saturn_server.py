@@ -321,3 +321,81 @@ def test_saturn_server_contratos_ui():
     assert "--hg-lens-bg" in css and "input[type=\"range\"].hg-range" in css
     assert "hgTuningPanel" in aj and "aplicarParamsHyperGlass" in app_js
     assert "backdrop-filter 0.42s" not in css
+
+
+def test_saturn_mac_client_protocol_end_to_end(tmp_path: Path):
+    """Verifica el contrato HTTP exacto que consume SaturnMac (`SaturnRemoteClient.swift`):
+    - User-Agent `Saturn-Mac/3.1` se muestra como «Saturn Mac» en sesiones activas
+    - X-Saturn-Client: desktop reescribe thumbs_base/download_base con host accesible
+    - `/_auth/login`, `/_auth/status`, `/_api/estado`, `/_api/listar`, miniatura HTTP,
+      `/_api/favorito([ids], val)` y `/_api/papelera([ids])` responden con el esquema esperado.
+    """
+    vinc = tmp_path / "Biblioteca"
+    f1 = _crear_jpg(vinc / "atardecer.jpg", (220, 120, 90))
+    db = tmp_path / "cat.db"
+    with Catalog(db) as cat:
+        cat.register_linked_folder(vinc)
+        fid = cat.add_file(f1, is_video=False, width=96, height=72, size=f1.stat().st_size, mtime=f1.stat().st_mtime)
+
+    api = Api(catalogo=str(db), salida=str(tmp_path / "out"))
+    try:
+        api.servidor_configurar({"nombre": "PC-Windows", "clave": "482913", "solo_lectura": False})
+        r_ini = api.servidor_iniciar(puerto=0, bind_host="127.0.0.1")
+        assert r_ini["ok"] is True
+        base = f"http://127.0.0.1:{r_ini['puerto']}"
+        hdrs_mac = {"User-Agent": "Saturn-Mac/3.1", "X-Saturn-Client": "desktop"}
+
+        st_code, _, st0 = _http_json(f"{base}/_auth/status", headers=hdrs_mac)
+        assert st_code == 200 and st0["ok"] is True and st0["autenticado"] is False
+
+        st_code, _, login = _http_json(
+            f"{base}/_auth/login",
+            method="POST",
+            body={"clave": "482913"},
+            headers=hdrs_mac,
+        )
+        assert st_code == 200 and login["ok"] is True and login["token"]
+        tok = login["token"]
+        hdrs_auth = {**hdrs_mac, "Authorization": f"Bearer {tok}"}
+
+        # Sesión visible como «Saturn Mac»
+        sesiones = api.servidor_estado()["sesiones"]
+        assert any(s["dispositivo"] == "Saturn Mac" for s in sesiones)
+
+        # /_api/estado devuelve thumbs_base absoluto hacia el servidor
+        _, _, est_env = _http_json(f"{base}/_api/estado", method="POST", body={"args": []}, headers=hdrs_auth)
+        assert est_env["ok"] is True
+        thumbs_base = est_env["result"]["thumbs_base"]
+        assert thumbs_base.startswith(f"{base}/thumb/")
+        assert est_env["result"]["servidor_remoto"]["nombre"] == "PC-Windows"
+
+        # /_api/listar con los mismos filtros que envía SaturnRemoteClient.listMedia
+        _, _, lst_env = _http_json(
+            f"{base}/_api/listar",
+            method="POST",
+            body={"args": [{"limite": 500, "offset": 0, "orden": "recientes"}]},
+            headers=hdrs_auth,
+        )
+        assert lst_env["ok"] is True and lst_env["result"]["total"] == 1
+        item = lst_env["result"]["items"][0]
+        assert item["id"] == fid and item["nombre"] == "atardecer.jpg"
+
+        # Descarga directa de miniatura con el media_token de la sesión
+        req_t = urllib.request.Request(f"{thumbs_base}{fid}", headers=hdrs_auth, method="GET")
+        with urllib.request.urlopen(req_t, timeout=8) as resp_t:
+            assert resp_t.status == 200
+            raw_thumb = resp_t.read()
+            assert len(raw_thumb) > 64
+
+        # Acciones en lote usadas por SaturnAppState
+        _, _, fav_env = _http_json(
+            f"{base}/_api/favorito", method="POST", body={"args": [[fid], True]}, headers=hdrs_auth
+        )
+        assert fav_env["ok"] is True and fav_env["result"]["ok"] is True
+        _, _, pap_env = _http_json(
+            f"{base}/_api/papelera", method="POST", body={"args": [[fid]]}, headers=hdrs_auth
+        )
+        assert pap_env["ok"] is True and pap_env["result"]["ok"] is True
+    finally:
+        api.servidor_detener()
+        api.cerrar()

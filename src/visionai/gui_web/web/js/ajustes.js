@@ -321,12 +321,24 @@ async function renderAjustes() {
     `<button class="chip ${S.modo === "oscuro" ? "on" : ""}" data-accion="ajuste-modo" data-v="oscuro" aria-pressed="${S.modo === "oscuro" ? "true" : "false"}">${ic("moon")} Oscuro</button>` +
     `</div></div>` +
     `</div>` +
+    /* B01 (§8.2) + modo Ocultar +18: interruptores globales persistentes en
+       gui_settings.json (desactivados por defecto si la clave no existe). */
+    `<div class="panel glass" style="margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">` +
+    `<div><label class="lab" id="labBlur18">Blur +18 y privacidad</label>` +
+    `<div class="row-der" style="gap:8px;flex-wrap:wrap;justify-content:flex-start">` +
+    `<button id="swBlur18" role="switch" aria-checked="${S.blur18Activo ? "true" : "false"}" class="chip ${S.blur18Activo ? "on" : ""}" data-accion="ajuste-blur18" title="Difumina las fotos y vídeos que marques manualmente como +18. Marca de presentación: no toca tus archivos; se puede deshacer con Ctrl+Z.">` +
+    `${ic("eye")} Blur +18: ${S.blur18Activo ? "Activado" : "Desactivado"}</button>` +
+    `<button id="swBlur18Ocultar" role="switch" aria-checked="${S.blur18Ocultar ? "true" : "false"}" class="chip ${S.blur18Ocultar ? "b18-ocultar" : ""}" data-accion="ajuste-blur18-ocultar" title="Dejar de mostrar en Galería, Personas, Carpetas y Álbumes los archivos marcados como +18 (no borra nada; al desactivarlo vuelven a aparecer).">` +
+    `${ic("eye")} Ocultar +18: ${S.blur18Ocultar ? "Activado" : "Desactivado"}</button>` +
+    `</div>` +
+    `<p class="mu" style="margin:6px 0 0;max-width:66ch">Difumina u oculta lo que marques tú como +18 (también puedes cambiarlo desde el botón «Blur +18» en la Galería). Nunca es automático — sin clasificador ni detección. Apagado, las marcas se conservan pero todo se ve normal.</p></div>` +
+    `</div>` +
     bloqueHg +
     _bloqueServidorAjustes(e, srvEst, remPerfiles) +
     `<div class="sec-head"><h2>Biblioteca</h2></div>` +
     `<div class="panel glass kv">` +
     `<div><span>Catálogo</span><b class="mono">${esc(e.catalogo || "—")}</b></div>` +
-    `<div><span>Contenido</span><b id="ajContenidoResumen">${num(e.fotos || 0)} fotos · ${num(e.videos || 0)} vídeos · ${num(e.papelera || 0)} en papelera</b></div>` +
+    `<div><span>Contenido</span><b id="ajContenidoResumen">${num(e.fotos || 0)} fotos · ${num(e.videos || 0)} vídeos · ${num(e.papelera || 0)} en papelera${(S.blur18Ocultar && Number(e.blur18_marcados || 0) > 0) ? ` · ${num(e.blur18_marcados)} oculto${e.blur18_marcados === 1 ? "" : "s"} (+18)` : ""}</b></div>` +
     `<div class="row-der" style="grid-column:1/-1;gap:8px;flex-wrap:wrap">` +
     `<button class="btn sm" data-accion="catalogo-optimizar" title="Poda personas anónimas huérfanas, elimina índices redundantes y compacta SQLite sin tocar tus archivos">${ic("sparkles")} Optimizar catálogo</button>` +
     (esRemoto

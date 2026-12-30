@@ -238,4 +238,23 @@ public struct BookmarkStore: @unchecked Sendable {
         }
         return try body(url)
     }
+
+    /// Versión `async` de `withAccess(toPath:_:)` para operaciones asíncronas como
+    /// `MediaScanner.scan(rootURL:)` o `ThumbnailPipeline.thumbnail(for:)`.
+    public func withAccessAsync<T>(toPath path: String, _ body: (URL) async throws -> T) async rethrows -> T {
+        let sidecar = (try? loadSidecar()) ?? FolderBookmarksSidecar()
+        var stale = false
+        guard let data = sidecar.bookmarksByPath[path],
+              let url = try? URL(
+                  resolvingBookmarkData: data,
+                  options: [],
+                  relativeTo: nil,
+                  bookmarkDataIsStale: &stale)
+        else {
+            return try await body(URL(fileURLWithPath: path))
+        }
+        _ = url.startAccessingSecurityScopedResource()
+        defer { url.stopAccessingSecurityScopedResource() }
+        return try await body(url)
+    }
 }

@@ -645,7 +645,7 @@ class Pipeline:
                           reasons=[f"error interno ({type(exc).__name__})"], error=str(exc))
 
     # --- dedup sobre el lote (DEC-2) ----------------------------------------
-    def _dedup(self, results, cancelar=None, workers=1):
+    def _dedup(self, results, cancelar=None, workers=1, reportar=None):
         # «Conservar» persistente (dup_keeps): lo marcado como no duplicado no se
         # reagrupa en futuros escaneos hasta que el usuario reevalúe la excepción.
         # Incluye VÍDEOS (punto 4): su phash es la «hoja de contactos» de
@@ -664,7 +664,7 @@ class Pipeline:
         lookup = {str(Path(r.path)): r for r in imgs}
         grupos, _, _ = catalog_groups_typed(
             self.catalog, ({"id": r.file_id, "path": r.path} for r in imgs),
-            workers=min(workers_duplicados(), workers), cancelar=cancelar)
+            workers=min(workers_duplicados(), workers), cancelar=cancelar, reportar=reportar)
         for gi, g in enumerate(grupos):
             members = [lookup[str(p)] for p in g["paths"]]
             best = max(members, key=self._mejor_key(members))  # DEC-2/GAL-5
@@ -716,8 +716,10 @@ class Pipeline:
             "files": [r.to_dict() for r in results],
         }
 
-    def _export(self, results, output_dir: Path):
+    def _export(self, results, output_dir: Path, reportar=None):
         # D-1/ALB: exportación física OPCIONAL = SOLO copia; nunca mueve/borra (const. #3)
+        total_exp = sum(1 for r in results if r.error is None)
+        hecho = 0
         for r in results:
             if r.error is not None:
                 continue
@@ -730,29 +732,50 @@ class Pipeline:
             tgt = destino / src.name
             if not tgt.exists() or tgt.stat().st_size != src.stat().st_size:
                 shutil.copy2(src, tgt)
+            hecho += 1
+            # E02: la exportación también emite (cada 50 copias y al final), con etiqueta propia.
+            if reportar and total_exp and (hecho % 50 == 0 or hecho == total_exp):
+                reportar(hecho, total_exp)
 
-    def run(self, folder, *, on_progress=None, export=False, output_dir=None,
+    def run(self, folder, *, on_progress=None, on_avance=None, export=False, output_dir=None,
             manifest_path=None, workers=1, cancelar=None) -> dict:
+        from .progreso import EscalaProgreso, FASES_INDEXADO
+
         folder = Path(folder)
         started = time.time()
+        # E01/E02: escala global monótona (‰ sobre 1000) para todas las fases de la corrida;
+        # `on_avance(hecho, total, msg)` es opcional y no cambia el contrato de `on_progress`.
+        esc = EscalaProgreso(on_avance, FASES_INDEXADO)
         paths = self.scan(folder)
+        esc.fase("escaneo", 1, 1, f"{len(paths)} archivo(s) encontrado(s)")
+
+        def prog_archivo(h, t):  # conserva el contrato de 2 argumentos + bool de on_progress
+            esc.fase("analisis", h, t, f"{h} de {t} archivos")
+            return on_progress(h, t) if on_progress else True
+
         if workers and workers > 1 and len(paths) > 1:
-            results, cancelado = self._run_paralelo(paths, on_progress, cancelar, workers)
+            results, cancelado = self._run_paralelo(paths, prog_archivo, cancelar, workers)
         else:
-            results, cancelado = self._run_serial(paths, on_progress, cancelar)
+            results, cancelado = self._run_serial(paths, prog_archivo, cancelar)
         if not cancelado:
             try:
-                self._dedup(results, cancelar=cancelar, workers=max(1, int(workers or 1)))
+                # E01: el dedup ya no corre a escondidas — sus subfases se propagan a la barra.
+                self._dedup(results, cancelar=cancelar, workers=max(1, int(workers or 1)),
+                            reportar=lambda h, t, m=None: esc.fase("dedup", h, t, m))
             except dedup.Cancelada:
                 cancelado = True
         if not cancelado and hasattr(self.catalog, "register_linked_folder"):
             self.catalog.register_linked_folder(folder)
         # una corrida cancelada NO escribe manifest (el último bueno se conserva)
+        esc.fase("manifiesto", 0, 1, "Escribiendo manifiesto…")
         manifest = self._build_manifest(folder, results, started, time.time())
         manifest["cancelado"] = cancelado
         if manifest_path and not cancelado:
             Path(manifest_path).write_text(json.dumps(manifest, ensure_ascii=False, indent=2),
                                            encoding="utf-8")
+        esc.fase("manifiesto", 1, 1, "Manifiesto listo" if not cancelado else "Corrida cancelada")
         if export and output_dir and not cancelado:
-            self._export(results, Path(output_dir))
+            self._export(results, Path(output_dir),
+                         reportar=lambda h, t: esc.fase("exportacion", h, t, f"Copiando {h} de {t}…"))
+        esc.fin()
         return manifest

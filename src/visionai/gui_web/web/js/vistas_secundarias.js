@@ -382,10 +382,13 @@ function pintaGrupoDup(g) {
   const txtResto = esModoCarp && !g.elegida_id
     ? `Papelar de otras carpetas (${resto.length}${sufBytes})`
     : `Papelar el resto (${resto.length}${sufBytes})`;
-  return `<div class="card glass dup-card" data-dup-grupo="${g.grupo}">${badgeTipo}<div class="dup-grid">${miembros}</div>` +
+  const esAncho = (g.miembros || []).length >= 4;
+  return `<div class="card glass dup-card${esAncho ? " dup-wide" : ""}" data-dup-grupo="${g.grupo}">` +
+    `<div class="dup-head">${badgeTipo}` +
     (resto.length
-      ? `<div class="row-der"><button class="btn danger sm" data-accion="dups-grupo" data-ids="${resto.join(",")}" title="Conserva la copia marcada en verde y envía las otras copias de este grupo a la papelera (recuperables 30 días).">${ic("trash")} ${txtResto}</button></div>`
+      ? `<button class="btn danger sm" data-accion="dups-grupo" data-ids="${resto.join(",")}" title="Conserva la copia marcada en verde y envía las otras copias de este grupo a la papelera (recuperables 30 días).">${ic("trash")} ${txtResto}</button>`
       : "") +
+    `</div><div class="dup-grid">${miembros}</div>` +
     `</div>`;
 }
 

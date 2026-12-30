@@ -97,16 +97,18 @@ class ApiDuplicadosMixin:
         keeps_h = self._keeps_hashes_set()
         # Comprobar huella ligera del catálogo antes de re-filtrar y copiar
         # miles de grupos de duplicados en cada refrescar() o listar().
+        ocultar_b18 = bool(self._blur18_ocultar_activo())
         firma_cat = None
         try:
             with self._cat() as cat:
                 rf = cat.con.execute(
-                    "SELECT COUNT(*) n, COALESCE(SUM(in_trash), 0) tr, COALESCE(MAX(id), 0) mx "
+                    "SELECT COUNT(*) n, COALESCE(SUM(in_trash), 0) tr, COALESCE(MAX(id), 0) mx, "
+                    "COALESCE(SUM(CASE WHEN COALESCE(blur18, 0) != 0 THEN 1 ELSE 0 END), 0) b18 "
                     "FROM files"
                 ).fetchone()
-                firma_cat = (int(rf["n"]), int(rf["tr"]), int(rf["mx"]))
+                firma_cat = (int(rf["n"]), int(rf["tr"]), int(rf["mx"]), int(rf["b18"]), ocultar_b18)
         except Exception:
-            firma_cat = None
+            firma_cat = (ocultar_b18,)
         cache_key = (id(estado), len(estado.get("grupos") or []),
                      len(keeps), len(keeps_h), firma_cat)
         cache_f = getattr(self, "_dups_filtrado_cache", None)
@@ -121,11 +123,12 @@ class ApiDuplicadosMixin:
         tamanos: dict[int, int] = {}
         if ids:
             try:
+                b18_cond = " AND COALESCE(blur18, 0) = 0" if ocultar_b18 else ""
                 with self._cat() as cat:
                     if len(ids) > 2000:
                         # 1 sola consulta indexada en vez de ~50 lotes IN(900) para 17k+ grupos
                         activos = set()
-                        for r in cat.con.execute("SELECT id, size FROM files WHERE in_trash=0"):
+                        for r in cat.con.execute(f"SELECT id, size FROM files WHERE in_trash=0{b18_cond}"):
                             fid_r = int(r[0])
                             activos.add(fid_r)
                             if r[1] is not None:
@@ -136,7 +139,7 @@ class ApiDuplicadosMixin:
                             trozo = ids[i:i + 900]
                             ph = ",".join("?" * len(trozo))
                             for r in cat.con.execute(
-                                    f"SELECT id, size FROM files WHERE in_trash=0 AND id IN ({ph})", trozo):
+                                    f"SELECT id, size FROM files WHERE in_trash=0{b18_cond} AND id IN ({ph})", trozo):
                                 fid_r = int(r["id"])
                                 activos.add(fid_r)
                                 if r["size"] is not None:

@@ -683,5 +683,31 @@ def test_video_detalle_sin_importar_organize_sonda_unica_y_fmstream_real(tmp_pat
         api.cerrar()
 
 
+def test_geometria_ventana_persiste_y_acota_a_escritorio_virtual(tmp_path, monkeypatch):
+    """La ventana restaura su tamaño/posición/estado maximizado desde gui_settings.json
+    y descarta coordenadas fuera del escritorio virtual actual (p. ej. monitor desconectado)."""
+    from visionai.gui_web import app as gui_app
+
+    monkeypatch.setattr(gui_app, "_limites_escritorio_virtual", lambda: (0, 0, 3440, 1440))
+    db = tmp_path / "catalog.db"
+    with Catalog(db):
+        pass
+    api = Api(db, salida=tmp_path / "out")
+    try:
+        # Sin configuración previa -> valores por defecto centrados
+        assert gui_app._leer_geometria_ventana(api) == (1360, 860, None, None, False)
+
+        # Guardar geometría válida
+        api._escribir_ajustes(win_w=2200, win_h=1180, win_x=420, win_y=110, win_max=True)
+        assert gui_app._leer_geometria_ventana(api) == (2200, 1180, 420, 110, True)
+
+        # Coordenadas de un segundo monitor desconectado -> se ignoran y se acota tamaño
+        api._escribir_ajustes(win_w=5000, win_h=300, win_x=4500, win_y=900, win_max=False)
+        assert gui_app._leer_geometria_ventana(api) == (3440, 700, None, None, False)
+    finally:
+        api.cerrar()
+
+
+
 
 

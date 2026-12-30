@@ -556,7 +556,12 @@ def agrupar_pendientes(cat, reportar, cancelar):
         size INTEGER NOT NULL, PRIMARY KEY(file_id, kind))''')
     cat.con.commit()
     references = _FaceReferences(cat)
-    reportar(0, len(ids), 'Preparando agrupación de rostros…')
+    if not ids:
+        # E05/E07: sin vínculos pendientes NO se emite ningún evento (el reportar(0, 0) de antes
+        # pintaba un «4 %» falso); la UI tiene su propio aviso para este caso.
+        stats['duracion_s'] = round(time.monotonic() - start, 3)
+        return stats
+    reportar(0, max(len(ids), 1), 'Preparando agrupación de rostros…')
     for lid in ids:
         if cancelar():
             stats['cancelado'] = True
@@ -677,7 +682,10 @@ def detectar_y_agrupar_rostros(cat, face_engine, reportar, cancelar,
     fn_rostros_video = getattr(face_engine, 'rostros_video', None)
     from ..engines.faces import load_image_oriented as _load_img
 
-    reportar(0, max(total, 1), f"Buscando rostros en {total} archivo(s)…")
+    total_seguro = max(total, 1)            # E05: denominador seguro para toda la tarea
+    reservado = max(1, total_seguro // 10)  # el último ~10 % queda reservado a la agrupación…
+    det_span = total_seguro - reservado     # …y la detección ocupa [0 .. det_span]
+    reportar(0, total_seguro, f"Buscando rostros en {total} archivo(s)…")
     workers = max(2, min(6, (os.cpu_count() or 4) // 2))
     lote_sz = 24
 
@@ -788,15 +796,29 @@ def detectar_y_agrupar_rostros(cat, face_engine, reportar, cancelar,
                 stats['procesados'] += 1
                 if stats['procesados'] % 5 == 0 or stats['procesados'] == total:
                     reportar(
-                        stats['procesados'], max(total, 1),
+                        int(stats['procesados'] * det_span / total_seguro), total_seguro,
                         f"{stats['procesados']} de {total} · {stats['rostros']} rostro(s) · {stats['personas_creadas']} persona(s)",
                     )
 
     if not stats['cancelado']:
         # Agrupar también cualquier vínculo previo con person_id IS NULL
-        pend = agrupar_pendientes(cat, reportar, cancelar)
+        # E05: la agrupación ya NO reutiliza la escala de detección (reiniciaba la barra a 0 en
+        # medio del tarea): se reserva el último tramo (~10 %) para ella y el cierre llega al 100 %.
+        base_ros = max(0, total_seguro - reservado)
+        span_ros = max(total_seguro - base_ros, 1)
+
+        def _rep_agrupar(h, t, m=''):
+            try:
+                frac = min(max(float(int(h)) / max(int(t), 1), 0.0), 1.0)
+            except (TypeError, ValueError):
+                frac = 0.0
+            reportar(base_ros + int(span_ros * frac), total_seguro, m or 'Agrupando rostros…')
+
+        pend = agrupar_pendientes(cat, _rep_agrupar, cancelar)
         stats['agrupados'] += int(pend.get('agrupados') or 0)
         stats['personas_creadas'] += int(pend.get('personas_creadas') or 0)
+        if not (stats['cancelado'] or pend.get('cancelado')):
+            reportar(total_seguro, total_seguro, 'Detección y agrupación de rostros completadas')
     stats['duracion_s'] = round(time.monotonic() - start, 3)
     return stats
 
@@ -940,9 +962,21 @@ def reorganizar_rostros(cat, reportar, cancelar, *, umbral_outlier: float = 0.36
 
     # Fase 3: reagrupar rostros sueltos (expulsados + pendientes previos) con el matcher por centroides
     reportar(2, 3, f"Reagrupando rostros sueltos ({stats['fusionadas']} persona(s) fusionadas)…")
-    pend = agrupar_pendientes(cat, reportar, cancelar)
+
+    def _rep_agrupar_reorg(h, t, m=''):
+        # E05: la escala propia de agrupar_pendientes se proyecta al último tercio (2/3 → 3/3)
+        # en vez de reiniciar la barra a 0 dentro de la fase.
+        try:
+            frac = min(max(float(int(h)) / max(int(t), 1), 0.0), 1.0)
+        except (TypeError, ValueError):
+            frac = 0.0
+        reportar(2 + int(frac), 3, m or 'Reagrupando rostros…')
+
+    pend = agrupar_pendientes(cat, _rep_agrupar_reorg, cancelar)
     stats['agrupados'] = int(pend.get('agrupados') or 0)
     stats['personas_creadas'] = int(pend.get('personas_creadas') or 0)
     stats['cancelado'] = bool(pend.get('cancelado'))
+    if not stats['cancelado']:
+        reportar(3, 3, 'Reorganización completa')  # E05: el último evento llega al 100 % de verdad
     stats['duracion_s'] = round(time.monotonic() - start, 3)
     return stats

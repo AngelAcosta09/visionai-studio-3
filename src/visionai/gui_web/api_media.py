@@ -580,9 +580,11 @@ class ApiMediaMixin:
         if not top_ids:
             return []
         ph = ",".join("?" * len(top_ids))
+        ocultar_b18 = hasattr(self, "_blur18_ocultar_activo") and self._blur18_ocultar_activo()
+        extra_b18 = " AND COALESCE(blur18, 0) = 0" if ocultar_b18 else ""
         rutas = {
             int(r["id"]): r["path"]
-            for r in cat.con.execute(f"SELECT id, path FROM files WHERE id IN ({ph})", top_ids)
+            for r in cat.con.execute(f"SELECT id, path FROM files WHERE id IN ({ph}) AND in_trash=0{extra_b18}", top_ids)
         }
         return [{"id": tid, "nombre": Path(rutas[tid]).name} for tid in top_ids if tid in rutas]
 
@@ -664,8 +666,9 @@ class ApiMediaMixin:
                     "total": 0,
                     "mensaje": "Aún no hay embeddings CLIP calculados. Ejecuta «Analizar biblioteca con IA» primero.",
                 }
-            # Si hay filtros adicionales (vídeo, favoritos, persona, álbum, categoría), restringir candidatos
-            tiene_filtro_extra = any(
+            # Si hay filtros adicionales (o modo Ocultar +18 activo), restringir candidatos
+            ocultar_b18 = hasattr(self, "_blur18_ocultar_activo") and self._blur18_ocultar_activo()
+            tiene_filtro_extra = ocultar_b18 or any(
                 f.get(k) for k in ("categoria", "etiqueta", "album_id", "persona_id", "favorito", "video", "imagen", "carpeta", "solo_sin_revisar")
             )
             if tiene_filtro_extra:

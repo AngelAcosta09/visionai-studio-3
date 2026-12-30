@@ -139,7 +139,7 @@ test('los menús de la barra exponen ARIA de menú y agrupan las acciones secund
   }
   // las acciones secundarias viven DENTRO de sus menús correspondientes
   for (const [menuId, accs] of [
-    ['selMenuPersona', ['pers-foto-reasignar', 'pers-foto-rechazar', 'cara-fijar-personas', 'cara-asignar', 'cara-rechazar']],
+    ['selMenuPersona', ['pers-foto-reasignar', 'pers-foto-rechazar', 'cara-fijar-personas', 'cara-asignar', 'cara-rechazar', 'cara-no-es-persona']],
     ['selMenuAlbum', ['album-add', 'album-quitar-sel']],
     ['selMenuTematica', ['tematica-asignar', 'tematica-quitar']],
     ['selMenu', ['mover-carpeta', 'sacar-carpeta']],
@@ -199,6 +199,40 @@ test('pintaSel: recuento con plural y el menú cae al limpiar', () => {
   assert.equal(bar.hidden, true);
   assert.equal(menu.hidden, true, 'el menú no puede quedar flotando con la barra oculta');
   assert.equal(btnMas.getAttribute('aria-expanded'), 'false', 'aria-expanded sincrónico');
+});
+
+test('pintaSel adapta #selMenuPersona al contexto sin redundancias (persona abierta vs galería)', () => {
+  const h = harness();
+  barraEn(h);
+  const btnCam = crearEl('button');
+  const btnNoP = crearEl('button');
+  const btnRech = crearEl('button');
+  const btnNoEs = crearEl('button');
+  const txtAsig = crearEl('span');
+  const txtNoP = crearEl('span');
+  h.sections.set('#btnSelCambiarPersona', btnCam);
+  h.sections.set('#btnSelNoPertenece', btnNoP);
+  h.sections.set('#btnSelCaraRechazar', btnRech);
+  h.sections.set('#btnSelNoEsPersona', btnNoEs);
+  h.sections.set('#selAsigPersTxt', txtAsig);
+  h.sections.set('#selNoPertTxt', txtNoP);
+
+  // En galería: sin «Cambiar a otra persona» ni «Quitar de esta persona»; aparece «Quitar de una persona…»
+  h.run('S.vista = "galeria"; S.pers.abierta = null; S.sel.add(1); pintaSel();');
+  assert.equal(btnCam.hidden, true);
+  assert.equal(btnNoP.hidden, true);
+  assert.equal(btnRech.hidden, false);
+  assert.equal(btnNoEs.hidden, false);
+  assert.equal(txtAsig.textContent, 'Asignar a persona…');
+
+  // Dentro de una persona abierta: «Cambiar a otra persona…», «Añadir otra persona…», «Quitar de «Ana»» y NO «Quitar de una persona…»
+  h.run('S.vista = "personas"; S.pers.abierta = {id: 7, nombre: "Ana"}; pintaSel();');
+  assert.equal(btnCam.hidden, false);
+  assert.equal(btnNoP.hidden, false);
+  assert.equal(btnRech.hidden, true, 'no debe duplicarse «No pertenece» junto a «Quitar de esta persona»');
+  assert.equal(btnNoEs.hidden, false);
+  assert.equal(txtAsig.textContent, 'Añadir otra persona…');
+  assert.equal(txtNoP.textContent, 'Quitar de «Ana»');
 });
 
 test('manejarAccion sel-mas abre/cierra el menú con aria-expanded y foco en la primera opción visible', async () => {

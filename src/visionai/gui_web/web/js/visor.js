@@ -162,56 +162,188 @@ function _esFotoLarga(it, imgEl = null) {
   const h = Number(it.alto || (imgEl && imgEl.naturalHeight) || 0);
   return w > 0 && h > 0 && (h / w) >= 2.2;
 }
-function _aplicarAjusteVisor(visor, it, resetScroll = false) {
+
+const _VISOR_ZOOM_MIN = 1;
+const _VISOR_ZOOM_MAX = 6;
+function _visorZoomEstado() {
+  if (!S.visorZoom || typeof S.visorZoom !== "object") {
+    S.visorZoom = { scale: 1, tx: 0, ty: 0 };
+  }
+  return S.visorZoom;
+}
+function _visorZoomHtml(oculto = false) {
+  return `<div class="visor-zoom-ctl" id="visorZoomCtl" role="group" aria-label="Zoom de la imagen"${oculto ? " hidden" : ""}>` +
+    `<button type="button" class="vz-btn" data-accion="visor-zoom-out" title="Alejar (− / rueda)" aria-label="Alejar" disabled>${ic("zoom-out")}</button>` +
+    `<button type="button" class="vz-pct" id="visorZoomPct" data-accion="visor-zoom-reset" title="Restablecer a foto completa (0)" aria-label="Restablecer zoom al 100%">100%</button>` +
+    `<button type="button" class="vz-btn" data-accion="visor-zoom-in" title="Acercar (+ / rueda)" aria-label="Acercar">${ic("zoom-in")}</button>` +
+    `</div>`;
+}
+function _visorZoomLimitarPan(stageEl, wrapEl, scale, tx, ty) {
+  if (scale <= 1.005) return [0, 0];
+  const sr = (stageEl && typeof stageEl.getBoundingClientRect === "function") ? stageEl.getBoundingClientRect() : null;
+  const imgEl = wrapEl && wrapEl.querySelector ? wrapEl.querySelector("img.visor-pic") : null;
+  const baseW = (imgEl && imgEl.offsetWidth) || (wrapEl && wrapEl.offsetWidth) || (sr ? sr.width : 0);
+  const baseH = (imgEl && imgEl.offsetHeight) || (wrapEl && wrapEl.offsetHeight) || (sr ? sr.height : 0);
+  if (!sr || !baseW || !baseH) return [tx, ty];
+  const maxX = Math.max(0, (baseW * scale - sr.width) / 2 + 48);
+  const maxY = Math.max(0, (baseH * scale - sr.height) / 2 + 48);
+  return [
+    Math.max(-maxX, Math.min(maxX, tx)),
+    Math.max(-maxY, Math.min(maxY, ty)),
+  ];
+}
+function visorZoomAplicar(scale, tx = null, ty = null, visorEl = null) {
+  const visor = visorEl || $("#visor");
+  const z = _visorZoomEstado();
+  const s = Math.max(_VISOR_ZOOM_MIN, Math.min(_VISOR_ZOOM_MAX, Number(scale) || 1));
+  const stageEl = visor && visor.querySelector ? visor.querySelector(".visor-img") : null;
+  const wrapEl = visor && visor.querySelector ? visor.querySelector(".visor-pic-wrap") : null;
+  if (s <= 1.005) {
+    z.scale = 1;
+    z.tx = 0;
+    z.ty = 0;
+  } else {
+    const [cx, cy] = _visorZoomLimitarPan(
+      stageEl,
+      wrapEl,
+      s,
+      tx != null ? Number(tx) : z.tx,
+      ty != null ? Number(ty) : z.ty
+    );
+    z.scale = s;
+    z.tx = cx;
+    z.ty = cy;
+  }
+  if (wrapEl && wrapEl.style) {
+    wrapEl.style.transform = z.scale > 1
+      ? `translate3d(${z.tx.toFixed(1)}px, ${z.ty.toFixed(1)}px, 0) scale(${z.scale.toFixed(4)})`
+      : "";
+  }
+  if (stageEl && stageEl.classList) {
+    stageEl.classList.toggle("zoom-on", z.scale > 1.01);
+    if (z.scale <= 1.01) stageEl.classList.remove("zoom-panning");
+  }
+  const pctEl = visor && visor.querySelector ? visor.querySelector("#visorZoomPct") : null;
+  if (pctEl) pctEl.textContent = `${Math.round(z.scale * 100)}%`;
+  const btnOut = visor && visor.querySelector ? visor.querySelector('[data-accion="visor-zoom-out"]') : null;
+  if (btnOut) btnOut.disabled = z.scale <= _VISOR_ZOOM_MIN + 0.01;
+  const btnIn = visor && visor.querySelector ? visor.querySelector('[data-accion="visor-zoom-in"]') : null;
+  if (btnIn) btnIn.disabled = z.scale >= _VISOR_ZOOM_MAX - 0.01;
+}
+function visorZoomReset(visorEl = null) {
+  visorZoomAplicar(1, 0, 0, visorEl);
+}
+function visorZoomPaso(factor, clientX = null, clientY = null, visorEl = null) {
+  const visor = visorEl || $("#visor");
+  if (!visor) return;
+  const stageEl = visor.querySelector ? visor.querySelector(".visor-img") : null;
+  const wrapEl = visor.querySelector ? visor.querySelector(".visor-pic-wrap") : null;
+  if (!wrapEl) return;
+  const z = _visorZoomEstado();
+  const prevS = z.scale || 1;
+  const nextS = Math.max(_VISOR_ZOOM_MIN, Math.min(_VISOR_ZOOM_MAX, prevS * factor));
+  if (Math.abs(nextS - prevS) < 0.001) return;
+  let nx = z.tx * (nextS / prevS);
+  let ny = z.ty * (nextS / prevS);
+  if (clientX != null && clientY != null && stageEl && typeof stageEl.getBoundingClientRect === "function") {
+    const sr = stageEl.getBoundingClientRect();
+    const ox = clientX - (sr.left + sr.width / 2);
+    const oy = clientY - (sr.top + sr.height / 2);
+    const ratio = nextS / prevS;
+    nx = ox - (ox - z.tx) * ratio;
+    ny = oy - (oy - z.ty) * ratio;
+  }
+  visorZoomAplicar(nextS, nx, ny, visor);
+}
+function _cablearZoomVisor(visor, esVideo = false, reset = false) {
+  if (!visor || !visor.querySelector) return;
+  const ctl = visor.querySelector("#visorZoomCtl");
+  if (ctl) ctl.hidden = !!esVideo;
+  if (reset || esVideo) visorZoomReset(visor);
+  const stageEl = visor.querySelector(".visor-img");
+  if (!stageEl || !stageEl.addEventListener || (stageEl.dataset && stageEl.dataset.zoomWired === "1")) return;
+  if (stageEl.dataset) stageEl.dataset.zoomWired = "1";
+
+  let wheelTimer = 0;
+  stageEl.addEventListener("wheel", ev => {
+    if (stageEl.querySelector(".vp") || S.visorDibujandoRostro) return;
+    const ovB = stageEl.querySelector("#visorBlurOv");
+    if (ovB && !ovB.hidden) return;
+    if (!stageEl.querySelector(".visor-pic-wrap")) return;
+    ev.preventDefault();
+    const sens = ev.ctrlKey ? 0.012 : 0.0022;
+    const delta = Math.max(-240, Math.min(240, Number(ev.deltaY) || 0));
+    const factor = Math.exp(-delta * sens);
+    if (stageEl.classList) stageEl.classList.add("zoom-wheel");
+    clearTimeout(wheelTimer);
+    wheelTimer = setTimeout(() => { if (stageEl.classList) stageEl.classList.remove("zoom-wheel"); }, 120);
+    visorZoomPaso(factor, ev.clientX, ev.clientY, visor);
+  }, { passive: false });
+
+  // Gestos nativos de trackpad en Safari/WebKit (macOS remoto en navegador)
+  let gestBase = 1;
+  stageEl.addEventListener("gesturestart", ev => {
+    if (stageEl.querySelector(".vp") || S.visorDibujandoRostro) return;
+    ev.preventDefault();
+    gestBase = _visorZoomEstado().scale || 1;
+  }, { passive: false });
+  stageEl.addEventListener("gesturechange", ev => {
+    if (stageEl.querySelector(".vp") || S.visorDibujandoRostro) return;
+    ev.preventDefault();
+    const objetivo = Math.max(_VISOR_ZOOM_MIN, Math.min(_VISOR_ZOOM_MAX, gestBase * (ev.scale || 1)));
+    const cur = _visorZoomEstado().scale || 1;
+    visorZoomPaso(objetivo / cur, ev.clientX, ev.clientY, visor);
+  }, { passive: false });
+
+  // Arrastre para desplazar la imagen cuando hay zoom (> 100%)
+  let pan = null;
+  stageEl.addEventListener("pointerdown", ev => {
+    if (ev.button !== 0 || S.visorDibujandoRostro) return;
+    if (ev.target && ev.target.closest && ev.target.closest("button, .visor-zoom-ctl, .visor-face-box, .vp")) return;
+    const z = _visorZoomEstado();
+    if (z.scale <= 1.01) return;
+    ev.preventDefault();
+    pan = { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, tx0: z.tx, ty0: z.ty };
+    if (stageEl.classList) stageEl.classList.add("zoom-panning");
+    if (typeof stageEl.setPointerCapture === "function") {
+      try { stageEl.setPointerCapture(ev.pointerId); } catch (_) {}
+    }
+  });
+  stageEl.addEventListener("pointermove", ev => {
+    if (!pan || ev.pointerId !== pan.id) return;
+    const z = _visorZoomEstado();
+    visorZoomAplicar(z.scale, pan.tx0 + (ev.clientX - pan.x0), pan.ty0 + (ev.clientY - pan.y0), visor);
+  });
+  const finPan = ev => {
+    if (!pan || (ev && ev.pointerId !== pan.id)) return;
+    pan = null;
+    if (stageEl.classList) stageEl.classList.remove("zoom-panning");
+  };
+  stageEl.addEventListener("pointerup", finPan);
+  stageEl.addEventListener("pointercancel", finPan);
+
+  // Doble clic: alterna entre 250% centrado en el puntero y foto completa (100%)
+  stageEl.addEventListener("dblclick", ev => {
+    if (stageEl.querySelector(".vp") || S.visorDibujandoRostro) return;
+    if (ev.target && ev.target.closest && ev.target.closest("button, .visor-zoom-ctl, .visor-face-box")) return;
+    const z = _visorZoomEstado();
+    if (z.scale > 1.05) visorZoomReset(visor);
+    else visorZoomPaso(2.5 / (z.scale || 1), ev.clientX, ev.clientY, visor);
+  });
+}
+
+function _aplicarAjusteVisor(visor, it, resetZoom = false) {
   if (!visor || !it) return;
   const medioEl = visor.querySelector ? visor.querySelector("#visorMedio") : null;
   const wrap = medioEl && medioEl.querySelector ? medioEl.querySelector(".visor-pic-wrap") : null;
-  const imgEl = wrap && wrap.querySelector ? wrap.querySelector("img.visor-pic") : null;
-  const fitBtn = visor.querySelector ? visor.querySelector(".visor-fit-btn") : null;
-  if (it.video) {
-    if (medioEl && medioEl.classList) medioEl.classList.remove("modo-scroll");
-    if (fitBtn) fitBtn.hidden = true;
-    return;
-  }
-  const esLarga = _esFotoLarga(it, imgEl);
-  const modo = S.visorAjuste || "auto";
-  const usarScroll = modo === "ancho" || (modo === "auto" && esLarga);
-  if (medioEl && medioEl.classList) {
-    medioEl.classList.toggle("modo-scroll", usarScroll);
-    if (resetScroll) medioEl.scrollTop = 0;
-  }
+  if (medioEl && medioEl.classList) medioEl.classList.remove("modo-scroll");
   if (wrap && wrap.classList) {
-    wrap.classList.toggle("modo-scroll", usarScroll);
-    if (usarScroll && wrap.style && typeof wrap.style.setProperty === "function") {
-      const natW = Number(it.ancho || (imgEl && imgEl.naturalWidth) || 0);
-      const wLeer = Math.min(920, Math.max(580, natW || 720));
-      wrap.style.setProperty("--visor-read-w", `${wLeer}px`);
-    } else if (wrap.style && typeof wrap.style.removeProperty === "function") {
+    wrap.classList.remove("modo-scroll");
+    if (wrap.style && typeof wrap.style.removeProperty === "function") {
       wrap.style.removeProperty("--visor-read-w");
     }
   }
-  if (fitBtn) {
-    fitBtn.hidden = false;
-    if (fitBtn.classList) fitBtn.classList.toggle("on", usarScroll);
-    const lbl = usarScroll
-      ? "Ajustar a la pantalla (ver foto completa)"
-      : "Ajustar al ancho (leer foto larga con desplazamiento)";
-    if (typeof fitBtn.setAttribute === "function") {
-      fitBtn.setAttribute("title", lbl);
-      fitBtn.setAttribute("aria-label", lbl);
-      fitBtn.setAttribute("aria-pressed", usarScroll ? "true" : "false");
-    }
-  }
-}
-function alternarAjusteVisor() {
-  const visor = $("#visor");
-  const it = S.visorDatos && S.visorDatos.item;
-  if (!visor || !it || it.video) return;
-  const imgEl = visor.querySelector ? visor.querySelector("img.visor-pic") : null;
-  const actualScroll = (S.visorAjuste === "ancho")
-    || ((S.visorAjuste || "auto") === "auto" && _esFotoLarga(it, imgEl));
-  S.visorAjuste = actualScroll ? "pantalla" : "ancho";
-  _aplicarAjusteVisor(visor, it, true);
+  _cablearZoomVisor(visor, !!it.video, !!resetZoom);
 }
 
 async function abrirVisor(id, navIds = null, dupGrupoId = null, forzarFresco = false, detalleInicial = null) {
@@ -357,10 +489,10 @@ async function abrirVisor(id, navIds = null, dupGrupoId = null, forzarFresco = f
       (tsHtml ? `<div class="vfr-times">${tsHtml}</div>` : "") +
       `</div>` +
       `<div class="vfr-acc">` +
-      `<button type="button" class="chip-t" data-accion="visor-cara-reasignar" data-id="${id}" data-pid="${g.pid}" data-n="${esc(g.nombre)}" title="Cambiar a otra persona (se puede deshacer con Ctrl+Z)">${ic("edit")} Cambiar</button>` +
+      `<button type="button" class="chip-t" data-accion="visor-cara-reasignar" data-id="${id}" data-pid="${g.pid}" data-n="${esc(g.nombre)}" title="Cambiar a otra persona (Ctrl+Z para deshacer)">${ic("edit")} Cambiar</button>` +
       `<button type="button" class="chip-t" data-accion="visor-persona-portada" data-id="${id}" data-pid="${g.pid}" data-n="${esc(g.nombre)}" title="Usar esta foto como portada de ${esc(g.nombre)}">${ic("image")} Portada</button>` +
-      `<button type="button" class="chip-t vfr-rej" data-accion="visor-cara-rechazar" data-id="${id}" data-pid="${g.pid}" data-n="${esc(g.nombre)}" title="Indicar que esta foto NO pertenece a ${esc(g.nombre)} (se puede deshacer con Ctrl+Z)">${ic("minus")} No pertenece</button>` +
-      `<button type="button" class="chip-t vfr-rej" data-accion="visor-cara-no-persona" data-id="${id}" data-pid="${g.pid}" data-n="${esc(g.nombre)}" title="Marcar a ${esc(g.nombre)} como «no es persona» en toda la biblioteca y eliminarla (se puede deshacer con Ctrl+Z)">${ic("x")} No es persona</button>` +
+      `<button type="button" class="chip-t vfr-rej" data-accion="visor-cara-rechazar" data-id="${id}" data-pid="${g.pid}" data-n="${esc(g.nombre)}" title="Quitar a ${esc(g.nombre)} solo de este archivo (Ctrl+Z para deshacer)">${ic("minus")} Quitar de aquí</button>` +
+      `<button type="button" class="chip-t vfr-rej" data-accion="visor-cara-no-persona" data-id="${id}" data-pid="${g.pid}" data-n="${esc(g.nombre)}" title="Marcar a ${esc(g.nombre)} como «no es persona» en toda la biblioteca y eliminarla (Ctrl+Z para deshacer)">${ic("x")} No es persona</button>` +
       `</div></div>`
     );
   }
@@ -458,96 +590,128 @@ async function abrirVisor(id, navIds = null, dupGrupoId = null, forzarFresco = f
     : "";
   const similar = (d.similar || []).map(s =>
     `<button class="sim-t" data-accion="visor-similar" data-id="${s.id}" title="${esc(s.nombre)}"><img ${attrsThumb(s.id)} alt=""></button>`).join("");
+  /* B01 (§8.2): contenido marcado +18 — el medio queda tapado (clase blur18 en
+     imagen/vídeo + capa con «Mostrar») hasta revelarse en esta sesión de visor;
+     al cerrar o cambiar de vista se vuelve a tapar (S.blur18Revelados). */
+  const _b18Marcado = !!(S.blur18Activo && it.blur18);
+  const _b18Tapado = _b18Marcado && !(S.blur18Revelados && S.blur18Revelados.has(Number(id)));
+  const blurOvHtml = _b18Marcado
+    ? `<div class="visor-blur18" id="visorBlurOv"${_b18Tapado ? "" : " hidden"}>` +
+      `<p>${ic("eye")} Contenido marcado +18</p>` +
+      `<button type="button" class="btn sm pri" data-accion="visor-blur-mostrar" title="Revelar hasta cerrar el visor o cambiar de vista">${ic("eye")} Mostrar</button></div>`
+    : "";
   let medioVisor;
   if (it.video) {
     const posterVid = d.grande || (S.thumbsBase ? `${S.thumbsBase}${id}?tam=${tamPedidoThumbs()}` : "");
     medioVisor =
-      `<div class="vp" id="vp">` +
-      `<video class="vp-video" ${posterVid ? `poster="${posterVid}"` : ""} preload="metadata" playsinline></video>` +
+      `<div class="vp${_b18Tapado ? " b18-tapado" : ""}" id="vp">` +
+      `<video class="vp-video${_b18Tapado ? " blur18" : ""}" ${posterVid ? `poster="${posterVid}"` : ""} preload="${_b18Tapado ? "none" : "metadata"}" playsinline></video>` +
       `<canvas class="vp-freeze" aria-hidden="true" hidden></canvas>` +
       `<div class="vp-faces-ov" id="vpFacesOv" aria-hidden="true"></div>` +
       `<div class="vp-prep" hidden><p class="vp-prep-t"></p><div class="vp-prep-bar"><i></i></div></div>` +
       `<div class="vp-error" role="alert" hidden></div>` +
       `<div class="vp-buf" role="status" hidden><span class="vp-buf-spin"></span> Almacenando…</div>` +
       `<button class="vp-big" data-vp="toggle" aria-label="Reproducir">${ic("play")}</button>` +
-      vpBarraHtml() + `</div>`;
+      vpBarraHtml() + blurOvHtml + `</div>`;
   } else {
     medioVisor = d.grande
-      ? `<div class="visor-pic-wrap"><img class="visor-pic" src="${d.grande}" alt="${esc(it.nombre)}" draggable="false">${_overlayCarasHtml()}<div class="visor-face-draft" id="visorFaceDraft" hidden></div><div class="visor-draw-hint" id="visorDrawHint" hidden>Arrastra sobre la foto para trazar el recuadro del rostro · Esc para cancelar</div></div>`
+      ? `<div class="visor-pic-wrap${_b18Marcado ? " b18-wrap" : ""}"><img class="visor-pic${_b18Tapado ? " blur18" : ""}" src="${d.grande}" alt="${esc(it.nombre)}" draggable="false">${_overlayCarasHtml()}<div class="visor-face-draft" id="visorFaceDraft" hidden></div><div class="visor-draw-hint" id="visorDrawHint" hidden>Arrastra sobre la foto para trazar el recuadro del rostro · Esc para cancelar</div>${blurOvHtml}</div>`
       : `<span class="ph-na big">${ic(it.video ? "film" : "image")}</span>`;
   }
+  const esPapeleraVis = !!(it.trash_at || S.vista === "papelera");
+  const fmtDurVis = seg => {
+    if (!seg || !isFinite(seg)) return "";
+    const tot = Math.max(0, Math.round(seg));
+    const h = Math.floor(tot / 3600);
+    const m = Math.floor((tot % 3600) / 60);
+    const s = tot % 60;
+    return h > 0
+      ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`
+      : `${m}:${String(s).padStart(2, "0")}`;
+  };
+  const tipoTxt = it.video
+    ? `Vídeo${it.duracion ? ` · ${fmtDurVis(it.duracion)}` : ""}`
+    : "Imagen";
+  const quickAccHtml = esPapeleraVis
+    ? ""
+    : `<div class="visor-quick-row">` +
+      `<button type="button" class="vq-btn${it.favorito ? " on fav" : ""}" data-accion="visor-fav" aria-pressed="${it.favorito ? "true" : "false"}" title="${it.favorito ? "Quitar de favoritos" : "Marcar como favorito"}">${ic("heart")}<span>${it.favorito ? "Favorito" : "Favorito"}</span></button>` +
+      `<button type="button" class="vq-btn${it.blur18 ? " on blur" : ""}" data-accion="visor-blur-marcar" data-id="${id}" aria-pressed="${it.blur18 ? "true" : "false"}" title="${it.blur18 ? "Quitar marca de blur +18 (Ctrl+Z)" : "Difuminar en la galería (+18) — no toca el archivo"}">${ic(it.blur18 ? "x" : "eye")}<span>${it.blur18 ? "Quitar blur" : "Blur +18"}</span></button>` +
+      `<button type="button" class="vq-btn accent" data-accion="visor-mejorar" data-id="${id}" title="Escalar a 1080p/4K, limpiar ruido o desentrelazar en tu GPU sin tocar el original">${ic("sparkles")}<span>Mejorar IA</span></button>` +
+      `</div>`;
+  const dupCardHtml = (() => {
+    if (S.dupGrupoId == null) return "";
+    const grp = (((S.dups || {}).grupos) || []).find(g => g.grupo === S.dupGrupoId);
+    const mem = grp && (grp.miembros || []).find(m => m.file_id === id);
+    if (!grp || !mem) return "";
+    return `<div class="visor-sec visor-card"><h3>${ic("copy")} Copia en duplicados</h3>` +
+      `<p class="mu">${mem.mejor ? "Copia <b>marcada para conservar</b> en este grupo." : "Elige este archivo como la copia a conservar en el grupo."}</p>` +
+      `<div class="visor-sec-acc">` +
+      (mem.mejor
+        ? `<span class="mini on">${ic("check")} Conservada</span>`
+        : `<button class="btn sm pri" data-accion="visor-dups-elegir" data-g="${S.dupGrupoId}" data-id="${id}">${ic("check")} Conservar esta copia</button>`) +
+      `</div></div>`;
+  })();
   const infoHtml =
     `<div class="visor-info-scroll">` +
-    `<h2>${esc(it.nombre)}</h2>` +
+    `<div class="visor-head-block">` +
+    `<h2 title="${esc(it.nombre)}">${esc(it.nombre)}</h2>` +
+    `<div class="visor-ruta-fila">` +
+    `<p class="mono ruta" title="${esc(it.ruta)}">${esc(it.ruta)}</p>` +
+    `<button type="button" class="mini" data-copiar-ruta data-ruta="${esc(it.ruta)}" title="Copiar la ruta completa al portapapeles" aria-label="Copiar la ruta completa al portapapeles">${ic("copy")}</button>` +
+    `</div>` +
     `<div class="kv visor-kv">` +
     `<div><span>Fecha</span><b>${fecha(it.mtime)}</b></div>` +
     `<div><span>Dimensiones</span><b>${it.ancho && it.alto ? it.ancho + " × " + it.alto : "—"}</b></div>` +
     `<div><span>Tamaño</span><b>${bytes(d.tamano_bytes)}</b></div>` +
-    `<div><span>Tipo</span><b>${it.video ? "Vídeo" : "Imagen"}</b></div>` +
+    `<div><span>Tipo</span><b>${esc(tipoTxt)}</b></div>` +
     `</div>` +
-    /* F16: la ruta partía en dos líneas (word-break de .ruta) como si fuera el
-       texto más importante del panel → ellipsis con la ruta completa en el
-       title + botón de copiar. El word-break:normal inline anula el break-all
-       de la clase sin tocar css. */
-    `<div class="visor-ruta-fila" style="display:flex;align-items:center;gap:6px;min-width:0">` +
-    `<p class="mono ruta" style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;word-break:normal" title="${esc(it.ruta)}">${esc(it.ruta)}</p>` +
-    `<button type="button" class="mini" data-copiar-ruta data-ruta="${esc(it.ruta)}" title="Copiar la ruta completa al portapapeles" aria-label="Copiar la ruta completa al portapapeles">${ic("copy")}</button>` +
+    quickAccHtml +
     `</div>` +
-    `<div class="visor-sec"><h3>${ic("sparkles")} Temática</h3>` +
-    `<p class="mu" style="margin-bottom:8px">Actual: <b>${esc(it.tematica || it.categoria || "Sin clasificar")}</b></p>` +
-    `<div class="visor-sec-acc">` +
-    `<button class="btn sm" data-accion="visor-tematica-mover" data-id="${id}">${ic("edit")} Cambiar temática</button>` +
-    ((it.tematica || it.categoria)
-      ? `<button class="btn sm danger" data-accion="visor-tematica-quitar" data-id="${id}">${ic("minus")} Quitar</button>`
-      : "") +
-    `</div></div>` +
-    (() => {
-      if (S.dupGrupoId == null) return "";
-      const grp = (((S.dups || {}).grupos) || []).find(g => g.grupo === S.dupGrupoId);
-      const mem = grp && (grp.miembros || []).find(m => m.file_id === id);
-      if (!grp || !mem) return "";
-      return `<div class="visor-sec"><h3>${ic("copy")} Copia en duplicados</h3>` +
-        `<p class="mu" style="margin-bottom:8px">${mem.mejor ? "Esta es la copia <b>marcada para conservar</b> en este grupo." : "Puedes elegir esta foto o vídeo como la copia a conservar en el grupo."}</p>` +
-        `<div class="visor-sec-acc">` +
-        (mem.mejor
-          ? `<span class="mini on">${ic("check")} Copia elegida para conservar</span>`
-          : `<button class="btn sm pri" data-accion="visor-dups-elegir" data-g="${S.dupGrupoId}" data-id="${id}">${ic("check")} Conservar esta copia</button>`) +
-        `</div></div>`;
-    })() +
-    `<div class="visor-sec"><h3>${ic("sparkles")} Restauración con IA</h3>` +
-    `<p class="mu" style="margin-bottom:8px">Escala a 1080p/4K, limpia ruido o desentrelaza en tu GPU sin tocar el original.</p>` +
-    `<div class="visor-sec-acc"><button class="btn sm pri" data-accion="visor-mejorar" data-id="${id}">${ic("sparkles")} Abrir en Mejorar IA</button></div></div>` +
-    (flags.length ? `<div class="visor-sec"><h3>${ic("eye")} Calidad</h3><p class="mu">${flags.join(", ")}${q.score != null ? ` · puntuación ${q.score.toFixed(2)}` : ""}</p></div>` : "") +
-    `<div class="visor-sec"><div class="visor-sec-head"><h3>${ic("user")} Personas / Rostros</h3>` +
+    dupCardHtml +
+    `<div class="visor-sec visor-card"><div class="visor-sec-head"><h3>${ic("user")} Personas / Rostros</h3>` +
     (gruposPers.size >= 2
-      ? `<button type="button" class="mini" data-accion="visor-caras-sel-todas">${nSelCaras === gruposPers.size ? "Ninguna" : "Seleccionar todas"}</button>`
+      ? `<button type="button" class="mini" data-accion="visor-caras-sel-todas">${nSelCaras === gruposPers.size ? "Ninguna" : "Todas"}</button>`
       : "") +
     `</div>` +
-    (caras ? `<div class="visor-face-list">${caras}</div>` : `<p class="mu" style="margin-bottom:8px">Sin personas asociadas todavía.</p>`) +
+    (caras ? `<div class="visor-face-list">${caras}</div>` : `<p class="mu">Sin personas asociadas todavía.</p>`) +
     (hayPersSinRecuadro && d.rostros_estado && d.rostros_estado.requiere_revision
-      ? `<p class="mu" style="font-size:11.5px;margin:4px 0 8px">Este archivo cambió en disco o aún no pasó por IA; el recuadro anterior se ocultó. Puedes usar «Marcar rostro» para situarlo manualmente.</p>`
+      ? `<p class="mu" style="font-size:11px;margin:2px 0 4px">Este archivo cambió en disco o aún no pasó por IA; usa «Marcar rostro» para situarlo manualmente.</p>`
       : "") +
     batchCarasHtml +
     menuTiemposHtml +
     carasRechHtml +
     `<div class="visor-sec-acc">` +
     `<button class="btn sm" data-accion="visor-persona-anadir" data-id="${id}">${ic("plus")} Añadir persona</button>` +
-    `<button class="btn sm" data-accion="visor-personas-fijar" data-id="${id}" title="Indicar exactamente qué persona o grupo aparece en este archivo y quitar las demás (se puede deshacer con Ctrl+Z)">${ic("people")} Solo estas personas…</button>` +
+    `<button class="btn sm" data-accion="visor-personas-fijar" data-id="${id}" title="Indicar exactamente qué persona o grupo aparece en este archivo y quitar las demás (Ctrl+Z para deshacer)">${ic("people")} Solo estas…</button>` +
+    ((gruposPers.size > 0 || carasSueltas.some(c => c.state !== "rejected"))
+      ? `<button class="btn sm danger" data-accion="visor-sin-personas" data-id="${id}" title="Descartar todos los rostros detectados en este archivo como «no es una persona» (Ctrl+Z para deshacer)">${ic("x")} No hay personas</button>`
+      : "") +
     (!it.video
       ? `<button class="btn sm" id="btnVisorDibujarRostro" data-accion="visor-dibujar-rostro" data-id="${id}" title="Dibuja manualmente un recuadro sobre el rostro en la foto e indica quién es">${ic("scan")} Marcar rostro</button>`
       : "") +
     ((carasConCaja.length || carasVideoConCaja.length)
-      ? `<button class="btn sm ghost" data-accion="visor-caras-toggle" data-id="${id}">${ic("eye")} ${S.visorMostrarCaras ? "Ocultar recuadros" : "Mostrar recuadros"}</button>`
+      ? `<button class="btn sm ghost" data-accion="visor-caras-toggle" data-id="${id}">${ic("eye")} ${S.visorMostrarCaras ? "Ocultar recuadros" : "Recuadros"}</button>`
       : "") +
     (S.modoEtiquetar
-      ? `<button class="btn sm pri" data-accion="etq-card-ok" data-id="${id}">${ic("check")} Confirmar revisado</button>`
+      ? `<button class="btn sm pri" data-accion="etq-card-ok" data-id="${id}">${ic("check")} Confirmar</button>`
       : "") +
     `</div></div>` +
+    `<div class="visor-sec visor-card"><div class="visor-sec-head"><h3>${ic("sparkles")} Temática</h3>` +
+    `<span class="visor-tema-pill">${esc(it.tematica || it.categoria || "Sin clasificar")}</span>` +
+    `</div>` +
+    `<div class="visor-sec-acc">` +
+    `<button class="btn sm" data-accion="visor-tematica-mover" data-id="${id}">${ic("edit")} Cambiar</button>` +
+    ((it.tematica || it.categoria)
+      ? `<button class="btn sm danger" data-accion="visor-tematica-quitar" data-id="${id}">${ic("minus")} Quitar</button>`
+      : "") +
+    `</div></div>` +
+    (flags.length ? `<div class="visor-sec visor-card"><h3>${ic("eye")} Calidad</h3><p class="mu">${flags.join(", ")}${q.score != null ? ` · puntuación ${q.score.toFixed(2)}` : ""}</p></div>` : "") +
     /* F17: la tira de similares solo apareía a veces (con 18.245 grupos
        analizados debería casi siempre) → la sección es permanente: con
        resultados, o deshabilitada con title que lo explica. d.similar sí se
        pide: _visorDetalleObtener → api «detalle» → self._similares(cat, fid). */
-    `<div class="visor-sec"><h3 title="Archivos con contenido parecido según el análisis de similitud (DINOv2)">${ic("copy")} Fotos similares</h3>` +
+    `<div class="visor-sec visor-card"><h3 title="Archivos con contenido parecido según el análisis de similitud (DINOv2)">${ic("copy")} Fotos similares</h3>` +
     (similar
       ? `<div class="sim-row">${similar}</div>`
       : `<button type="button" class="chip-t" disabled title="Sin fotos similares analizadas para este archivo — la tira se completa cuando el análisis de similitud encuentra versiones parecidas en la biblioteca">${ic("copy")} Sin fotos similares analizadas</button>`) +
@@ -559,53 +723,27 @@ async function abrirVisor(id, navIds = null, dupGrupoId = null, forzarFresco = f
         (S.estado && S.estado.servidor_remoto && S.estado.servidor_remoto.remoto)
         || (window.SaturnRemote && typeof window.SaturnRemote.esRemoto === "function" && window.SaturnRemote.esRemoto())
       );
-      const esPapelera = !!(it.trash_at || S.vista === "papelera");
       const nomVf = it.nombre || "";
-      /* F15/C9: el pie llano de controles planos pasa a 3 grupos con
-         separadores — Frecuentes | Organizar | Peligro — y el nombre del
-         fichero con ellipsis + botón de copiar (.vf-name). F14: glifos
-         inequívocos entre sí y con la barra: Sacar i-salir (antes i-chevl,
-         que en la misma pantalla significa «imagen anterior»), Mostrar en
-         carpeta i-external (antes i-eye), Mover i-arrow (antes i-folder),
-         Álbum i-book. «Borrar del disco» confirma con dlgConfirm (handler de
-         CORE) y siempre cae en el grupo de peligro. */
-      const vfNombre = `<span class="vf-nomwrap">` +
-        `<span class="vf-name" title="${esc(it.ruta || nomVf)}">${esc(nomVf)}</span>` +
-        `<button type="button" class="mini" data-copiar-ruta data-ruta="${esc(it.ruta || "")}" title="Copiar la ruta completa al portapapeles" aria-label="Copiar la ruta completa al portapapeles">${ic("copy")}</button>` +
-        `</span>`;
       const vfGrp = (etq, inner) => `<div class="vf-grp" role="group" aria-label="${etq}">${inner}</div>`;
-      const vfSep = `<span class="vf-sep" aria-hidden="true"></span>`;
-      if (esPapelera) {
-        return vfNombre +
-          vfGrp("Organizar",
-            `<button class="btn sm pri" data-accion="visor-restaurar" data-id="${id}" title="Devolver el archivo a la biblioteca (sale de la papelera)">${ic("undo")} Restaurar</button>` +
-            (esRemVis
-              ? ""
-              : `<button class="btn sm" data-accion="visor-abrir" title="Abrir el archivo con la aplicación predeterminada del sistema">${ic("eye")} Abrir</button>` +
-                `<button class="btn sm" data-accion="visor-mostrar" title="Ver el archivo en su carpeta (Explorador de Windows / Finder)">${ic("external")} Mostrar en carpeta</button>`)
-          ) +
-          vfSep +
-          vfGrp("Peligro",
-            `<button class="btn sm danger" data-accion="visor-borrar-disco" data-id="${id}" data-n="${esc(nomVf)}" title="Borrar este archivo permanentemente del disco — irreversible (se confirma antes)">${ic("trash")} Borrar del disco</button>`
-          );
-      }
-      return vfNombre +
-        vfGrp("Frecuentes",
-          `<button class="btn sm" data-accion="visor-fav" title="${it.favorito ? "Quitar de favoritos" : "Marcar como favorito"}">${ic("heart")} ${it.favorito ? "Quitar favorito" : "Favorito"}</button>` +
-          `<button class="btn sm" data-accion="visor-album" title="Añadir a un álbum — las fotos nunca se mueven de carpeta">${ic("book")} Álbum</button>`
-        ) +
-        vfSep +
-        vfGrp("Organizar",
-          `<button class="btn sm" data-accion="visor-mover-carpeta" title="Mover este archivo a otra carpeta vinculada en disco">${ic("arrow")} Mover</button>` +
-          `<button class="btn sm" data-accion="visor-sacar-carpeta" title="Sacar este archivo un nivel arriba (a la carpeta padre)">${ic("salir")} Sacar</button>` +
+      if (esPapeleraVis) {
+        return vfGrp("Organizar",
+          `<button class="btn sm pri" data-accion="visor-restaurar" data-id="${id}" title="Devolver el archivo a la biblioteca (sale de la papelera)">${ic("undo")} Restaurar</button>` +
           (esRemVis
-            ? `<button class="btn sm" data-accion="visor-descargar" data-id="${id}" data-n="${esc(nomVf)}" title="Descargar archivo original desde el servidor Saturn">${ic("download")} Descargar</button>`
-            : `<button class="btn sm" data-accion="visor-mostrar" title="Ver el archivo en su carpeta (Explorador de Windows / Finder)">${ic("external")} Mostrar en carpeta</button>`)
-        ) +
-        vfSep +
-        vfGrp("Peligro",
-          `<button class="btn sm danger" data-accion="visor-papelera" title="Enviar a la papelera de la app — reversible 30 días; no borra del disco">${ic("trash")} Papelera</button>`
+            ? ""
+            : `<button class="btn sm" data-accion="visor-abrir" title="Abrir el archivo con la aplicación predeterminada del sistema">${ic("eye")} Abrir</button>` +
+              `<button class="btn sm" data-accion="visor-mostrar" title="Ver el archivo en su carpeta (Explorador de Windows / Finder)">${ic("external")} Carpeta</button>`) +
+          `<button class="btn sm danger vf-push" data-accion="visor-borrar-disco" data-id="${id}" data-n="${esc(nomVf)}" title="Borrar este archivo permanentemente del disco — irreversible (se confirma antes)">${ic("trash")} Borrar</button>`
         );
+      }
+      return vfGrp("Organizar",
+        `<button class="btn sm" data-accion="visor-album" title="Añadir a un álbum — las fotos nunca se mueven de carpeta">${ic("book")} Álbum</button>` +
+        `<button class="btn sm" data-accion="visor-mover-carpeta" title="Mover este archivo a otra carpeta vinculada en disco">${ic("arrow")} Mover</button>` +
+        `<button class="btn sm" data-accion="visor-sacar-carpeta" title="Sacar este archivo un nivel arriba (a la carpeta padre)">${ic("salir")} Sacar</button>` +
+        (esRemVis
+          ? `<button class="btn sm" data-accion="visor-descargar" data-id="${id}" data-n="${esc(nomVf)}" title="Descargar archivo original desde el servidor Saturn">${ic("download")} Guardar</button>`
+          : `<button class="btn sm" data-accion="visor-mostrar" title="Ver el archivo en su carpeta (Explorador de Windows / Finder)">${ic("external")} Carpeta</button>`) +
+        `<button class="btn sm danger vf-push" data-accion="visor-papelera" title="Enviar a la papelera de la app — reversible 30 días; no borra del disco">${ic("trash")} Papelera</button>`
+      );
     })() +
     `</div>`;
 
@@ -641,6 +779,17 @@ async function abrirVisor(id, navIds = null, dupGrupoId = null, forzarFresco = f
           if (draftEl) draftEl.hidden = true;
           const hintEl = wrap.querySelector("#visorDrawHint");
           if (hintEl) hintEl.hidden = true;
+          /* B01: al navegar dentro del visor sin reconstruir, sincronizar el estado
+             tapado del nuevo ítem (clase en la imagen + capa «Contenido marcado +18»). */
+          const ovB = wrap.querySelector("#visorBlurOv");
+          if (_b18Marcado) {
+            picExistente.classList.toggle("blur18", _b18Tapado);
+            if (!ovB) wrap.insertAdjacentHTML("beforeend", blurOvHtml);
+            else if ("hidden" in ovB) ovB.hidden = !_b18Tapado;
+          } else {
+            picExistente.classList.remove("blur18");
+            if (ovB && typeof ovB.remove === "function") ovB.remove();
+          }
         } else {
           medioEl.innerHTML = medioVisor;
         }
@@ -673,14 +822,15 @@ async function abrirVisor(id, navIds = null, dupGrupoId = null, forzarFresco = f
     observarThumbs(infoEl || visor);
   } else {
     soltarThumbs(visor);
+    const infoOculta = !!(typeof window !== "undefined" && window.localStorage && window.localStorage.getItem("saturn_visor_info_oculto") === "1");
     visor.innerHTML =
-      `<div class="visor-panel glass">` +
+      `<div class="visor-panel glass${infoOculta ? " info-oculta" : ""}">` +
       `<div class="visor-img"><div class="visor-medio" id="visorMedio">${medioVisor}</div>` +
-      `<button class="visor-fit-btn icon-btn" data-accion="visor-ajuste-toggle" aria-label="Ajustar al ancho o a la pantalla" aria-pressed="false" title="Ajustar al ancho (leer foto larga con desplazamiento)"${it.video ? " hidden" : ""}>${ic("expand")}</button>` +
+      _visorZoomHtml(!!it.video) +
       `<button class="visor-nav icon-btn anterior" data-accion="visor-ant" aria-label="Anterior" title="Anterior (←)"${disAnt}>${ic("chevl")}</button>` +
       `<button class="visor-nav icon-btn siguiente" data-accion="visor-sig" aria-label="Siguiente" title="Siguiente (→)"${disSig}>${ic("chevr")}</button>` +
-      `<button class="visor-info-tgl icon-btn" data-accion="visor-info-toggle" aria-label="Detalles, personas e IA" title="Detalles, personas e IA">${ic("info")}</button>` +
-      `<button class="visor-x icon-btn" data-accion="visor-cerrar" aria-label="Cerrar">${ic("x")}</button>` +
+      `<button class="visor-info-tgl icon-btn${infoOculta ? "" : " on"}" data-accion="visor-info-toggle" aria-label="Mostrar u ocultar panel de detalles (tecla I)" aria-pressed="${infoOculta ? "false" : "true"}" title="Mostrar u ocultar detalles (I)">${ic("info")}</button>` +
+      `<button class="visor-x icon-btn" data-accion="visor-cerrar" aria-label="Cerrar (Esc)" title="Cerrar (Esc)">${ic("x")}</button>` +
       `<span class="visor-contador" title="Posición dentro del contexto de navegación abierto"${navLista.length > 1 ? "" : " hidden"}>${Math.max(navIdx, 0) + 1} / ${navLista.length}</span>` +
       `</div>` +
       `<div class="visor-info" id="visorInfo">${infoHtml}</div></div>`;
@@ -1005,6 +1155,9 @@ function cerrarVisor() {
   S.visorDibujandoRostro = false;
   S.visorMostrarCaras = Boolean(S.visorCarasPreferencia);
   S.visorCarasSel.clear();
+  /* B01 (§8.2): al cerrar el visor se pierden los revelados temporales — cualquier
+     archivo marcado vuelve a quedar tapado hasta un «Mostrar» nuevo. */
+  if (S.blur18Revelados && typeof S.blur18Revelados.clear === "function") S.blur18Revelados.clear();
   const visor = $("#visor");
   soltarThumbs(visor);
   if (visor && visor.classList) visor.classList.remove("on");
@@ -2019,7 +2172,19 @@ function cablegarVideo(root, id, srcInicial = null) {
   });
   video.volume = S.volumen;
   video.muted = S.muteado;
-  pedirSrc();
+  /* B01 (§8.2): si el vídeo se renderizó TAPADO (medioVisor le puso la clase
+     blur18), carga perezosa — la fuente NO se pide hasta un «Mostrar» explícito:
+     _visorBlurRevelarEnDom (app.js) quita la clase y llama a vp._blurRevelar(). */
+  const _vpB18Tapado = !!(video.classList && video.classList.contains("blur18"));
+  if (_vpB18Tapado) {
+    try { video.preload = "none"; } catch (_) {}
+    vp._blurRevelar = () => {
+      try { video.preload = "metadata"; } catch (_) {}
+      pedirSrc();   // primera carga de la fuente, solo tras el «Mostrar» explícito
+    };
+  } else {
+    pedirSrc();
+  }
   pintar();
 }
 

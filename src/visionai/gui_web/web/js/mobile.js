@@ -127,6 +127,12 @@
           cerrarMoreSheet();
           cerrarActionSheet();
           _cerrarBusquedaMovil(false);
+          // B02 (§9): re-pulsar la pestaña activa vuelve a la pantalla base de su categoría.
+          const vistaActual = (global.S && global.S.vista) || "";
+          if (v === vistaActual && typeof global.volverRaizVista === "function") {
+            global.volverRaizVista(v);
+            return;
+          }
           global.go(v);
         }
       });
@@ -181,6 +187,12 @@
           const v = btn.dataset.mobVista;
           cerrarMoreSheet();
           _cerrarBusquedaMovil(false);
+          // B02 (§9): igual que la barra inferior — re-pulsar la vista activa vuelve a su base.
+          const vistaActual = (global.S && global.S.vista) || "";
+          if (v === vistaActual && typeof global.volverRaizVista === "function") {
+            global.volverRaizVista(v);
+            return;
+          }
           global.go(v);
           return;
         }
@@ -602,10 +614,11 @@
         items: [
           { texto: "Ordenar archivos…", icono: "sliders", onClick: () => _abrirOrdenActual() },
           { texto: "Seleccionar elementos", icono: "check", onClick: () => _alternarModoSelActual() },
+          { texto: "Alternar blur +18 en esta persona", icono: "eye", onClick: () => _dispararAccion("pers-abierta-blur18", { id: p.id, n: p.nombre }) },
           { texto: "Renombrar persona", icono: "edit", onClick: () => _dispararAccion("persona-renombrar", { id: p.id, n: p.nombre }) },
           { texto: "Fusionar con otra persona…", icono: "people", onClick: () => _dispararAccion("persona-fusionar", { id: p.id, n: p.nombre }) },
           { texto: "Marcar «no es persona»", icono: "x", peligro: true, onClick: () => _dispararAccion("pers-abierta-no-persona", { id: p.id, n: p.nombre }) },
-          { texto: "Eliminar identidad", icono: "trash", peligro: true, onClick: () => _dispararAccion("persona-borrar", { id: p.id, n: p.nombre }) },
+          { texto: "Desagrupar (dejar sin nombre)", icono: "trash", peligro: true, onClick: () => _dispararAccion("persona-borrar", { id: p.id, n: p.nombre }) },
         ],
       });
       return;
@@ -633,6 +646,7 @@
       if (enCarp) {
         items.push(
           { texto: "Nueva carpeta aquí", icono: "plus", onClick: () => _dispararAccion("fm-nueva-carpeta") },
+          { texto: (fm.datos && fm.datos.blur18) ? "Quitar blur +18 de esta carpeta" : "Aplicar blur +18 a esta carpeta", icono: "eye", onClick: () => _dispararAccion("fm-blur18-carpeta-actual") },
           { texto: "Marcar carpeta con persona…", icono: "people", onClick: () => _dispararAccion("fm-persona-carpeta-actual") },
           { texto: "Renombrar carpeta", icono: "edit", onClick: () => _dispararAccion("fm-renombrar-actual") },
           { grupo: "Duplicados" },
@@ -1027,10 +1041,12 @@
         ev.stopPropagation();
         const ruta = card.dataset.ruta;
         const nom = (card.querySelector(".folder-card-info b") || {}).textContent || "Carpeta";
+        const yaBlur = card.classList && card.classList.contains("blur18");
         abrirActionSheet({
           titulo: nom,
           items: [
             { texto: "Abrir carpeta", icono: "folder", onClick: () => _dispararAccion("fm-ir", { ruta }) },
+            { texto: yaBlur ? "Quitar blur +18" : "Aplicar blur +18", icono: "eye", onClick: () => _dispararAccion("fm-blur18-esta-carp", { ruta, blur: yaBlur ? "1" : "0" }) },
             { texto: "Marcar con una persona…", icono: "people", onClick: () => _dispararAccion("fm-persona-esta-carp", { ruta }) },
             { texto: "Renombrar carpeta", icono: "edit", onClick: () => _dispararAccion("fm-renombrar-carp", { ruta, nom }) },
             { texto: "Buscar duplicados en otras", icono: "copy", onClick: () => _dispararAccion("fm-dups-esta-carp", { ruta }) },
@@ -1265,7 +1281,7 @@
       if (!menu) return;
       const tit = (btn.dataset.accion === "sel-mas" || btn.dataset.accion === "fm-sel-mas")
         ? "Acciones sobre la selección"
-        : "Ordenar por";
+        : (btn.id === "btnGalBlur18" ? "Modo +18" : "Ordenar por");
       if (_abrirMenuComoSheet(menu, tit)) {
         ev.preventDefault();
         ev.stopPropagation();

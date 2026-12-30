@@ -226,6 +226,8 @@ def detectar_ips_red() -> list[dict[str, str]]:
 def _resumir_ua(ua: str) -> str:
     s = str(ua or "")
     low = s.lower()
+    if "saturn-mac" in low:
+        return "Saturn Mac"
     if "saturn-desktop" in low:
         return "Saturn Escritorio"
     nav = ""
@@ -786,6 +788,7 @@ class _SaturnHandler(_MediaHandler):
         if metodo == "estado" and isinstance(res, dict):
             res = dict(res)
             res["chrome_nativo"] = True
+            res["barra_integrada"] = False
             res["download_base"] = f"{pref_publico}download/{tok_ses_media}/"
             res["servidor_remoto"] = {
                 "remoto": True,

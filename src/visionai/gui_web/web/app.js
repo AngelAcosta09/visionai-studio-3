@@ -77,6 +77,9 @@ const S = {
   gridPerfecto: false,          // true = cuadrícula cuadrada uniforme; false = masonry proporción real
   gridPorVista: {},             // factor de forma independiente por categoría/vista
   modoEtiquetar: false,         // modo triage rápido en Galería (temática / persona / visto bueno)
+  blur18Activo: false,          // B01: interruptor global del desenfoque «+18» (Ajustes/Galería); DESACTIVADO por defecto si la clave falta
+  blur18Ocultar: false,         // B01+: modo «Ocultar +18» — deja de mostrar los archivos marcados como +18 en toda la app
+  blur18Revelados: new Set(),   // B01: ids revelados con «Mostrar» — temporales por sesión; se limpian al cambiar de vista o cerrar el visor
   etqMostrarTodas: false,       // dentro de Modo etiquetar, mostrar también ya revisadas
   visorMostrarCaras: false,     // recuadros faciales ocultos por defecto en fotos y vídeos (escritorio y móvil)
   visorCarasPreferencia: false, // preferencia explícita del botón «Mostrar/Ocultar recuadros»
@@ -189,9 +192,14 @@ function bytes(n) {
   while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
   return `${v.toFixed(i === 0 ? 0 : 1)} ${u[i]}`;
 }
-function num(n) {  // separador de miles español (4.117, no 4117)
+const _NUM_FMT_ES = (() => {
+  try { return new Intl.NumberFormat("es-ES", { useGrouping: "always" }); }
+  catch (_) { return null; }
+})();
+function num(n) {  // separador de miles español uniforme (4.117 y 12.811)
   if (n == null || isNaN(n)) return "0";
-  return Number(n).toLocaleString("es-ES");
+  const v = Number(n);
+  return _NUM_FMT_ES ? _NUM_FMT_ES.format(v) : v.toLocaleString("es-ES");
 }
 
 /* ---- toast ---------------------------------------------------------------- */
@@ -944,6 +952,18 @@ function transicionTema() {
   } catch (_) {}
 }
 
+function _soltarFocoInicialInadvertido() {
+  try {
+    const b = document.body;
+    if (b && b.classList && b.classList.contains("kb-nav")) return;
+    const ae = document.activeElement;
+    if (ae && ae !== b && ae !== document.documentElement && typeof ae.blur === "function") {
+      const tag = String(ae.tagName || "").toUpperCase();
+      if (tag === "BUTTON" || tag === "A") ae.blur();
+    }
+  } catch (_) {}
+}
+
 function revelarApp() {
   try {
     const b = document.body;
@@ -951,9 +971,10 @@ function revelarApp() {
     const mostrar = () => {
       b.classList.remove("arrancando");
       b.classList.add("listo");
+      _soltarFocoInicialInadvertido();
       sincronizarLensHyperGlass(false);
       // Resincronizar tras finalizar la animación/transición de entrada (480 ms)
-      setTimeout(() => sincronizarLensHyperGlass(false), 520);
+      setTimeout(() => { _soltarFocoInicialInadvertido(); sincronizarLensHyperGlass(false); }, 520);
     };
     if (typeof requestAnimationFrame === "function") {
       requestAnimationFrame(() => requestAnimationFrame(mostrar));
@@ -1472,6 +1493,8 @@ async function go(vista, filtrosParcial = null, ctxNombre = null, forzar = false
     S.pers.modoSel = false;
     S.alb.sel.clear();
     S.alb.modoSel = false;
+    // B01 (§8.2): los revelados «Mostrar» son temporales — al cambiar de vista se tapa de nuevo.
+    if (S.blur18Revelados && S.blur18Revelados.size) S.blur18Revelados.clear();
     if (vista !== "galeria") {
       S.mej.pickMode = false;
       S.modoSel = false;
@@ -1540,6 +1563,15 @@ async function go(vista, filtrosParcial = null, ctxNombre = null, forzar = false
         : sec;
     observarScrollInfinito(contScroll);
     if (window.VisionAIVirtual) window.VisionAIVirtual.actualizarVista(contScroll, true);
+    // Si la ventana cambió de tamaño mientras esta vista estaba oculta, ajustar columnas sin parpadear
+    if (vista === "galeria") refluirGaleria();
+    else if (vista === "carpetas") refluirCarpetas();
+    else if (vista === "albumes") refluirAlbum();
+    else if (vista === "personas") refluirPersona();
+    else if (vista === "papelera") refluirPapelera();
+    if (window.VisionAIVirtual && typeof window.VisionAIVirtual.reagruparVgrids === "function") {
+      window.VisionAIVirtual.reagruparVgrids(contScroll);
+    }
     if (_huecoScrollSentinel() >= 0) programarCatchupScroll();
     if (vista === "galeria" && S.filtros.orden === "tematica") observarSeccionesTematica(sec);
     if (vista === "duplicados") {
@@ -1572,6 +1604,94 @@ async function go(vista, filtrosParcial = null, ctxNombre = null, forzar = false
     if (target && target.scrollIntoView) target.scrollIntoView({behavior: "smooth", block: "start"});
   }
   registrarHistorialNav();
+}
+
+/* ==================== B02 · RE-PULSAR LA CATEGORÍA ACTIVA VUELVE A SU PANTALLA BASE ==================== */
+/* Tabla de profundidad por vista (docs/auditoria-progreso-tareas.md §9.1):
+   personas → S.pers.abierta · álbumes → S.alb.abierto · carpetas → S.fm.ruta ≠ ""
+   galería → filtros base + S.ctxNombre/S.modoEtiquetar/selección · duplicados → carpeta
+   protegida (S.dups.fuente) + S.dupsFiltro · mejorar → S.mej.pickMode/lote/fileId.
+   Si se añade una sub-vista nueva a alguna de estas categorías, ampliar AQUÍ.
+   Volver a la raíz NO apila historial (el Atrás del ratón sigue como estaba). */
+async function volverRaizVista(vista) {
+  const midEl = $("#mid");
+  let hizoAlgo = false;
+  if (vista === "personas") {
+    if (S.pers.abierta) {
+      S.pers.abierta = null;
+      S.pers.items = []; S.pers.total = 0;
+      sincronizarEstiloVista("personas");
+      S.sel.clear(); pintaSel();
+      await renderPersonas(() => S.vista === "personas");
+      renderRight();
+      hizoAlgo = true;
+    }
+  } else if (vista === "albumes") {
+    if (S.alb.abierto) {
+      S.alb.abierto = null;
+      S.alb.items = []; S.alb.total = 0;
+      sincronizarEstiloVista("albumes");
+      await renderAlbumes(() => S.vista === "albumes");
+      renderRight();
+      hizoAlgo = true;
+    }
+  } else if (vista === "carpetas") {
+    const fm = S.fm;
+    if (fm && fm.ruta) {
+      fm.q = ""; fm.tipo = "todo"; fm.orden = "nombre"; fm.desc = false;
+      await fmCargar("", false);  // raíces; fmCargar ya limpia selección y modo selección
+      hizoAlgo = true;
+    }
+  } else if (vista === "galeria") {
+    const f = S.filtros || {};
+    const hayFiltros = !!(f.q || f.categoria || f.etiqueta || f.album_id || f.persona_id
+      || f.favorito || f.video || f.imagen)
+      || (!!f.orden && f.orden !== "recientes") || !!S.ctxNombre || !!S.modoEtiquetar || S.sel.size > 0;
+    if (hayFiltros) {
+      S.filtros = {q: "", categoria: null, etiqueta: null, album_id: null, persona_id: null,
+                   favorito: false, video: false, imagen: false, orden: "recientes"};
+      S.ctxNombre = null;
+      S.modoEtiquetar = false;
+      S.sel.clear();
+      pintaSel();
+      pintaAlcanceBuscar();
+      await renderVista("galeria");
+      hizoAlgo = true;
+    }
+  } else if (vista === "duplicados") {
+    const dups = S.dups || {};
+    const hayCarpeta = dups.fuente === "carpeta" || dups.fuente === "carpeta_interna";
+    const filtroRaro = !!S.dupsFiltro && S.dupsFiltro !== "todos";
+    if (hayCarpeta || filtroRaro) {
+      if (filtroRaro) S.dupsFiltro = "todos";
+      if (hayCarpeta) {
+        const r = await safe("duplicados_quitar_carpeta");
+        if (r) { toast(r.mensaje || "Carpeta deseleccionada."); await refrescar(); }
+      }
+      renderVista("duplicados");
+      hizoAlgo = true;
+    }
+  } else if (vista === "mejorar") {
+    if (S.mej && (S.mej.pickMode || (Array.isArray(S.mej.lote) && S.mej.lote.length > 0) || S.mej.fileId != null)) {
+      S.mej.pickMode = false;
+      S.mej.lote = [];
+      S.mej.fileId = null;
+      if (document.body && document.body.classList) document.body.classList.remove("mej-expandido");
+      renderVista("mejorar");
+      hizoAlgo = true;
+    }
+  } else if (vista === "papelera" && S.sel.size > 0) {
+    S.sel.clear();
+    pintaSel();
+    hizoAlgo = true;
+  }
+  if (!hizoAlgo && midEl) {
+    // Sin profundidad: solo subir el scroll arriba, nunca recargar datos.
+    midEl.scrollTo({ top: 0, behavior: "smooth" });
+    const btnTop = $("#btnSubirArriba");
+    if (btnTop) btnTop.hidden = true;
+  }
+  return hizoAlgo;
 }
 
 /* ==================== HISTORIAL ATRÁS / ADELANTE (BOTONES LATERALES DEL RATÓN) ==================== */
@@ -2523,13 +2643,141 @@ async function renderIndexar(vigente = () => S.vista === "indexar") {
 }
 
 /* ============================ VISTA: GALERÍA ================================ */
+/* ---- B01 · blur «+18» manual en tarjetas ------------------------------------
+   Solo presentación (CSS): la marca vive en el catálogo (files.blur18) y el
+   interruptor global es Ajustes → «Blur +18» (S.blur18Activo, persistente).
+   «Mostrar» añade el id a S.blur18Revelados (Set temporal por sesión; se limpia
+   al cambiar de vista o cerrar el visor) — nunca borra la marca ni toca archivos. */
+function _b18Tapado(it) {
+  return !!(S.blur18Activo && it && it.blur18
+    && !(S.blur18Revelados && S.blur18Revelados.has(Number(it.id))));
+}
+function figB18Cls(it) {   // clases del contenedor: desenfoque y/o revelado temporal
+  if (!(S.blur18Activo && it && it.blur18)) return "";
+  const revelado = !!(S.blur18Revelados && S.blur18Revelados.has(Number(it.id)));
+  return revelado ? " blur18 revelado" : " blur18";
+}
+function figB18Chip(it) {  // chip informativo «18+» (solo con el interruptor activo)
+  if (!(S.blur18Activo && it && it.blur18)) return "";
+  return `<span class="chip-18">18+</span>`;
+}
+function figB18BtnMostrar(it) {   // botón «Mostrar» únicamente en tarjetas tapadas
+  if (!_b18Tapado(it)) return "";
+  return `<button type="button" class="b18-mostrar" data-accion="blur18-mostrar-card" data-id="${it.id}" title="Mostrar (el desenfoque vuelve al cambiar de vista)" aria-label="Mostrar archivo marcado +18">${ic("eye")} Mostrar</button>`;
+}
+/* B01: aplica el revelado del ítem abierto en el visor SIN reconstruirlo — oculta
+   la capa, quita el desenfoque del medio y, si era vídeo tapado, dispara la carga. */
+function _visorBlurRevelarEnDom() {
+  const visor = $("#visor");
+  if (!visor) return;
+  const ov = visor.querySelector("#visorBlurOv");
+  if (ov && "hidden" in ov) ov.hidden = true;
+  const img = visor.querySelector("img.visor-pic.blur18");
+  if (img) img.classList.remove("blur18");
+  const vp = visor.querySelector(".vp.b18-tapado");
+  if (vp) {
+    const vid = vp.querySelector("video.vp-video");
+    vp.classList.remove("b18-tapado");
+    if (vid) {
+      vid.classList.remove("blur18");
+      try { vid.preload = "metadata"; } catch (_) {}
+    }
+    if (typeof vp._blurRevelar === "function") vp._blurRevelar();  // pide fuente y reanuda intención de play
+  }
+}
+/* B01 (§8.2) + modo Ocultar +18: el control de Galería o Ajustes persiste el
+   estado («apagado» | «blur» | «ocultar») y sincroniza las vistas. */
+function _modoBlur18Actual() {
+  if (S.blur18Ocultar) return "ocultar";
+  if (S.blur18Activo) return "blur";
+  return "apagado";
+}
+function _sincronizarControlesBlur18Dom() {
+  const sw = $("#swBlur18");
+  if (sw && typeof sw.setAttribute === "function") {
+    sw.setAttribute("aria-checked", S.blur18Activo ? "true" : "false");
+    sw.classList.toggle("on", S.blur18Activo);
+    sw.innerHTML = `${ic("eye")} Blur +18: ${S.blur18Activo ? "Activado" : "Desactivado"}`;
+  }
+  const swOc = $("#swBlur18Ocultar");
+  if (swOc && typeof swOc.setAttribute === "function") {
+    swOc.setAttribute("aria-checked", S.blur18Ocultar ? "true" : "false");
+    swOc.classList.toggle("b18-ocultar", S.blur18Ocultar);
+    swOc.classList.toggle("on", false);
+    swOc.innerHTML = `${ic("eye")} Ocultar +18: ${S.blur18Ocultar ? "Activado" : "Desactivado"}`;
+  }
+  const resEl = $("#ajContenidoResumen");
+  if (resEl && S.estado) {
+    const e = S.estado;
+    const nOc = (S.blur18Ocultar && Number(e.blur18_marcados || 0) > 0)
+      ? ` · ${num(e.blur18_marcados)} oculto${e.blur18_marcados === 1 ? "" : "s"} (+18)`
+      : "";
+    resEl.textContent = `${num(e.fotos || 0)} fotos · ${num(e.videos || 0)} vídeos · ${num(e.papelera || 0)} en papelera${nOc}`;
+  }
+  const btnGal = $("#btnGalBlur18");
+  if (btnGal && btnGal.classList) {
+    const m = _modoBlur18Actual();
+    btnGal.classList.toggle("on", m === "blur");
+    btnGal.classList.toggle("b18-ocultar", m === "ocultar");
+    btnGal.innerHTML = `${ic("eye")} ${m === "ocultar" ? "Ocultar +18" : "Blur +18"} ${ic("chev")}`;
+  }
+}
+async function _cambiarBlur18(activo, ocultar = null, opts = null) {
+  const nxtOcultar = (ocultar === null || ocultar === undefined)
+    ? (!!activo && !!S.blur18Ocultar)
+    : !!ocultar;
+  const nxtActivo = nxtOcultar ? true : !!activo;
+  S.blur18Activo = nxtActivo;
+  S.blur18Ocultar = nxtOcultar;
+  if (S.blur18Revelados && typeof S.blur18Revelados.clear === "function") S.blur18Revelados.clear();
+  _sincronizarControlesBlur18Dom();
+  const rA = await safe("guardar_ajustes", S.tema, S.modo, null, S.blur18Activo, S.blur18Ocultar);
+  if (rA && rA.ok === false) toast("No se pudo guardar el ajuste «Blur +18».", "alert");
+  if (typeof _visorCacheLimpiar === "function") _visorCacheLimpiar();
+  if (typeof marcarOtrasVistasSucias === "function") {
+    marcarOtrasVistasSucias(["galeria", "personas", "carpetas", "albumes", "duplicados", "informe", "papelera"]);
+  }
+  if (typeof refrescar === "function") await refrescar();
+  _sincronizarControlesBlur18Dom();
+  const rerender = !!(opts && opts.rerender);
+  if (rerender && S.vista && S.vista !== "ajustes") {
+    if (S.vista === "carpetas" && typeof fmCargar === "function") {
+      await fmCargar(null, true);
+    } else if (typeof renderVista === "function") {
+      await renderVista(S.vista, false);
+    }
+  }
+  if (typeof renderRight === "function" && S.vista === "galeria") renderRight();
+  if (window.SaturnMobile && typeof window.SaturnMobile.sincronizar === "function") {
+    window.SaturnMobile.sincronizar();
+  }
+}
+async function _aplicarModoBlur18(modo, conToast = true) {
+  const m = (modo === "ocultar" || modo === "blur") ? modo : "apagado";
+  const activo = m !== "apagado";
+  const ocultar = m === "ocultar";
+  await _cambiarBlur18(activo, ocultar, { rerender: true });
+  if (conToast && typeof toast === "function") {
+    if (m === "ocultar") {
+      const nO = Number((S.estado && S.estado.blur18_marcados) || 0);
+      toast(nO > 0
+        ? `Ocultando ${num(nO)} archivo(s) marcados +18 en toda la app.`
+        : "Modo «Ocultar +18» activado (los archivos que marques como +18 dejarán de mostrarse).", "ok");
+    } else if (m === "blur") {
+      toast("Blur +18 activado: los archivos marcados se muestran difuminados.", "ok");
+    } else {
+      toast("Blur +18 desactivado: mostrando todos los archivos.", "ok");
+    }
+  }
+}
 function figFoto(it) {
   const sel = S.sel.has(it.id) ? " sel" : "";
   const ms = S.modoSel ? " modo-sel" : "";  // las tarjetas nuevas heredan el modo selección
   const badges =
     (it.video ? `<span class="videob">${ic("play")}<i>VÍDEO</i></span>` : "") +
     (it.favorito ? `<span class="favb">${ic("heart")}</span>` : "") +
-    (it.dup ? `<span class="dupb" title="Duplicado">${ic("copy")}</span>` : "");
+    (it.dup ? `<span class="dupb" title="Duplicado">${ic("copy")}</span>` : "") +
+    figB18Chip(it);   // B01: chip «18+» solo con el interruptor activo y archivo marcado
   const tieneDims = (it.ancho > 0 && it.alto > 0);
   let ar = "4/3";
   if (S.gridPerfecto) {
@@ -2551,10 +2799,10 @@ function figFoto(it) {
       `</div>`
     : "";
   const esLarga = !it.video && tieneDims && (it.alto / it.ancho) >= 2.2;
-  return `<figure class="ph${sel}${ms}" data-id="${it.id}"${esLarga ? ` data-larga="1"` : ""} tabindex="0" role="button" aria-label="${esc(it.nombre)}">` +
+  return `<figure class="ph${sel}${ms}${figB18Cls(it)}" data-id="${it.id}"${esLarga ? ` data-larga="1"` : ""} tabindex="0" role="button" aria-label="${esc(it.nombre)}">` +
     `<img ${attrsThumb(it.id)}${arAuto} alt="" style="aspect-ratio:${ar}">` +
     `<span class="cbx" title="Seleccionar">${ic("check")}</span>` +
-    `<div class="ov"></div>${badges}${etqBar}` +
+    `<div class="ov"></div>${badges}${etqBar}${figB18BtnMostrar(it)}` +
     `</figure>`;
 }
 
@@ -2621,15 +2869,16 @@ function figFotoPapelera(it) {
   const dias = Math.max(0, Math.ceil((30 * 86400 - (Date.now() / 1000 - (it.trash_at || 0))) / 86400));
   const badges =
     `<span class="papb" title="En la papelera desde ${fecha(it.trash_at)}">${dias} día${dias === 1 ? "" : "s"} restantes</span>` +
-    (it.video ? `<span class="videob">${ic("play")}<i>VÍDEO</i></span>` : "");
+    (it.video ? `<span class="videob">${ic("play")}<i>VÍDEO</i></span>` : "") +
+    figB18Chip(it);   // B01: mismo criterio que la galería — marca visible también en papelera
   const tieneDims = (it.ancho > 0 && it.alto > 0);
   const ar = S.gridPerfecto ? "1/1" : (tieneDims ? `${it.ancho}/${it.alto}` : (it.video ? "16/9" : "4/3"));
   const arAuto = (tieneDims || S.gridPerfecto) ? "" : ` data-ar-auto="1"`;
   const esLarga = !it.video && tieneDims && (it.alto / it.ancho) >= 2.2;
-  return `<figure class="ph${sel}${ms}" data-id="${it.id}"${esLarga ? ` data-larga="1"` : ""} tabindex="0" role="button" aria-label="${esc(it.nombre)}">` +
+  return `<figure class="ph${sel}${ms}${figB18Cls(it)}" data-id="${it.id}"${esLarga ? ` data-larga="1"` : ""} tabindex="0" role="button" aria-label="${esc(it.nombre)}">` +
     `<img ${attrsThumb(it.id)}${arAuto} alt="" style="aspect-ratio:${ar}">` +
     `<span class="cbx" title="Seleccionar">${ic("check")}</span>` +
-    `<div class="ov"></div>${badges}` +
+    `<div class="ov"></div>${badges}${figB18BtnMostrar(it)}` +
     `</figure>`;
 }
 
@@ -2908,8 +3157,44 @@ function refluirTematicas() {
     const body = sec.querySelector(":scope > .tema-body") || sec;
     const bloquesViejos = $$(":scope > .masonry-cols, :scope > .masonry", body);
     if (!bloquesViejos.length) return;
-    bloquesViejos.forEach(b => { soltarThumbs(b); b.remove(); });
+    const nCols = numColumnas(W);
+    const esPerf = S.gridPerfecto ? "1" : "0";
+    if (sec.dataset.tCols === String(nCols) && sec.dataset.tPerfecto === esPerf) return;
+    sec.dataset.tCols = String(nCols);
+    sec.dataset.tPerfecto = esPerf;
+    // Mover nodos <figure> existentes para evitar parpadeos y recarga de miniaturas
+    const porId = new Map();
+    bloquesViejos.forEach(b => {
+      b.querySelectorAll("figure.ph[data-id]").forEach(f => porId.set(String(f.dataset.id), f));
+    });
     const pie = body.querySelector(":scope > .tema-pie");
+    if (nCols > 1 && porId.size === arr.length && typeof document.createElement === "function") {
+      const colW = anchoColumna(W, nCols);
+      const cols = Array.from({ length: nCols }, () => {
+        const d = document.createElement("div");
+        d.className = "mcol";
+        return { h: 0, el: d };
+      });
+      const cuadrado = !!S.gridPerfecto;
+      for (const it of arr) {
+        let k = 0;
+        for (let j = 1; j < nCols; j++) if (cols[j].h < cols[k].h) k = j;
+        const fig = porId.get(String(it.id));
+        if (fig) {
+          fig.style.aspectRatio = cuadrado ? "1/1" : "";
+          cols[k].el.appendChild(fig);
+        }
+        cols[k].h += colW * (cuadrado ? 1 : invAr(it)) + MCOL_GAP;
+      }
+      const cont = document.createElement("div");
+      cont.className = "masonry-cols";
+      for (let c = 0; c < nCols; c++) cont.appendChild(cols[c].el);
+      bloquesViejos.forEach(b => b.remove());
+      if (pie) body.insertBefore(cont, pie);
+      else body.appendChild(cont);
+      return;
+    }
+    bloquesViejos.forEach(b => { soltarThumbs(b); b.remove(); });
     const tmp = document.createElement("div");
     tmp.innerHTML = construirMasonryBloque(arr, W);
     const nuevoBloque = tmp.firstElementChild;
@@ -3373,12 +3658,38 @@ async function renderGaleria(vigente = () => S.vista === "galeria") {
     `<div class="dd-menu" role="listbox" hidden>` +
     ORDENES.map(([v, t]) => `<button class="dd-opt ${S.filtros.orden === v ? "on" : ""}" data-accion="dd-orden-sel" data-v="${v}" role="option" aria-selected="${S.filtros.orden === v}">${esc(t)}${S.filtros.orden === v ? ic("check") : ""}</button>`).join("") +
     `</div></span>`;
+  const modoB18 = _modoBlur18Actual();
+  const nB18Marcados = Number(((S.estado && S.estado.blur18_marcados) || 0));
+  const b18Label = modoB18 === "ocultar" ? "Ocultar +18" : "Blur +18";
+  const b18Cls = modoB18 === "ocultar" ? "b18-ocultar" : (modoB18 === "blur" ? "on" : "");
+  const B18_MODOS = [
+    ["apagado", "Mostrar todo"],
+    ["blur", "Difuminar (+18)"],
+    ["ocultar", "Ocultar (+18)"],
+  ];
+  const blur18Sel =
+    `<span class="dd" id="ddGalBlur18">` +
+    `<button id="btnGalBlur18" class="chip dd-btn ${b18Cls}" data-accion="dd-orden" aria-haspopup="listbox" aria-expanded="false" ` +
+    `title="Control +18: mostrar todo, difuminar los archivos marcados o dejar de mostrarlos en toda la app">` +
+    `${ic("eye")} ${b18Label} ${ic("chev")}</button>` +
+    `<div id="menuGalBlur18" class="dd-menu" role="listbox" hidden>` +
+    B18_MODOS.map(([v, t]) =>
+      `<button class="dd-opt ${modoB18 === v ? "on" : ""}" data-accion="blur18-modo-sel" data-v="${v}" role="option" aria-selected="${modoB18 === v}">${esc(t)}${modoB18 === v ? ic("check") : ""}</button>`
+    ).join("") +
+    `</div></span>`;
   let cuerpoGaleria = "";
+  const hayFiltroSimple = !!(S.filtros.q || S.filtros.categoria || S.filtros.etiqueta || S.filtros.favorito || S.filtros.video || S.filtros.imagen || S.filtros.album_id || S.filtros.persona_id);
   if (S.total === 0 && !(enTematica && (S.tematicasIndice || []).length)) {
-    cuerpoGaleria = (S.filtros.q || S.filtros.categoria || S.filtros.etiqueta || S.filtros.favorito || S.filtros.video || S.filtros.imagen || S.filtros.album_id || S.filtros.persona_id
+    cuerpoGaleria = (hayFiltroSimple
       ? vacio("search", "Sin resultados", "Prueba con otros filtros o limpia la búsqueda.")
-      : vacio("image", "Nada indexado todavía", "Indexa una carpeta para ver aquí tus fotos.",
-          `<button class="btn" data-accion="ir-indexar">${ic("scan")} Indexar carpeta</button>`));
+      : (S.blur18Ocultar && nB18Marcados > 0
+        ? vacio("eye", "Todos tus archivos están ocultos (+18)",
+            `Hay ${num(nB18Marcados)} archivo${nB18Marcados === 1 ? "" : "s"} marcados como +18 ocultos actualmente.`,
+            `<div class="row-der" style="justify-content:center;gap:8px;flex-wrap:wrap">` +
+            `<button class="btn pri" data-accion="blur18-modo-sel" data-v="blur">${ic("eye")} Cambiar a Difuminar (+18)</button>` +
+            `<button class="btn" data-accion="blur18-modo-sel" data-v="apagado">Mostrar todo</button></div>`)
+        : vacio("image", "Nada indexado todavía", "Indexa una carpeta para ver aquí tus fotos.",
+            `<button class="btn" data-accion="ir-indexar">${ic("scan")} Indexar carpeta</button>`)));
   } else if (enTematica) {
     const W = anchoMedible("grid-tematicas") || anchoMedible();
     let idxSec = 0;
@@ -3474,6 +3785,9 @@ async function renderGaleria(vigente = () => S.vista === "galeria") {
   const filtroActivo = !!(S.filtros.q || S.filtros.categoria || S.filtros.etiqueta || S.filtros.favorito
     || S.filtros.video || S.filtros.imagen || S.filtros.album_id || S.filtros.persona_id || S.ctxNombre || S.modoEtiquetar);
   if (filtroActivo && nBib && S.total !== nBib) gsubBib += ` · mostrando ${num(S.total)}`;
+  if (S.blur18Ocultar && nB18Marcados > 0) {
+    gsubBib += ` · ${num(nB18Marcados)} oculto${nB18Marcados === 1 ? "" : "s"} (+18)`;
+  }
   const encabezadoGaleria =
     `<div class="greet greet-compact"><div class="gtext"><h1>Galería</h1><p class="gsub">${gsubBib}</p></div></div>`;
   $("#v-galeria").innerHTML =
@@ -3484,7 +3798,7 @@ async function renderGaleria(vigente = () => S.vista === "galeria") {
     `<button class="chip ${S.filtros.favorito ? "on" : ""}" data-accion="fil-fav">${ic("heart")} Favoritas</button>` +
     `<button class="chip ${S.filtros.video ? "on" : ""}" data-accion="fil-video">${ic("film")} Vídeos</button>` +
     `<button class="chip ${S.filtros.imagen ? "on" : ""}" data-accion="fil-imagen">${ic("image")} Imágenes</button>` +
-    chipCtx + ordenSel +
+    chipCtx + ordenSel + blur18Sel +
     /* F10: separador entre los controles de FILTRO y los de VISTA/selección;
        F32: los dos chips de modo llevan aria-pressed (el CSS los unifica al
        componente chip — Álbumes los espeja desde MODULES). */
@@ -3908,11 +4222,39 @@ function pintaSel(idCambiado = null) {
   if (selMejTxt) {
     selMejTxt.textContent = S.mej.pickMode ? "Cargar en Mejorar IA" : "Mejorar IA";
   }
+  /* B01 (§8.2): «Blur +18» ofrece QUITAR solo si TODA la selección está marcada;
+     el estado viaja en aria-pressed y el texto del botón cambia según corresponda. */
+  const btnB18 = $("#btnSelBlur18");
+  if (btnB18) {
+    let conocidos = 0, todosMarcados = true;
+    for (const idS of S.sel) {
+      const itS = (S.itemsPorId && S.itemsPorId.get) ? S.itemsPorId.get(idS) : null;
+      if (itS) { conocidos++; if (!itS.blur18) todosMarcados = false; }
+    }
+    const quitarB18 = conocidos > 0 && todosMarcados;
+    if (typeof btnB18.setAttribute === "function") {
+      btnB18.setAttribute("aria-pressed", quitarB18 ? "true" : "false");
+    }
+    const tB18 = $("#selBlurTxt");
+    if (tB18) tB18.textContent = quitarB18 ? "Quitar blur" : "Blur +18";
+  }
   const enPersonaAbierta = S.vista === "personas" && !!S.pers.abierta;
   const btnCamP = $("#btnSelCambiarPersona");
   if (btnCamP) btnCamP.hidden = !enPersonaAbierta;
   const btnNoP = $("#btnSelNoPertenece");
   if (btnNoP) btnNoP.hidden = !enPersonaAbierta;
+  const btnCaraRech = $("#btnSelCaraRechazar");
+  if (btnCaraRech) btnCaraRech.hidden = enPersonaAbierta;
+  const txtAsigP = $("#selAsigPersTxt");
+  if (txtAsigP) txtAsigP.textContent = enPersonaAbierta ? "Añadir otra persona…" : "Asignar a persona…";
+  const txtNoP = $("#selNoPertTxt");
+  if (txtNoP && enPersonaAbierta) {
+    const nomP = (S.pers.abierta && S.pers.abierta.nombre) ? String(S.pers.abierta.nombre) : "esta persona";
+    const corto = nomP.length > 22 ? `${nomP.slice(0, 21)}…` : nomP;
+    txtNoP.textContent = `Quitar de «${corto}»`;
+  } else if (txtNoP) {
+    txtNoP.textContent = "Quitar de esta persona";
+  }
   const btnAlbQuit = $("#btnAlbQuitarSel");
   if (btnAlbQuit) {
     btnAlbQuit.hidden = !(S.vista === "albumes" && S.alb.abierto && S.sel.size > 0);
@@ -4106,6 +4448,26 @@ function pintaSelPers() {
   bar.hidden = !(S.vista === "personas" && !S.pers.abierta && haySel);
   const n = $("#selNPers");
   if (n) n.textContent = String(S.persSel.size);
+  const palPers = $("#selPalPers");
+  if (palPers) palPers.textContent = S.persSel.size === 1 ? "persona" : "personas";
+  const fusTxt = $("#selPersFusTxt");
+  if (fusTxt) fusTxt.textContent = S.persSel.size >= 2 ? `Fusionar (${S.persSel.size})` : "Fusionar con…";
+  const btnPersB18 = $("#btnSelPersBlur18");
+  if (btnPersB18) {
+    const lista = Array.isArray(S.pers.listaCache) ? S.pers.listaCache : [];
+    const porId = new Map(lista.map(p => [Number(p.id), p]));
+    let conocidos = 0, todosMarcados = true;
+    for (const pid of S.persSel) {
+      const p = porId.get(Number(pid));
+      if (p) { conocidos++; if (!p.blur18) todosMarcados = false; }
+    }
+    const quitarB18 = conocidos > 0 && todosMarcados;
+    if (typeof btnPersB18.setAttribute === "function") {
+      btnPersB18.setAttribute("aria-pressed", quitarB18 ? "true" : "false");
+    }
+    const txtB18 = $("#selPersBlurTxt");
+    if (txtB18) txtB18.textContent = quitarB18 ? "Quitar blur" : "Blur +18";
+  }
   if (window.SaturnMobile && typeof window.SaturnMobile.sincronizar === "function") {
     window.SaturnMobile.sincronizar();
   }
@@ -4149,10 +4511,20 @@ async function accionPapelera(ids) {
   }
 }
 
+async function _obtenerPersonasLista() {
+  const sucia = !!(S.vistasSucias && S.vistasSucias.has("personas"));
+  if (!sucia && Array.isArray(S.pers && S.pers.listaCache) && S.pers.listaCache.length > 0) {
+    return S.pers.listaCache;
+  }
+  const lista = await safe("personas_lista") || [];
+  if (S.pers) S.pers.listaCache = lista;
+  return lista;
+}
+
 async function accionCaraAsignar(idsOverride = null) {
   const ids = (idsOverride || idsSel()).map(Number).filter(Boolean);
   if (!ids.length) return;
-  const personas = await safe("personas_lista") || [];
+  const personas = await _obtenerPersonasLista();
   const opciones = personas.map(p => ({id: p.id, label: p.nombre, sub: `${p.n} rostros`}));
   opciones.push({id: "nueva", label: "Nueva persona…", sub: "crear y asociar"});
   const op = await dlgLista({
@@ -4240,7 +4612,7 @@ async function accionCaraAsignar(idsOverride = null) {
 async function accionFijarPersonas(idsOverride = null, desdeVisor = false) {
   const ids = (idsOverride || idsSel()).map(Number).filter(Boolean);
   if (!ids.length) return;
-  const personas = await safe("personas_lista") || [];
+  const personas = await _obtenerPersonasLista();
   const opciones = personas.map(p => ({id: p.id, label: p.nombre, sub: `${p.n} rostros`}));
   const sel = await dlgPersonasExclusivas({
     titulo: "Indicar personas exactas",
@@ -4279,7 +4651,7 @@ async function accionCambiarPersona(ids, origenPid, origenNombre = "", desdeViso
   const lista = (ids || []).map(Number).filter(Boolean);
   const pidOrig = Number(origenPid);
   if (!lista.length || !pidOrig) return;
-  const personas = (await safe("personas_lista") || []).filter(p => Number(p.id) !== pidOrig);
+  const personas = (await _obtenerPersonasLista()).filter(p => Number(p.id) !== pidOrig);
   const opciones = personas.map(p => ({id: p.id, label: p.nombre, sub: `${p.n} rostros`}));
   const op = await dlgLista({
     titulo: `Cambiar de «${origenNombre || `Persona ${pidOrig}`}» a…`,
@@ -4320,23 +4692,28 @@ async function accionCaraRechazar() {
   const ids = idsSel();
   if (!ids.length) return;
   if (S.vista === "personas" && S.pers.abierta) {
-    const r = await safe("caras_rechazar", ids, S.pers.abierta.id);
+    const pidAct = S.pers.abierta.id;
+    const nomAct = S.pers.abierta.nombre;
+    const r = await safe("caras_rechazar", ids, pidAct);
     if (r !== null) {
       for (const fid of ids) _visorCacheLimpiar(fid);
-      toast(r.mensaje || `Quitados ${ids.length} archivo(s) de «${S.pers.abierta.nombre}» · Ctrl+Z para deshacer.`);
+      marcarOtrasVistasSucias(["personas"]);
+      toast(r.mensaje || `Quitados ${ids.length} archivo(s) de «${nomAct}» · Ctrl+Z para deshacer.`);
       S.sel.clear();
-      quitarItemsEnSitio(ids);
+      const salioVista = await _aplicarPersonasEliminadasUI(r.personas_eliminadas || [], [pidAct]);
+      if (!salioVista) quitarItemsEnSitio(ids);
+      await refrescar();
       if (!r.directo) arrancarPoll();
       return;
     }
     S.sel.clear(); pintaSel();
     return;
   }
-  const personas = await safe("personas_lista") || [];
-  if (!personas.length) { toast("No hay personas a las que rechazar rostros.", "alert"); return; }
+  const personas = await _obtenerPersonasLista();
+  if (!personas.length) { toast("No hay personas a las que quitar estos archivos.", "alert"); return; }
   const op = await dlgLista({
-    titulo: "«No pertenece» a…",
-    texto: `Los rostros de <b>${ids.length} foto${ids.length === 1 ? "" : "s"}</b> quedarán marcados como que no pertenecen a esta persona. Puedes deshacerlo con Ctrl+Z.`,
+    titulo: "Quitar de una persona",
+    texto: `Los <b>${ids.length} archivo${ids.length === 1 ? "" : "s"}</b> seleccionados dejarán de pertenecer a la persona que elijas (las demás personas de la foto se conservan). Puedes deshacerlo con Ctrl+Z.`,
     buscar: true,
     opciones: personas.map(p => ({id: p.id, label: p.nombre, sub: `${p.n} rostros`})),
   });
@@ -4344,10 +4721,40 @@ async function accionCaraRechazar() {
   const r = await safe("caras_rechazar", ids, op.id);
   if (r !== null) {
     for (const fid of ids) _visorCacheLimpiar(fid);
-    if (r.directo) toast(r.mensaje || "Marcado como «no pertenece» · Ctrl+Z para deshacer.");
-    else { toast("Marcando rostros…"); arrancarPoll(); }
+    marcarOtrasVistasSucias(["personas"]);
+    await _aplicarPersonasEliminadasUI(r.personas_eliminadas || [], [op.id]);
+    if (r.directo) toast(r.mensaje || `Quitados de «${op.label}» · Ctrl+Z para deshacer.`);
+    else { toast("Actualizando rostros…"); arrancarPoll(); }
+    await refrescar();
   }
   S.sel.clear(); pintaSel();
+}
+
+async function accionNoEsPersona(idsOverride = null, desdeVisor = false) {
+  const ids = (idsOverride || idsSel()).map(Number).filter(Boolean);
+  if (!ids.length) return false;
+  const r = await safe("caras_no_son_personas", ids);
+  if (!r || r.ok === false) return false;
+  for (const fid of ids) _visorCacheLimpiar(fid);
+  marcarOtrasVistasSucias(["personas"]);
+  const afectadas = r.personas_afectadas || [];
+  const elim = r.personas_eliminadas || [];
+  const salioVista = await _aplicarPersonasEliminadasUI(elim, afectadas);
+  const enPersonaAbierta = !salioVista && S.vista === "personas" && !!S.pers.abierta;
+  const enEtiquetar = S.vista === "galeria" && S.modoEtiquetar && !S.etqMostrarTodas;
+  if (!desdeVisor && !idsOverride) S.sel.clear();
+  if (enPersonaAbierta || enEtiquetar) {
+    quitarItemsEnSitio(ids);
+    if (desdeVisor && S.visorId && ids.includes(Number(S.visorId))) cerrarVisor();
+  } else if (!desdeVisor && !idsOverride && !salioVista) {
+    pintaSel();
+  }
+  toast(r.mensaje || "Marcado como «no es una persona» · Ctrl+Z para deshacer.", "ok");
+  await refrescar();
+  if (!salioVista && desdeVisor && S.visorId && ids.includes(Number(S.visorId)) && !enPersonaAbierta) {
+    await abrirVisor(S.visorId, S.navIds, S.dupGrupoId, true);
+  }
+  return true;
 }
 
 async function accionAlbumAdd(idsOverride = null) {
@@ -4512,6 +4919,20 @@ function _reprogramarPollTimer() {
   const ms = (typeof document !== "undefined" && document.hidden) ? 2500 : 500;
   S.pollTimer = setInterval(pollar, ms);
 }
+// E08: sondea `papelera_estado_vaciado` mientras el vaciado en segundo plano está activo.
+// Devuelve el resultado final (o null si no se pudo seguir); quien llama enseña el toast.
+async function _esperarPapeleraBg(limiteMs = 20 * 60 * 1000) {
+  const apiObj = API();
+  if (!apiObj || typeof apiObj.papelera_estado_vaciado !== "function") return null;
+  const t0 = Date.now();
+  for (;;) {
+    let est = null;
+    try { est = await apiObj.papelera_estado_vaciado(); } catch (_) { return null; }
+    if (!est || !est.activa) return (est && est.ultimo_resultado) || null;
+    if (Date.now() - t0 > limiteMs) return null;
+    await new Promise((res) => setTimeout(res, 700));
+  }
+}
 function arrancarPoll() {
   if (S.pollTimer) return;
   S.tareaActiva = true;
@@ -4526,7 +4947,9 @@ function arrancarPoll() {
 async function pollar() {
   let t;
   try { t = await api("progreso"); } catch { return; }
-  const pct = t.total > 0 ? Math.round(100 * t.hecho / t.total) : (t.activa ? 4 : 100);
+  // E07: sin total conocido, barra indeterminada animada — nunca un «4 %» falso.
+  const indeterminada = !!t.activa && !(t.total > 0);
+  const pct = t.total > 0 ? Math.round(100 * t.hecho / t.total) : 100;
   $("#progTit").textContent = t.tipo === "indexar" ? "Indexando…" :
     t.tipo === "anadir_carpeta" ? "Añadiendo carpeta…" :
     t.tipo === "analizar_biblioteca" ? "Analizando biblioteca…" :
@@ -4538,8 +4961,13 @@ async function pollar() {
     t.tipo === "caras" ? "Corrigiendo rostros…" : t.tipo === "agrupar" ? "Agrupando rostros…" :
     t.tipo === "duplicados" ? "Analizando duplicados…" : "Trabajando…";
   $("#progBar").style.width = pct + "%";
+  const progEl = $("#prog");
+  if (progEl && progEl.classList) {   // defensivo: harnesses mínimos pueden fakear #prog sin classList
+    progEl.classList.toggle("indeterminada", indeterminada);
+    progEl.setAttribute("aria-busy", indeterminada ? "true" : "false");
+  }
   const pctEl = $("#progPct");
-  if (pctEl) pctEl.textContent = `${pct}%`;
+  if (pctEl) pctEl.textContent = indeterminada ? "" : `${pct}%`;
   $("#progMsg").textContent = t.error ? "" : (t.mensaje || "");
   if (t.activa) _sincronizarEstadoProg(true);
   if (!t.activa) {
@@ -4599,6 +5027,7 @@ async function ejecutarDeshacer() {
       const yPrev = midEl ? midEl.scrollTop : 0;
       _visorCacheLimpiar();
       marcarOtrasVistasSucias();
+      if (S.vistasSucias) S.vistasSucias.add(S.vista);
       toast(r.mensaje);
       await refrescar();
       await renderVista(S.vista, false);
@@ -4614,15 +5043,15 @@ async function ejecutarDeshacer() {
 }
 
 async function refrescar() {
-  S.estado = await safe("estado");
+  const rightOculto = !!(document.body && document.body.classList && document.body.classList.contains("right-colapsada"));
+  const [est, fac] = await Promise.all([
+    safe("estado"),
+    rightOculto ? Promise.resolve(null) : safe("facetas"),
+  ]);
+  S.estado = est;
   S.thumbsBase = (S.estado && S.estado.thumbs_base) || "";
   pintaNav();
-  const rightOculto = !!(document.body && document.body.classList && document.body.classList.contains("right-colapsada"));
-  if (!rightOculto) {
-    S.facetas = await safe("facetas");
-  } else {
-    S.facetas = null;
-  }
+  S.facetas = rightOculto ? null : fac;
 }
 
 /* ============================ EVENTOS ======================================= */
@@ -5561,6 +5990,87 @@ async function manejarAccion(btn, ev = null) {
       }
       return;
     }
+    /* ---- B01 · blur «+18» manual (marca explícita; nunca detección automática) --- */
+    case "blur18-sel": {
+      const idsB = idsSel();
+      if (!idsB.length) return;
+      // Estado inicial según la selección (§8.2): si TODA está marcada → ofrecer quitar.
+      let conocidos = 0, todosMarcados = true;
+      for (const idS of idsB) {
+        const itS = (S.itemsPorId && S.itemsPorId.get) ? S.itemsPorId.get(idS) : null;
+        if (itS) { conocidos++; if (!itS.blur18) todosMarcados = false; }
+      }
+      const valor = !(conocidos > 0 && todosMarcados);
+      const rB = await safe("blur18_marcar", idsB, valor);
+      if (rB && rB.ok !== false) {
+        let activadoGlobal = false;
+        if (valor && !S.blur18Activo) {
+          await _cambiarBlur18(true);
+          activadoGlobal = true;
+        }
+        toast(valor ? (S.blur18Ocultar
+                        ? `${num(rB.n || idsB.length)} archivo(s) marcados como +18 y ocultados · Ctrl+Z para deshacer.`
+                        : `${num(rB.n || idsB.length)} archivo(s) marcados con blur +18${activadoGlobal ? " (modo Blur activado)" : ""} · Ctrl+Z para deshacer.`)
+                    : `Blur quitado de ${num(rB.n || idsB.length)} archivo(s).`, "ok");
+        for (const idS of idsB) {
+          const itS = (S.itemsPorId && S.itemsPorId.get) ? S.itemsPorId.get(idS) : null;
+          if (itS) itS.blur18 = valor;
+          _visorCacheLimpiar(idS);
+        }
+        S.sel.clear();
+        pintaSel();
+        marcarOtrasVistasSucias(["galeria", "personas", "carpetas", "albumes", "duplicados"]);
+        await refrescar();
+        await renderVista(S.vista, false);
+      }
+      return;
+    }
+    case "blur18-mostrar-card": {
+      // Revelado temporal por sesión (§8.0): solo ESTE id; la marca y los demás no se tocan.
+      const idC = Number(btn && btn.dataset ? btn.dataset.id : 0);
+      if (!idC || !S.blur18Revelados) return;
+      S.blur18Revelados.add(idC);
+      const figC = document.querySelector(`.ph[data-id="${idC}"]`);
+      if (figC && figC.classList) {
+        figC.classList.add("revelado");   // el CSS deja de difuminar (:not(.revelado))
+        const bC = figC.querySelector(".b18-mostrar");
+        if (bC && typeof bC.remove === "function") bC.remove();
+      }
+      return;
+    }
+    case "visor-blur-marcar": {
+      // Botón del visor para el ítem abierto: marca/quita la marca y reconstruye en su sitio.
+      const itV = (S.visorDatos && S.visorDatos.item) || null;
+      const idV = Number((btn && btn.dataset && btn.dataset.id) || S.visorId);
+      if (!idV) return;
+      const valorV = !(itV && itV.blur18);
+      const rV = await safe("blur18_marcar", [idV], valorV);
+      if (rV && rV.ok !== false) {
+        if (itV) itV.blur18 = valorV;
+        const itGV = (S.itemsPorId && S.itemsPorId.get) ? S.itemsPorId.get(idV) : null;
+        if (itGV) itGV.blur18 = valorV;
+        _visorCacheLimpiar(idV);
+        marcarOtrasVistasSucias(["galeria", "personas", "carpetas", "albumes", "duplicados"]);
+        await refrescar();
+        if (valorV && S.blur18Ocultar) {
+          toast("Marcado como +18 y ocultado · Ctrl+Z para deshacer.", "ok");
+          if (typeof cerrarVisor === "function") cerrarVisor();
+          await renderVista(S.vista, false);
+        } else {
+          toast(valorV ? "Marcado con blur +18 · Ctrl+Z para deshacer." : "Blur quitado.", "ok");
+          if (Number(S.visorId) === idV) await abrirVisor(idV, S.navIds, S.dupGrupoId, true);
+        }
+      }
+      return;
+    }
+    case "visor-blur-mostrar": {
+      // «Mostrar» sobre la capa del visor: revela hasta cerrar el visor o cambiar de vista.
+      const fidM = Number(S.visorId);
+      if (!fidM || !S.blur18Revelados) return;
+      S.blur18Revelados.add(fidM);
+      _visorBlurRevelarEnDom();
+      return;
+    }
     case "cara-asignar": return accionCaraAsignar();
     case "pers-foto-rechazar": {
       if (!S.pers.abierta) return accionCaraRechazar();
@@ -5603,6 +6113,12 @@ async function manejarAccion(btn, ev = null) {
       return;
     }
     case "cara-rechazar": return accionCaraRechazar();
+    case "cara-no-es-persona": return accionNoEsPersona(null, false);
+    case "visor-sin-personas": {
+      const fid = id || S.visorId;
+      if (!fid) return;
+      return accionNoEsPersona([fid], true);
+    }
     case "papelera": return accionPapelera(idsSel());
     case "deshacer": return ejecutarDeshacer();
     /* álbumes */
@@ -6125,6 +6641,94 @@ async function manejarAccion(btn, ev = null) {
       }
       return;
     }
+    /* selección múltiple: aplicar/quitar blur +18 a todas las fotos y vídeos de las
+       personas seleccionadas (B01 por personas, deshacible con un solo Ctrl+Z). */
+    case "pers-blur18-lote": {
+      const ids = Array.from(S.persSel);
+      if (!ids.length) return;
+      const lista = Array.isArray(S.pers.listaCache) ? S.pers.listaCache : [];
+      const porId = new Map(lista.map(p => [Number(p.id), p]));
+      let conocidos = 0, todosMarcados = true;
+      for (const pid of ids) {
+        const p = porId.get(Number(pid));
+        if (p) { conocidos++; if (!p.blur18) todosMarcados = false; }
+      }
+      const valor = !(conocidos > 0 && todosMarcados);
+      const rB = await safe("blur18_marcar_personas", ids, valor);
+      if (rB && rB.ok !== false) {
+        let activadoGlobal = false;
+        if (valor && !S.blur18Activo) {
+          await _cambiarBlur18(true);
+          activadoGlobal = true;
+        }
+        _visorCacheLimpiar();
+        marcarOtrasVistasSucias(["galeria", "carpetas", "albumes", "duplicados"]);
+        S.persSel.clear();
+        S.pers.modoSel = false;
+        const bMod = document.querySelector('#v-personas [data-accion="pers-modo-sel"]');
+        if (bMod) bMod.classList.remove("on");
+        if (activadoGlobal) {
+          await renderVista("personas", false);
+        } else if (typeof actualizarTarjetasPersonasEnSitio === "function") {
+          await actualizarTarjetasPersonasEnSitio([], ids);
+        } else {
+          await renderVista("personas", false);
+        }
+        const nArch = Number(rB.n || 0);
+        toast(
+          valor
+            ? `Blur +18 aplicado a ${num(nArch)} archivo(s) de ${num(ids.length)} persona(s)${activadoGlobal ? " (modo Blur activado)" : ""} · Ctrl+Z para deshacer.`
+            : `Blur quitado de ${num(nArch)} archivo(s) de ${num(ids.length)} persona(s).`,
+          "ok"
+        );
+        await refrescar();
+      }
+      return;
+    }
+    case "pers-abierta-blur18": {
+      const pid = Number((btn && btn.dataset && btn.dataset.id) || (S.pers.abierta && S.pers.abierta.id) || 0);
+      if (!pid) return;
+      const attrPressed = (btn && typeof btn.getAttribute === "function") ? btn.getAttribute("aria-pressed") : null;
+      let yaTodoBlur;
+      if (attrPressed === "true" || attrPressed === "false") {
+        yaTodoBlur = attrPressed === "true";
+      } else {
+        const pc = Array.isArray(S.pers.listaCache) ? S.pers.listaCache.find(x => Number(x.id) === pid) : null;
+        yaTodoBlur = pc ? !!pc.blur18 : (Array.isArray(S.pers.items) && S.pers.items.length > 0 && S.pers.items.every(it => !!it.blur18));
+      }
+      const valor = !yaTodoBlur;
+      const rB = await safe("blur18_marcar_personas", [pid], valor);
+      if (rB && rB.ok !== false) {
+        let activadoGlobal = false;
+        if (valor && !S.blur18Activo) {
+          await _cambiarBlur18(true);
+          activadoGlobal = true;
+        }
+        _visorCacheLimpiar();
+        marcarOtrasVistasSucias(["galeria", "carpetas", "albumes", "duplicados"]);
+        if (Array.isArray(S.pers.listaCache)) {
+          const pc = S.pers.listaCache.find(x => Number(x.id) === pid);
+          if (pc) {
+            pc.blur18 = valor;
+            pc.blur18_portada = valor;
+            pc.blur18_n = valor ? Number(pc.archivos || 0) : 0;
+          }
+        }
+        const nArch = Number(rB.n || 0);
+        toast(
+          valor
+            ? (S.blur18Ocultar
+                ? `Blur +18 aplicado y ocultado en ${num(nArch)} archivo(s) · Ctrl+Z para deshacer.`
+                : `Blur +18 aplicado a ${num(nArch)} archivo(s)${activadoGlobal ? " (modo Blur activado)" : ""} · Ctrl+Z para deshacer.`)
+            : `Blur quitado de ${num(nArch)} archivo(s).`,
+          "ok"
+        );
+        if (valor && S.blur18Ocultar) S.pers.abierta = null;
+        await refrescar();
+        await renderVista("personas", false);
+      }
+      return;
+    }
     /* selección múltiple: marcar los rostros de las tarjetas elegidas «no son
        personas» (FAC-6 en lote). Persiste anti-rescan, un solo «Deshacer» y
        las tarjetas siguen existiendo. */
@@ -6157,6 +6761,14 @@ async function manejarAccion(btn, ev = null) {
     case "pers-sel": {
       const pid = Number(btn.dataset.id);
       if (S.persSel.has(pid)) S.persSel.delete(pid); else S.persSel.add(pid);
+      pintaSelPers();
+      return;
+    }
+    case "pers-sel-todo": {
+      const base = Array.isArray(S.pers.listaCache) ? S.pers.listaCache : [];
+      const filtradas = typeof _filtrarListaPersonas === "function" ? _filtrarListaPersonas(base) : base;
+      for (const p of filtradas) S.persSel.add(Number(p.id));
+      S.pers.modoSel = S.persSel.size > 0;
       pintaSelPers();
       return;
     }
@@ -6525,13 +7137,33 @@ async function manejarAccion(btn, ev = null) {
       const gid = btn.dataset.g != null ? Number(btn.dataset.g) : null;
       return abrirVisor(id, ids.length > 1 ? ids : null, gid);
     }
-    /* dropdown de orden (propio, tematizado) */
+    /* dropdown de orden / controles en barra (propio, tematizado) */
     case "dd-orden": {
       const menu = btn.parentElement.querySelector(".dd-menu");
-      if (menu) { menu.hidden = !menu.hidden; btn.setAttribute("aria-expanded", String(!menu.hidden)); }
+      if (menu) {
+        const abrir = !!menu.hidden;
+        $$(".dd-menu").forEach(m => {
+          if (m !== menu && !m.hidden) {
+            m.hidden = true;
+            const t = m.parentElement && m.parentElement.querySelector("[aria-expanded]");
+            if (t) t.setAttribute("aria-expanded", "false");
+          }
+        });
+        menu.hidden = !abrir;
+        btn.setAttribute("aria-expanded", String(abrir));
+      }
       return;
     }
     case "dd-orden-sel": S.filtros.orden = btn.dataset.v; return renderVista();
+    case "blur18-modo-sel": {
+      const menuB = btn && btn.closest ? btn.closest(".dd-menu") : null;
+      if (menuB) {
+        menuB.hidden = true;
+        const t = menuB.parentElement && menuB.parentElement.querySelector("[aria-expanded]");
+        if (t) t.setAttribute("aria-expanded", "false");
+      }
+      return _aplicarModoBlur18((btn && btn.dataset && btn.dataset.v) || "apagado", true);
+    }
     /* papelera */
     case "pap-fil-video": {
       S.pap.filtros.video = !S.pap.filtros.video;
@@ -6634,6 +7266,22 @@ async function manejarAccion(btn, ev = null) {
           : await safe("papelera_vaciar_tarea", null);
         if (r && r.ok !== false) {
           S.sel.clear(); pintaSel();
+          if (r.en_segundo_plano) {
+            // E08: hilo de fondo porque hay otra tarea en curso — sondear hasta el final
+            // y avisar con el toast de siempre (mensaje + fallidos), sin dejar el estado sin aviso.
+            toast(r.mensaje || `Vaciando ${num(n)} archivo(s) del disco en segundo plano…`);
+            const res = await _esperarPapeleraBg();
+            if (res) {
+              const hayFallos = res.fallidos && res.fallidos.length > 0;
+              const lib = res.bytes_borrados > 0 ? ` (${fmtEspacioGB(res.bytes_borrados)} liberados)` : "";
+              toast((res.mensaje || "Papelera vaciada.") + lib, hayFallos ? "alert" : "ok");
+            } else {
+              toast("No se pudo seguir el vaciado en segundo plano; revisa la papelera.", "alert");
+            }
+            await refrescar();
+            if (S.vista === "papelera") renderVista("papelera", false);
+            return;
+          }
           if (r.directo) {
             toast(r.mensaje || `Papelera vaciada (${num(n)} archivo(s)).`, (r.fallidos && r.fallidos.length) ? "alert" : "ok");
             await refrescar();
@@ -6655,7 +7303,9 @@ async function manejarAccion(btn, ev = null) {
     }
     /* visor */
     case "visor-cerrar": return cerrarVisor();
-    case "visor-ajuste-toggle": return typeof alternarAjusteVisor === "function" ? alternarAjusteVisor() : undefined;
+    case "visor-zoom-in": return typeof visorZoomPaso === "function" ? visorZoomPaso(1.35) : undefined;
+    case "visor-zoom-out": return typeof visorZoomPaso === "function" ? visorZoomPaso(1 / 1.35) : undefined;
+    case "visor-zoom-reset": return typeof visorZoomReset === "function" ? visorZoomReset() : undefined;
     case "visor-ant": return visorPasar(-1);
     case "visor-sig": return visorPasar(1);
     /* «Fotos similares»: Limpia el contexto de navegación (S.navIds = null,
@@ -6879,8 +7529,24 @@ async function manejarAccion(btn, ev = null) {
     case "visor-abrir": return safe("abrir_archivo", S.visorDatos.item.ruta);
     case "visor-mostrar": return safe("mostrar_en_carpeta", S.visorDatos.item.ruta);
     case "visor-info-toggle": {
-      if (window.SaturnMobile && typeof window.SaturnMobile.toggleVisorInfo === "function") {
+      if (window.SaturnMobile && typeof window.SaturnMobile.esMovil === "function"
+          && window.SaturnMobile.esMovil() && typeof window.SaturnMobile.toggleVisorInfo === "function") {
         window.SaturnMobile.toggleVisorInfo();
+        return;
+      }
+      const panel = document.querySelector("#visor .visor-panel");
+      if (!panel) return;
+      const oculta = panel.classList.toggle("info-oculta");
+      try { window.localStorage.setItem("saturn_visor_info_oculto", oculta ? "1" : "0"); } catch (_) {}
+      const tgl = panel.querySelector(".visor-info-tgl");
+      if (tgl) {
+        tgl.classList.toggle("on", !oculta);
+        tgl.setAttribute("aria-pressed", String(!oculta));
+      }
+      // Recalibrar overlay de rostros en vídeos si el escenario cambió de ancho
+      const vp = panel.querySelector(".vp");
+      if (vp && typeof vp._pintarCarasVideo === "function") {
+        requestAnimationFrame(() => vp._pintarCarasVideo());
       }
       return;
     }
@@ -7120,6 +7786,12 @@ async function manejarAccion(btn, ev = null) {
       return;
     }
     case "ajuste-modo": return setModo(btn.dataset.v || (S.modo === "claro" ? "oscuro" : "claro"));
+    // B01 (§8.2): interruptores «Blur +18» y «Ocultar +18» — alternan, persisten y repintan.
+    case "ajuste-blur18": return _cambiarBlur18(!S.blur18Activo, S.blur18Activo ? false : S.blur18Ocultar, { rerender: true });
+    case "ajuste-blur18-ocultar": {
+      const nxt = !S.blur18Ocultar;
+      return _aplicarModoBlur18(nxt ? "ocultar" : (S.blur18Activo ? "blur" : "apagado"), true);
+    }
     case "ajuste-catalogo": {
       const r = await safe("elegir_catalogo");
       if (r && r.ruta) {
@@ -7534,21 +8206,77 @@ function wireEventos() {
   /* resize: las columnas explícitas de la galería sólo se redistribuyen si
      cambia el NÚMERO de columnas (debounce 150 ms); con el mismo número,
      flex reajusta los anchos sin mover tarjetas (Tanda 3, dic 2026). */
+  /* Recalcula el layout de la vista activa (sin destruir DOM si el nº de columnas no cambió). */
+  const refluirVistaActual = () => {
+    if (S.vista === "galeria") refluirGaleria();
+    else if (S.vista === "carpetas") refluirCarpetas();
+    else if (S.vista === "albumes") refluirAlbum();
+    else if (S.vista === "personas") refluirPersona();
+    else if (S.vista === "papelera") refluirPapelera();
+    const secAct = $("#v-" + S.vista);
+    if (window.VisionAIVirtual && typeof window.VisionAIVirtual.reagruparVgrids === "function") {
+      window.VisionAIVirtual.reagruparVgrids(secAct || document);
+    }
+  };
+
+  /* Rastrear si la interacción activa es por teclado (Tab/flechas) o ratón:
+     mantiene accesible :focus-visible al navegar con teclado pero impide que
+     WebView2 pinte el anillo morado sobre el primer botón al abrir la app. */
+  document.addEventListener("pointerdown", () => {
+    if (document.body && document.body.classList) document.body.classList.remove("kb-nav");
+  }, true);
+  window.addEventListener("focus", () => {
+    setTimeout(_soltarFocoInicialInadvertido, 0);
+  });
+
+  /* Redimensión fluida de la app:
+     1) En cada frame del arrastre (rAF) reordena columnas en vivo reusando nodos DOM
+        (para que las miniaturas se reordenen en lugar de agrandarse).
+     2) Al asentarse (70 ms) asegura el ajuste final exacto en todas las vistas.
+     3) Observa `#mid` con ResizeObserver para reaccionar también al colapsar paneles. */
   let resizeGaleriaT = null;
-  window.addEventListener("resize", () => {
+  let resizeRaf = 0;
+  let resizeFinT = null;
+  const programarReflujoResize = () => {
+    if (document.body && document.body.classList) document.body.classList.add("resizing");
+    clearTimeout(resizeFinT);
+    resizeFinT = setTimeout(() => {
+      if (document.body && document.body.classList) document.body.classList.remove("resizing");
+    }, 150);
+    if (!resizeRaf && typeof requestAnimationFrame === "function") {
+      resizeRaf = requestAnimationFrame(() => {
+        resizeRaf = 0;
+        const secAct = $("#v-" + S.vista);
+        if (secAct && window.VisionAIScroll && typeof window.VisionAIScroll.ajustarAnchoVivo === "function") {
+          window.VisionAIScroll.ajustarAnchoVivo(secAct);
+        }
+        if (S.vista === "galeria" && S.filtros.orden === "tematica" && $("#grid-tematicas")) {
+          refluirTematicas();
+        } else if (S.vista === "carpetas" && typeof fmRefluirMedia === "function") {
+          fmRefluirMedia();
+        }
+      });
+    }
     clearTimeout(resizeGaleriaT);
     resizeGaleriaT = setTimeout(() => {
       resizeGaleriaT = null;
-      if (S.vista === "galeria") refluirGaleria();
-      if (S.vista === "carpetas") refluirCarpetas();
-      if (S.vista === "albumes") refluirAlbum();
-      if (S.vista === "personas") refluirPersona();
-      if (S.vista === "papelera") refluirPapelera();
-      if (window.VisionAIVirtual && typeof window.VisionAIVirtual.reagruparVgrids === "function") {
-        window.VisionAIVirtual.reagruparVgrids();
-      }
-    }, 150);
-  });
+      refluirVistaActual();
+    }, 70);
+  };
+  window.addEventListener("resize", programarReflujoResize);
+  const midElRo = $("#mid");
+  if (midElRo && typeof ResizeObserver === "function") {
+    let ultimoAnchoMid = midElRo.clientWidth || 0;
+    try {
+      new ResizeObserver(entries => {
+        const w = (entries[0] && entries[0].contentRect) ? Math.round(entries[0].contentRect.width) : (midElRo.clientWidth || 0);
+        if (w > 0 && Math.abs(w - ultimoAnchoMid) >= 2) {
+          ultimoAnchoMid = w;
+          programarReflujoResize();
+        }
+      }).observe(midElRo);
+    } catch (_) {}
+  }
   /* clicks delegados */
   document.addEventListener("click", async ev => {
     /* clic fuera de un dropdown: se cierra y su disparador queda sincrónico
@@ -7590,7 +8318,12 @@ function wireEventos() {
     if (btn) dbg("accion-click " + btn.dataset.accion);
     if (fig) dbg("ph-click id=" + fig.dataset.id + " modoSel=" + S.modoSel + " pick=" + (S.mej && S.mej.pickMode) + " cbx=" + !!ev.target.closest(".cbx"));
     const navA = ev.target.closest("#nav a");
-    if (navA) { ev.preventDefault(); await go(navA.dataset.vista); return; }
+    if (navA) {
+      ev.preventDefault();
+      // B02 (§9): re-pulsar la categoría activa vuelve a su pantalla base, sin apilar historial.
+      if (navA.dataset.vista === S.vista) return volverRaizVista(S.vista);
+      return go(navA.dataset.vista);
+    }
     if (btn) {
       ev.preventDefault();
       /* una opción de CUALQUIER menú de la barra (F33: Persona/Álbum/Temática/
@@ -7664,6 +8397,9 @@ function wireEventos() {
 
   /* teclado */
   document.addEventListener("keydown", ev => {
+    if (ev.key === "Tab" && document.body && document.body.classList) {
+      document.body.classList.add("kb-nav");
+    }
     /* U01: trampa de foco Tab/Shift+Tab dentro de cualquier modal u overlay activo
        (#scrim, #visor, hojas móviles, login o aviso de servidor desconectado). */
     if (ev.key === "Tab") {
@@ -7835,6 +8571,15 @@ function wireEventos() {
          abierto desde duplicados, las flechas recorran el grupo comparado */
       if (ev.key === "ArrowRight") { ev.preventDefault(); visorPasar(1); }
       if (ev.key === "ArrowLeft") { ev.preventDefault(); visorPasar(-1); }
+      if ((ev.key === "i" || ev.key === "I") && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+        ev.preventDefault();
+        manejarAccion({dataset: {accion: "visor-info-toggle"}});
+      }
+      if (!vpVid && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+        if (ev.key === "+" || ev.key === "=") { ev.preventDefault(); if (typeof visorZoomPaso === "function") visorZoomPaso(1.35); }
+        else if (ev.key === "-" || ev.key === "_") { ev.preventDefault(); if (typeof visorZoomPaso === "function") visorZoomPaso(1 / 1.35); }
+        else if (ev.key === "0") { ev.preventDefault(); if (typeof visorZoomReset === "function") visorZoomReset(); }
+      }
     }
     if (ev.key === "Delete") {
       if (S.vista === "carpetas" && S.fm && typeof manejarAccionGestor === "function") {
@@ -8075,8 +8820,18 @@ async function boot() {
     try { if (window.localStorage) localStorage.setItem("visionai_chrome_nativo", "0"); } catch (_) {}
     instalarBordes();
   }
+  const barraIntegrada = !!est.barra_integrada;
+  if (document.body && document.body.classList) {
+    document.body.classList.toggle("chrome-integrado", barraIntegrada);
+  }
+  try { if (window.localStorage) localStorage.setItem("visionai_barra_integrada", barraIntegrada ? "1" : "0"); } catch (_) {}
+  if (barraIntegrada) _hgInstalarBordes();
   aplicarTema(est.ajustes.tema, false);
   aplicarModo(est.ajustes.modo, false);
+  // B01 (§8.2): ANTES del primer render — si se cerró con el blur activado, vuelve
+  // activado; desactivado o clave ausente (instalación nueva) → nada se tapa.
+  S.blur18Activo = !!(est.ajustes && est.ajustes.blur18_activo);
+  S.blur18Ocultar = !!(est.ajustes && est.ajustes.blur18_ocultar);
   _cargarEstilosPorVista(est.ajustes.tam_thumb);
   sincronizarEstiloVista("galeria");
   try {
