@@ -1147,7 +1147,13 @@ final class CatalogStore: ObservableObject {
 
         Task {
             do {
-                let client = try SaturnRemoteClient(baseURLString: trimmedURL, token: existingToken)
+                // El servidor Saturn sirve HTTPS con certificado autofirmado en LAN; el
+                // delegado solo lo acepta para el host que el usuario eligió conectar.
+                let allowSelfSigned = trimmedURL.lowercased().hasPrefix("https")
+                let client = try SaturnRemoteClient(
+                    baseURLString: trimmedURL,
+                    token: existingToken,
+                    allowSelfSignedTLS: allowSelfSigned)
                 let session: RemoteAuthSession
                 let trimmedPin = pin.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmedPin.isEmpty {
