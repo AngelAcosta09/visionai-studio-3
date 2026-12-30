@@ -142,12 +142,22 @@ public struct RemoteDuplicateMember: Identifiable, Sendable, Equatable {
     public let path: String?
     /// true cuando el servidor la marcó como la mejor copia del grupo.
     public let isBest: Bool
+    /// Carpeta (`carpeta` del servidor o derivada de `ruta`) para la tarjeta estilo PC.
+    public let folderPath: String?
+    public let sizeBytes: Int?
+    public let isVideo: Bool
+    /// Miniatura `<thumbsBase><file_id>?tam=360`, nil si el servidor aún no dio base.
+    public let thumbnailURL: URL?
 
-    public init(fileId: Int, name: String, path: String?, isBest: Bool) {
+    public init(fileId: Int, name: String, path: String?, isBest: Bool, folderPath: String? = nil, sizeBytes: Int? = nil, isVideo: Bool = false, thumbnailURL: URL? = nil) {
         self.fileId = fileId
         self.name = name
         self.path = path
         self.isBest = isBest
+        self.folderPath = folderPath
+        self.sizeBytes = sizeBytes
+        self.isVideo = isVideo
+        self.thumbnailURL = thumbnailURL
     }
 }
 
@@ -592,6 +602,7 @@ public actor SaturnRemoteClient {
 
     /// Duplicados detectados por el servidor (`duplicados`): grupos crudos para la vista remota.
     public func fetchRemoteDuplicateGroups() async throws -> (groups: [RemoteDuplicateGroup], message: String?) {
+        let thumbsBase = await ensureThumbsBase()
         let res = try await invokeAPIUnwrapped(method: "duplicados", args: [])
         guard let root = res as? [String: Any] else { return ([], nil) }
         let rawGroups = (root["grupos"] as? [[String: Any]]) ?? []
@@ -611,7 +622,10 @@ public actor SaturnRemoteClient {
                     nombre = Self.nombreDeArchivo(ruta)
                 }
                 if nombre.isEmpty { nombre = "Archivo #\(fid)" }
-                return RemoteDuplicateMember(fileId: fid, name: nombre, path: ruta, isBest: (m["mejor"] as? Bool) ?? false)
+                let carpeta = (m["carpeta"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? ruta.flatMap(Self.carpetaDeRuta)
+                let esVideo = (m["video"] as? Bool) ?? ((m["video"] as? NSNumber).map { $0.intValue != 0 } ?? false)
+                let thumbURL: URL? = !thumbsBase.isEmpty ? URL(string: "\(thumbsBase)\(fid)?tam=360") : nil
+                return RemoteDuplicateMember(fileId: fid, name: nombre, path: ruta, isBest: (m["mejor"] as? Bool) ?? false, folderPath: carpeta, sizeBytes: (m["bytes"] as? NSNumber)?.intValue, isVideo: esVideo, thumbnailURL: thumbURL)
             }
             guard !miembros.isEmpty else { return nil }
             return RemoteDuplicateGroup(groupNumber: num, kind: tipo, chosenFileId: elegida, members: miembros)
@@ -643,9 +657,25 @@ public actor SaturnRemoteClient {
             let name = (row["nombre"] as? String) ?? (row["name"] as? String)
             let count = (row["archivos"] as? NSNumber)?.intValue ?? (row["n"] as? NSNumber)?.intValue ?? 0
             let coverId = (row["portada_id"] as? NSNumber)?.intValue ?? (row["portada"] as? NSNumber)?.intValue
-            let coverURL = (coverId != nil && !thumbsBase.isEmpty) ? URL(string: "\(thumbsBase)\(coverId!)?tam=360") : nil
+            // Paridad con la web del PC (`attrsThumbFace`): recorte de cara cuando el servidor manda bbox válido.
+            var query = "?tam=360"
+            if let bbox = row["portada_bbox"] as? [NSNumber], bbox.count == 4 {
+                let v = bbox.map(\.intValue)
+                if v[0] >= 0, v[1] >= 0, v[2] > v[0], v[3] > v[1] {
+                    query += "&face=\(v.map(String.init).joined(separator: ","))"
+                }
+            }
+            let coverURL = (coverId != nil && !thumbsBase.isEmpty) ? URL(string: "\(thumbsBase)\(coverId!)\(query)") : nil
             return RemotePersonSummary(id: id, name: name, fileCount: count, coverThumbnailURL: coverURL)
         }
+    }
+
+    /// Carpeta de una ruta del servidor (separadores `/` o `\`). shortcut: con raíz POSIX («/data/x») devuelve nil; upgrade: conservar el prefijo si hiciera falta.
+    static func carpetaDeRuta(_ ruta: String) -> String? {
+        guard let ultSep = ruta.lastIndex(where: { $0 == "/" || $0 == "\\" }), ultSep != ruta.startIndex else { return nil }
+        let partes = ruta.split(whereSeparator: { $0 == "/" || $0 == "\\" })
+        guard partes.count > 1 else { return nil }
+        return partes.dropLast().joined(separator: String(ruta[ultSep]))
     }
 
     /// Marca favoritos remotamente (`/_api/favorito`).

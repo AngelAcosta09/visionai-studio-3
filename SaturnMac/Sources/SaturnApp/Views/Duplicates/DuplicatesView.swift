@@ -1,4 +1,5 @@
 import SwiftUI
+import Foundation
 import SaturnAI
 import SaturnCore
 import SaturnDesign
@@ -145,33 +146,83 @@ struct DuplicatesView: View {
         }
     }
 
+    /// Tarjeta estilo web del PC (`pintaGrupoDup`): badge de tipo + cuadrícula de miniaturas con carpeta y tamaño.
     private func remoteDuplicateGroupCard(_ group: RemoteDuplicateGroup) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(group.kind == "exacto" ? "Grupo \(group.groupNumber) · Exacto" : "Grupo \(group.groupNumber) · Similar")
-                .font(spec.bodyFont(size: 12.5, weight: .semibold))
-                .foregroundStyle(palette.tx.color)
-            ForEach(group.members) { member in
-                HStack(spacing: 6) {
-                    Image(systemName: member.isBest ? "star.fill" : "doc")
-                        .font(.system(size: 10))
-                        .foregroundStyle(member.isBest ? palette.acc2.color : palette.mu.color)
-                    Text(member.name)
-                        .font(spec.bodyFont(size: 11.5))
-                        .foregroundStyle(palette.tx.color)
-                        .lineLimit(1)
-                    if let path = member.path, !path.isEmpty {
-                        Text(path)
-                            .font(spec.bodyFont(size: 10.5))
-                            .foregroundStyle(palette.mu.color)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
+        let totalBytes = group.members.reduce(0) { $0 + ($1.sizeBytes ?? 0) }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Label(group.kind == "exacto" ? "Copia exacta" : "Visualmente similar", systemImage: group.kind == "exacto" ? "equal.circle.fill" : "sparkles")
+                    .font(spec.bodyFont(size: 12.5, weight: .semibold))
+                    .foregroundStyle(group.kind == "exacto" ? palette.acc1.color : palette.acc2.color)
+                Text("Grupo \(group.groupNumber)")
+                    .font(spec.bodyFont(size: 12.5, weight: .semibold))
+                    .foregroundStyle(palette.tx.color)
+                Text("\(group.members.count) copias")
+                    .font(spec.bodyFont(size: 11))
+                    .monospacedDigit()
+                    .foregroundStyle(palette.mu.color)
+                Spacer(minLength: 8)
+                if totalBytes > 0 {
+                    Text(Self.formatearBytes(totalBytes))
+                        .font(spec.bodyFont(size: 11))
+                        .monospacedDigit()
+                        .foregroundStyle(palette.mu.color)
+                }
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 148), spacing: 10)], alignment: .leading, spacing: 10) {
+                ForEach(group.members) { member in
+                    remoteDuplicateMemberTile(member)
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
         .saturnPanel(spec, radius: spec.innerCardRadius)
+    }
+
+    private func remoteDuplicateMemberTile(_ member: RemoteDuplicateMember) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            RemoteCachedImageView(url: member.thumbnailURL, store: store, fallbackSymbol: member.isVideo ? "film" : "photo", iconSize: 20)
+                .frame(height: 100)
+                .clipped()
+            HStack(spacing: 5) {
+                Text(member.name)
+                    .font(spec.bodyFont(size: 11.5, weight: .semibold))
+                    .foregroundStyle(palette.tx.color)
+                    .lineLimit(1)
+                if member.isBest {
+                    Label("Conservar", systemImage: "checkmark")
+                        .font(spec.bodyFont(size: 9.5, weight: .semibold))
+                        .foregroundStyle(palette.accInk.color)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(palette.acc1.color))
+                }
+            }
+            if let carpeta = member.folderPath, !carpeta.isEmpty {
+                Text(carpeta)
+                    .font(spec.bodyFont(size: 10))
+                    .foregroundStyle(palette.mu.color)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            } else if let path = member.path, !path.isEmpty {
+                Text(path)
+                    .font(spec.bodyFont(size: 10))
+                    .foregroundStyle(palette.mu.color)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            if let bytes = member.sizeBytes, bytes > 0 {
+                Text(Self.formatearBytes(bytes))
+                    .font(spec.bodyFont(size: 10))
+                    .monospacedDigit()
+                    .foregroundStyle(palette.mu.color)
+            }
+        }
+    }
+
+    private static func formatearBytes(_ bytes: Int) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
     }
 
     private var controlsBar: some View {

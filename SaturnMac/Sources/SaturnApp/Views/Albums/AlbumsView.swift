@@ -494,21 +494,8 @@ struct AlbumsView: View {
         ZStack {
             RoundedRectangle(cornerRadius: spec.innerCardRadius, style: .continuous)
                 .fill(palette.mu.color.opacity(0.12))
-            if let cover = album.coverThumbnailURL {
-                AsyncImage(url: cover) { phase in
-                    if let img = phase.image {
-                        img.resizable().aspectRatio(contentMode: .fill)
-                    } else {
-                        Image(systemName: "square.grid.2x2")
-                            .font(.system(size: 26, weight: .light))
-                            .foregroundStyle(palette.mu.color)
-                    }
-                }
-            } else {
-                Image(systemName: "square.grid.2x2")
-                    .font(.system(size: 26, weight: .light))
-                    .foregroundStyle(palette.mu.color)
-            }
+            RemoteCachedImageView(url: album.coverThumbnailURL, store: store, fallbackSymbol: "square.grid.2x2", iconSize: 26)
+                .foregroundStyle(palette.mu.color)
         }
     }
 

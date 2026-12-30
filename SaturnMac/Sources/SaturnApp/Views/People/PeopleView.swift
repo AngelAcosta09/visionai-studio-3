@@ -586,21 +586,8 @@ struct PeopleView: View {
         ZStack {
             Circle()
                 .fill(palette.mu.color.opacity(0.12))
-            if let cover = person.coverThumbnailURL {
-                AsyncImage(url: cover) { phase in
-                    if let img = phase.image {
-                        img.resizable().aspectRatio(contentMode: .fill)
-                    } else {
-                        Image(systemName: "person.crop.circle")
-                            .font(.system(size: 30, weight: .light))
-                            .foregroundStyle(palette.mu.color)
-                    }
-                }
-            } else {
-                Image(systemName: "person.crop.circle")
-                    .font(.system(size: 30, weight: .light))
-                    .foregroundStyle(palette.mu.color)
-            }
+            RemoteCachedImageView(url: person.coverThumbnailURL, store: store, fallbackSymbol: "person.crop.circle", iconSize: 30)
+                .foregroundStyle(palette.mu.color)
         }
         .clipShape(Circle())
     }

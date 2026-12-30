@@ -88,6 +88,7 @@ enum M9RemoteParityTests {
             ("testListarDecodificaBlur18", testListarDecodificaBlur18),
             ("testBuscarSemanticaDecodifica", testBuscarSemanticaDecodifica),
             ("testDuplicadosRemotosDecodifica", testDuplicadosRemotosDecodifica),
+            ("testPersonasCoverConCara", testPersonasCoverConCara),
         ]
     }
 
@@ -211,6 +212,9 @@ enum M9RemoteParityTests {
         let session = makeSession()
         var secondCall = false
         MockParityURLProtocol.handler = { req in
+            if req.url?.path == "/_api/thumbs_base" {
+                return (200, Data(#"{"ok":true,"result":"http://127.0.0.1:9/thumb/TOK/"}"#.utf8))
+            }
             guard req.url?.path == "/_api/duplicados" else { return (404, Data("not found".utf8)) }
             if secondCall {
                 secondCall = false
@@ -219,7 +223,7 @@ enum M9RemoteParityTests {
             }
             secondCall = true
             // Forma exacta que produce `api_duplicados.py` (grupo/tipo/elegida_id/miembros con file_id+ruta).
-            let json = #"{"ok":true,"result":{"fuente":"estado","grupos":[{"grupo":1,"tipo":"exacto","elegida_id":7,"miembros":[{"file_id":7,"ruta":"D:\\Fotos\\a.jpg","nombre":"a.jpg"},{"file_id":8,"path":"D:\\Otras\\b.jpg"}]}]}}"#
+            let json = #"{"ok":true,"result":{"fuente":"estado","grupos":[{"grupo":1,"tipo":"exacto","elegida_id":7,"miembros":[{"file_id":7,"ruta":"D:\\Fotos\\a.jpg","nombre":"a.jpg","mejor":true,"bytes":4096},{"file_id":8,"path":"D:\\Otras\\b.jpg","video":true,"bytes":2048}]}]}}"#
             return (200, Data(json.utf8))
         }
         defer { MockParityURLProtocol.handler = nil }
@@ -236,6 +240,14 @@ enum M9RemoteParityTests {
         // Nombres derivados de la ruta cuando el servidor no manda `nombre`.
         try XCTAssertEqual(group.members.map(\.name), ["a.jpg", "b.jpg"])
         try XCTAssertEqual(group.members.map(\.fileId), [7, 8])
+        // Paridad PC: carpeta derivada de la ruta, tamaño, vídeo y miniatura con token de sesión.
+        try XCTAssertEqual(group.members[0].folderPath, "D:\\Fotos")
+        try XCTAssertEqual(group.members[1].folderPath, "D:\\Otras")
+        try XCTAssertEqual(group.members[0].sizeBytes, 4096)
+        try XCTAssertEqual(group.members[1].sizeBytes, 2048)
+        try XCTAssertFalse(group.members[0].isVideo)
+        try XCTAssertTrue(group.members[1].isVideo)
+        try XCTAssertEqual(group.members[0].thumbnailURL?.absoluteString, "http://127.0.0.1:9/thumb/TOK/7?tam=360")
 
         let second = try runAsyncM9 { () async throws -> ([RemoteDuplicateGroup], String?) in
             let client = try SaturnRemoteClient(baseURLString: "http://127.0.0.1:9/", urlSession: session)
@@ -243,5 +255,33 @@ enum M9RemoteParityTests {
         }
         try XCTAssertEqual(second.0.count, 0)
         try XCTAssertTrue((second.1 ?? "").contains("Aún no hay duplicados"))
+    }
+
+    // MARK: - 5. personas: portada con bbox → recorte `&face=` como attrsThumbFace del PC
+
+    static func testPersonasCoverConCara() throws {
+        let session = makeSession()
+        MockParityURLProtocol.handler = { req in
+            switch req.url?.path {
+            case "/_api/thumbs_base":
+                return (200, Data(#"{"ok":true,"result":"http://127.0.0.1:9/thumb/TOK/"}"#.utf8))
+            case "/_api/personas_lista":
+                let json = #"{"ok":true,"result":[{"id":1,"nombre":"Ana","archivos":3,"portada_id":55,"portada_bbox":[1,2,30,40]},{"id":2,"nombre":"Ruta","n":1,"portada_id":66,"portada_bbox":[9,9,9,20]}]}"#
+                return (200, Data(json.utf8))
+            default:
+                return (404, Data("not found".utf8))
+            }
+        }
+        defer { MockParityURLProtocol.handler = nil }
+
+        let personas = try runAsyncM9 { () async throws -> [RemotePersonSummary] in
+            let client = try SaturnRemoteClient(baseURLString: "http://127.0.0.1:9/", urlSession: session)
+            return try await client.fetchRemotePersons()
+        }
+        try XCTAssertEqual(personas.count, 2)
+        // bbox válido → misma query de recorte que attrsThumbFace del PC.
+        try XCTAssertEqual(personas[0].coverThumbnailURL?.absoluteString, "http://127.0.0.1:9/thumb/TOK/55?tam=360&face=1,2,30,40")
+        // bbox degenerado (x2 == x1): el servidor lo ignoraría; no debe mandarse face.
+        try XCTAssertEqual(personas[1].coverThumbnailURL?.absoluteString, "http://127.0.0.1:9/thumb/TOK/66?tam=360")
     }
 }

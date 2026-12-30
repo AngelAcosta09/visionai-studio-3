@@ -1166,3 +1166,33 @@ struct AsyncFileThumbnailView: View {
         }
     }
 }
+
+
+/// Miniatura remota servida por la sesión confiable del cliente (`loadRemoteImage`).
+/// `AsyncImage` usa URLSession.shared y rechaza el certificado autofirmado del servidor LAN: en remoto nunca mostraría las fotos.
+struct RemoteCachedImageView: View {
+    let url: URL?
+    @ObservedObject var store: CatalogStore
+    var fallbackSymbol = "photo"
+    var iconSize: CGFloat = 26
+
+    @State private var loadedImage: NSImage?
+
+    var body: some View {
+        ZStack {
+            if let img = loadedImage {
+                Image(nsImage: img)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+            } else {
+                Image(systemName: fallbackSymbol)
+                    .font(.system(size: iconSize, weight: .light))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task(id: url) {
+            guard let url else { loadedImage = nil; return }
+            loadedImage = await store.loadRemoteImage(from: url)
+        }
+    }
+}
